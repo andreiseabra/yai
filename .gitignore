@@ -1,0 +1,15 @@
+/target/
+node_modules/
+dist/
+*.gguf
+*.log
+.env
+.env.*
+.DS_Store
+
+# local only
+CLAUDE.local.md
+.claude/
+/*.html
+.yai/settings.local.json
+.yai/checkpoints/
