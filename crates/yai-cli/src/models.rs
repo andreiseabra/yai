@@ -11,7 +11,7 @@ use yai_runtime::store::{HUGGING_FACE, ModelStore, Progress, Source, StoreError}
 const USAGE: &str = "uso: yai models list | pull <id> | import <arquivo.gguf> | rm <id>";
 
 /// `~/.yai`, or the folder in `YAI_HOME`.
-fn home() -> Option<PathBuf> {
+pub fn home() -> Option<PathBuf> {
     std::env::var_os("YAI_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::home_dir().map(|home| home.join(".yai")))
@@ -123,7 +123,7 @@ fn pull(store: &ModelStore, id: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn describe(error: StoreError) -> String {
+pub fn describe(error: StoreError) -> String {
     match error {
         StoreError::Incomplete {
             file,

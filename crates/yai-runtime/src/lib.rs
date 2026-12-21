@@ -1,5 +1,7 @@
 //! Hardware profiles, model management and sidecar processes.
 
 pub mod hardware;
+pub mod llama;
 pub mod profiles;
+pub mod sidecar;
 pub mod store;

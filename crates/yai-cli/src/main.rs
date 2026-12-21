@@ -1,6 +1,7 @@
 //! `yai` command line interface. Provisional: the real CLI arrives in stage 02.
 
 mod models;
+mod server;
 
 use std::process::ExitCode;
 
@@ -34,6 +35,11 @@ fn print_profile(hardware: &Hardware) -> ExitCode {
 }
 
 fn main() -> ExitCode {
+    // Internal: keeps `llama-server` from outliving this program. Paths may not be UTF-8.
+    let mut raw = std::env::args_os().skip(1);
+    if raw.next().is_some_and(|first| first == "__guard") {
+        return server::guard(raw.collect());
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["hw"] => match yai_runtime::hardware::detect() {
@@ -47,8 +53,11 @@ fn main() -> ExitCode {
             }
         },
         ["models", ref rest @ ..] => models::run(rest),
+        ["server", ref rest @ ..] => server::run(rest),
         _ => {
-            eprintln!("uso: yai hw | yai models <list|pull|import|rm>");
+            eprintln!(
+                "uso: yai hw | yai server <install|start> | yai models <list|pull|import|rm>"
+            );
             ExitCode::from(2)
         }
     }

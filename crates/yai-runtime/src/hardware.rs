@@ -156,7 +156,7 @@ fn detect_gpus(cpu: &str, ram_total_bytes: u64) -> Vec<Gpu> {
 
 /// On Windows, names the tool inside System32: searching by name would try the
 /// folder `yai.exe` sits in first, where anyone could have planted one.
-fn system_tool(name: &str) -> PathBuf {
+pub(crate) fn system_tool(name: &str) -> PathBuf {
     match std::env::var_os("SystemRoot") {
         Some(root) if cfg!(windows) => PathBuf::from(root)
             .join("System32")

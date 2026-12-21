@@ -122,7 +122,7 @@ fn sha256_of(path: &Path) -> io::Result<String> {
 // replacement, aws-lc-rs, needs extra build tools on Windows, and downloads are
 // public files checked against a pinned SHA-256.
 #[allow(deprecated)]
-fn agent() -> ureq::Agent {
+pub(crate) fn agent() -> ureq::Agent {
     let tls = TlsConfig::builder()
         .root_certs(RootCerts::PlatformVerifier)
         .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
@@ -278,6 +278,29 @@ impl ModelStore {
         Ok(record)
     }
 
+    /// The GGUF to load: for a split model, the first part.
+    pub fn gguf(&self, id: &str) -> Result<PathBuf, StoreError> {
+        let known = self.list()?.into_iter().any(|record| record.id == id);
+        let folder = self.models.join(safe_name(id)?);
+        let mut files = Vec::new();
+        if known {
+            for entry in fs::read_dir(folder)? {
+                let path = entry?.path();
+                if path
+                    .extension()
+                    .is_some_and(|extension| extension == "gguf")
+                {
+                    files.push(path);
+                }
+            }
+        }
+        files.sort();
+        files
+            .into_iter()
+            .next()
+            .ok_or_else(|| StoreError::NotFound(id.into()))
+    }
+
     /// Deletes the store's copy of a model, including a half-finished download.
     pub fn remove(&self, id: &str) -> Result<(), StoreError> {
         let folder = self.models.join(safe_name(id)?);
@@ -294,6 +317,16 @@ impl ModelStore {
             return Err(StoreError::NotFound(id.into()));
         }
         Ok(())
+    }
+}
+
+/// Releases the lock explicitly: a process being spawned by another thread holds
+/// a copy of the handle for an instant, which would keep the lock past `close`.
+struct Unlock(File);
+
+impl Drop for Unlock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
     }
 }
 
@@ -320,7 +353,7 @@ fn read_in_background(mut body: impl Read + Send + 'static) -> mpsc::Receiver<Ve
 }
 
 /// Fetches one file into `dest`, continuing a previous `.part` when the server allows it.
-fn fetch(
+pub(crate) fn fetch(
     agent: &ureq::Agent,
     url: &str,
     dest: &Path,
@@ -334,7 +367,8 @@ fn fetch(
         .unwrap_or_default();
     // A separate lock file, held until the end: Windows locks block other handles.
     let lock = File::create(sibling(dest, ".lock"))?;
-    match lock.try_lock() {
+    let lock = Unlock(lock);
+    match lock.0.try_lock() {
         Ok(()) => {}
         Err(TryLockError::WouldBlock) => return Err(StoreError::Busy(name)),
         Err(TryLockError::Error(error)) => return Err(error.into()),
@@ -414,7 +448,7 @@ fn fetch(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::io::{BufRead, BufReader, Write};
     use std::net::TcpListener;
     use std::sync::{Arc, Mutex};
@@ -422,7 +456,11 @@ mod tests {
     use super::*;
 
     /// Serves `body`, cutting the first `cuts` responses in half. Records each `Range`.
-    fn serve(body: Vec<u8>, cuts: usize, ranges: bool) -> (String, Arc<Mutex<Vec<Option<u64>>>>) {
+    pub(crate) fn serve(
+        body: Vec<u8>,
+        cuts: usize,
+        ranges: bool,
+    ) -> (String, Arc<Mutex<Vec<Option<u64>>>>) {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
         let url = format!("http://{}", listener.local_addr().expect("address"));
         let seen = Arc::new(Mutex::new(Vec::new()));
@@ -468,7 +506,7 @@ mod tests {
         (url, seen)
     }
 
-    fn scratch(name: &str) -> PathBuf {
+    pub(crate) fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("yai-store-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir
@@ -534,6 +572,8 @@ mod tests {
         assert_eq!(listed[0].license, "Apache-2.0");
         assert_eq!(listed[0].license_checked, "2026-12-21");
         assert_eq!(listed[0].size_bytes, body.len() as u64);
+        assert!(store.gguf("Test-1B").expect("gguf").ends_with("test.gguf"));
+        assert!(matches!(store.gguf("other"), Err(StoreError::NotFound(_))));
 
         // Nothing left to fetch.
         pull(&store, &url, &file).expect("third attempt");
