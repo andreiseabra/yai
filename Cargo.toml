@@ -14,3 +14,7 @@ unsafe_code = "deny"
 [workspace.lints.clippy]
 unwrap_used = "deny"
 undocumented_unsafe_blocks = "deny"
+
+# Without optimizations the memory bandwidth benchmark measures the compiler.
+[profile.dev.package.yai-runtime]
+opt-level = 3

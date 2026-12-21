@@ -13,3 +13,6 @@ workspace = true
 [[bin]]
 name = "yai"
 path = "src/main.rs"
+
+[dependencies]
+yai-runtime = { version = "0.1.0", path = "../yai-runtime" }

@@ -9,3 +9,6 @@ publish = false
 
 [lints]
 workspace = true
+
+[dependencies]
+sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }

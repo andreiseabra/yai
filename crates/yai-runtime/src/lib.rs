@@ -1,1 +1,3 @@
 //! Hardware profiles, model management and sidecar processes.
+
+pub mod hardware;

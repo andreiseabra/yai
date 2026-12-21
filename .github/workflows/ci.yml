@@ -49,6 +49,10 @@ jobs:
       - name: Test
         run: cargo test --workspace --locked
 
+      # Each runner is one more machine to sanity-check detection against.
+      - name: Hardware report
+        run: cargo run --locked -p yai-cli -- hw
+
       # The tests rewrite the TypeScript bindings; they must match what is committed.
       - name: TypeScript bindings up to date
         shell: bash
