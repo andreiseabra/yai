@@ -51,7 +51,7 @@ Detalhes e dependências em [`docs/plano/08-roadmap.md`](docs/plano/08-roadmap.m
 
 ## Preparar o ambiente
 
-Ainda não há código para compilar. Estas são as ferramentas que o projeto usa:
+O workspace ainda é um esqueleto, sem funcionalidade. Estas são as ferramentas que o projeto usa:
 
 - [Rust](https://rustup.rs) estável, com `clippy` e `rustfmt`
 - [`cargo-deny`](https://github.com/EmbarkStudios/cargo-deny), CMake e [pnpm](https://pnpm.io)
@@ -63,7 +63,13 @@ No macOS, depois de instalar o Rust:
 brew install cargo-deny cmake pnpm llama.cpp
 ```
 
-As instruções de build entram aqui junto com o workspace (Etapa 00).
+Para compilar e verificar:
+
+```bash
+cargo build --workspace
+cargo test --workspace
+cargo deny check
+```
 
 ## Contribuir
 
