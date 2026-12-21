@@ -48,7 +48,7 @@ pub trait CoreClient {            // implementado por InProcess(yai_core::Core) 
 | `yai "corrija os testes"` | TUI já com um primeiro pedido |
 | `yai exec -p "..."` | Headless (§5) |
 | `yai -c` / `yai --resume [id]` | Continuar a última sessão / uma sessão específica |
-| `yai models list \| pull <id> \| rm \| bench` | Gerenciar modelos; `bench` mede tok/s e calibra o perfil |
+| `yai models list \| pull <id> \| import <arquivo> \| rm <id> \| bench` | Gerenciar modelos; `bench` mede tok/s e calibra o perfil |
 | `yai hw` | Relatório de hardware e perfil escolhido |
 | `yai mcp add \| list \| remove \| serve` | Configurar servidores MCP; `serve` expõe a Yai como servidor MCP |
 | `yai skills add <git\|zip\|pasta> \| list \| new` | Skills |
