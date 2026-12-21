@@ -1,1 +1,196 @@
 //! Shared API types.
+//!
+//! These are the wire types used between the core, the server and every client.
+//! Running `cargo test -p yai-protocol` regenerates their TypeScript bindings.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use ts_rs::TS;
+
+macro_rules! ids {
+    ($($(#[$doc:meta])* $name:ident),* $(,)?) => {$(
+        $(#[$doc])*
+        #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+        #[ts(export)]
+        pub struct $name(pub String);
+    )*};
+}
+
+ids! {
+    /// Identifies a session.
+    SessionId,
+    /// Identifies one tool call, linking it to its result.
+    ToolCallId,
+    /// Identifies a pending approval request.
+    ApprovalId,
+}
+
+/// How much the agent may do without asking (`docs/plano/10-permissoes.md` §2).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum PermissionMode {
+    Plan,
+    #[default]
+    Manual,
+    AcceptEdits,
+    Auto,
+    DontAsk,
+    FullAccess,
+}
+
+/// What a permission rule does; evaluated as deny, then ask, then allow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum PermissionRule {
+    Allow,
+    Ask,
+    Deny,
+}
+
+/// The user's answer to an approval request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "decision", rename_all = "snake_case")]
+#[ts(export)]
+pub enum Decision {
+    AllowOnce,
+    /// Allow and remember exactly `pattern`.
+    AllowAlways {
+        pattern: String,
+    },
+    /// Deny, optionally telling the agent what to do instead.
+    Deny {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        instruction: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub enum Language {
+    #[default]
+    #[serde(rename = "pt-BR")]
+    PtBr,
+    #[serde(rename = "en")]
+    En,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Session {
+    pub id: SessionId,
+    /// Root directory the agent is confined to.
+    pub workspace: String,
+    pub mode: PermissionMode,
+    pub language: Language,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub title: Option<String>,
+    /// Milliseconds since the Unix epoch.
+    pub created_at_ms: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Role {
+    System,
+    User,
+    Assistant,
+    Tool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Message {
+    pub role: Role,
+    pub content: String,
+    /// Calls requested by an assistant message.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<ToolCall>>", optional)]
+    pub tool_calls: Vec<ToolCall>,
+    /// The call a tool message answers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub tool_call_id: Option<ToolCallId>,
+}
+
+/// A tool as advertised to the model.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ToolDefinition {
+    pub name: String,
+    pub description: String,
+    /// Strict JSON Schema of the arguments.
+    #[ts(type = "unknown")]
+    pub input_schema: Value,
+    pub default_permission: PermissionRule,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ToolCall {
+    pub id: ToolCallId,
+    pub name: String,
+    #[ts(type = "unknown")]
+    pub arguments: Value,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ToolResult {
+    pub call_id: ToolCallId,
+    pub content: String,
+    pub is_error: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ApprovalRequest {
+    pub id: ApprovalId,
+    pub call: ToolCall,
+    /// One line describing the action, in the session language.
+    pub summary: String,
+    /// Rule offered as "don't ask again"; absent when it cannot be shown exactly.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub allow_always_pattern: Option<String>,
+}
+
+/// Token counts of one turn.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Usage {
+    pub input: u64,
+    pub output: u64,
+    pub reasoning: u64,
+}
+
+/// What a session emits while it runs; one JSON object per line in `stream-json`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export)]
+pub enum Event {
+    Token {
+        text: String,
+    },
+    ToolCall {
+        call: ToolCall,
+    },
+    ToolResult {
+        result: ToolResult,
+    },
+    ApprovalNeeded {
+        request: ApprovalRequest,
+    },
+    /// The turn finished.
+    Result {
+        text: String,
+        usage: Usage,
+    },
+    Error {
+        message: String,
+    },
+}

@@ -30,3 +30,9 @@ yanked = "deny"
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
+
+# Unicode-3.0 is permissive but not in the general allowlist: accepted only for
+# the Unicode tables that serde's derive macros pull in.
+[[licenses.exceptions]]
+crate = "unicode-ident"
+allow = ["Unicode-3.0"]
