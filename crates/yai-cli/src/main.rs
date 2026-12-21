@@ -1,5 +1,7 @@
 //! `yai` command line interface. Provisional: the real CLI arrives in stage 02.
 
+mod models;
+
 use std::process::ExitCode;
 
 use yai_runtime::hardware::{GIB, Hardware};
@@ -44,8 +46,9 @@ fn main() -> ExitCode {
                 ExitCode::from(3)
             }
         },
+        ["models", ref rest @ ..] => models::run(rest),
         _ => {
-            eprintln!("uso: yai hw");
+            eprintln!("uso: yai hw | yai models <list|pull|import|rm>");
             ExitCode::from(2)
         }
     }

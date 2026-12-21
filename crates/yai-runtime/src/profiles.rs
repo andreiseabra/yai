@@ -73,7 +73,7 @@ pub struct Llm {
     /// Commit of the repository, so a later change upstream cannot mix into a download.
     pub revision: String,
     /// GGUF parts, in order.
-    pub files: Vec<String>,
+    pub files: Vec<ModelFile>,
     pub ctx: u32,
     pub memory_gb: f64,
     pub kv_cache_type: String,
@@ -81,6 +81,15 @@ pub struct Llm {
     pub spec: Speculation,
     pub n_gpu_layers: Option<u32>,
     pub n_cpu_moe: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelFile {
+    /// Path inside the repository.
+    pub path: String,
+    pub size: u64,
+    pub sha256: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -168,6 +177,12 @@ impl Catalog {
             - self.budget.os_reserve_gb
             - self.budget.app_reserve_gb;
         (budget.max(0.0) * GIB as f64) as u64
+    }
+
+    /// A downloadable model and where its files are, by real id.
+    pub fn download(&self, id: &str) -> Option<(&Model, &Llm)> {
+        let llm = &self.profiles.iter().find(|p| p.llm.model == id)?.llm;
+        Some((self.model(id)?, llm))
     }
 
     /// The largest profile that matches the machine and fits its budget.

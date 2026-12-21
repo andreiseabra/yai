@@ -56,7 +56,7 @@ model = "Qwen3.5-4B"
 repo = "unsloth/Qwen3.5-4B-GGUF"
 revision = "e87f176479d0855a907a41277aca2f8ee7a09523"
 files = [
-    "Qwen3.5-4B-Q5_K_M.gguf",
+    { path = "Qwen3.5-4B-Q5_K_M.gguf", size = 3143656608, sha256 = "8814232b85594dcd46c50e5b8b29324a7efe9e746edbe8a3d1df3d3fce7aad39" },
 ]
 ctx = 8192
 memory_gb = 4.2
@@ -72,7 +72,7 @@ model = "Qwen3.5-9B"
 repo = "unsloth/Qwen3.5-9B-GGUF"
 revision = "3885219b6810b007914f3a7950a8d1b469d598a5"
 files = [
-    "Qwen3.5-9B-Q4_K_M.gguf",
+    { path = "Qwen3.5-9B-Q4_K_M.gguf", size = 5680522464, sha256 = "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8" },
 ]
 ctx = 16384
 memory_gb = 7.0
@@ -88,9 +88,9 @@ model = "Qwen4-35B-A3B"
 repo = "ggml-org/Qwen4-35B-A3B-GGUF"
 revision = "3491e7cd686ae33d406931faf76db98fc6cb9c06"
 files = [
-    "Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf",
-    "Qwen4-35B-A3B-Q4_K_M-00002-of-00003.gguf",
-    "Qwen4-35B-A3B-Q4_K_M-00003-of-00003.gguf",
+    { path = "Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf", size = 10948032, sha256 = "3541f3a49fa532033534566924d059f408365636fb0bb7e43743e3a1868e972c" },
+    { path = "Qwen4-35B-A3B-Q4_K_M-00002-of-00003.gguf", size = 27989660224, sha256 = "5adee87dac6970b651dae0221d822f8ffbe99f3dbd49b9f654c750ae091a0634" },
+    { path = "Qwen4-35B-A3B-Q4_K_M-00003-of-00003.gguf", size = 4897230240, sha256 = "70d8ede707bb6c36bdd91c3d728b76378e61a991177cdcc7b65bee70dde5f5e7" },
 ]
 ctx = 32768
 memory_gb = 32.5
@@ -108,7 +108,7 @@ model = "Qwen3.6-27B"
 repo = "ggml-org/Qwen3.6-27B-GGUF"
 revision = "2a220fd65bf206d69f087f315309b5e031892227"
 files = [
-    "Qwen3.6-27B-Q4_K_M.gguf",
+    { path = "Qwen3.6-27B-Q4_K_M.gguf", size = 19403677888, sha256 = "955aaaaf20d2f7577c73a180da37f48cdba3fb1de1419f42d682bd613d137aad" },
 ]
 ctx = 32768
 memory_gb = 21.0
@@ -125,10 +125,10 @@ model = "Qwen3-Coder-Next"
 repo = "Qwen/Qwen3-Coder-Next-GGUF"
 revision = "b82fb7382639d97b38fa7672e526c760c2fb358e"
 files = [
-    "Qwen3-Coder-Next-Q4_K_M/Qwen3-Coder-Next-Q4_K_M-00001-of-00004.gguf",
-    "Qwen3-Coder-Next-Q4_K_M/Qwen3-Coder-Next-Q4_K_M-00002-of-00004.gguf",
-    "Qwen3-Coder-Next-Q4_K_M/Qwen3-Coder-Next-Q4_K_M-00003-of-00004.gguf",
-    "Qwen3-Coder-Next-Q4_K_M/Qwen3-Coder-Next-Q4_K_M-00004-of-00004.gguf",
+    { path = "Qwen3-Coder-Next-Q4_K_M/Qwen3-Coder-Next-Q4_K_M-00001-of-00004.gguf", size = 15524827040, sha256 = "6bcfc9f9c37901eeb92172e2ab871224dab36a453d263bcb2547f737409534da" },
+    { path = "Qwen3-Coder-Next-Q4_K_M/Qwen3-Coder-Next-Q4_K_M-00002-of-00004.gguf", size = 14872168352, sha256 = "817def0691ee9d08bf3dc4444be7aed29c9e52091e8fa9d97901ce7e7f6f01d3" },
+    { path = "Qwen3-Coder-Next-Q4_K_M/Qwen3-Coder-Next-Q4_K_M-00003-of-00004.gguf", size = 14503294496, sha256 = "23aa634d47dca9b4ca3ea249384e6f01951b24c83cdc076f37f6f43d6c99883f" },
+    { path = "Qwen3-Coder-Next-Q4_K_M/Qwen3-Coder-Next-Q4_K_M-00004-of-00004.gguf", size = 3510702144, sha256 = "249c768cc5f130dc731567d6edcbdacc48e14dec9e02c5dbe2b2185d2c5bdb2b" },
 ]
 ctx = 32768
 memory_gb = 47.5
