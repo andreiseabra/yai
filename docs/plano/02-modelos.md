@@ -130,6 +130,8 @@ kv_cache_type = "q8_0"
 spec = { type = "draft-mtp", draft_max = 3 }
 ```
 
+> **Atualização (21/12/2026, tarefa 00.4):** o formato em uso é o de `resources/profiles.toml`, que prevalece sobre o exemplo e a tabela acima. Conferido no Hugging Face: o `Qwen4-35B-A3B` em Q4_K_M tem ~30,6 GiB (não ~20 GB), por isso o P3 usa o `Qwen3.6-27B` (Apache-2.0, confirmada). O repositório oficial `Qwen` não publica GGUF para 3.5, 3.6 e 4; os arquivos vêm de `ggml-org` e `unsloth`, fixados por `revision`.
+
 ## Camadas de modelo (Rápido, Padrão, Profundo)
 
 A tabela por perfil acima indica o modelo **principal**. Cada modelo tem um **nome de exibição da Yai** (`18-nomes-dos-modelos.md`); os nomes reais desta tabela continuam sendo os identificadores internos. Como cada perfil combina camadas (um modelo pequeno para trabalho de fundo, o principal para o agente e um maior ou remoto para raciocínio difícil), ver `17-modelos-em-camadas.md`.

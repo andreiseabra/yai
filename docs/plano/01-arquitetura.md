@@ -144,6 +144,8 @@ Na primeira execução, o runtime detecta:
 orçamento_ia = memória_disponível − reserva_SO − reserva_app − margem(10%)
 ```
 
+> **Atualização (tarefa 00.4):** a escolha do **perfil** usa a memória instalada (RAM + VRAM dedicada), para não mudar conforme o que está aberto. A memória livre no momento vale para o scheduler, na hora de carregar.
+
 O scheduler só carrega um modelo se `pesos + KV(ctx) + buffers ≤ orçamento_ia`. Em perfis pequenos, **modelos de funções diferentes não ficam carregados ao mesmo tempo** (ex.: STT é descarregado enquanto o LLM gera). Pesos via `mmap` voltam rápido do cache de página do sistema.
 
 ### 5.3 Perfis (detalhados em `02-modelos.md`)
