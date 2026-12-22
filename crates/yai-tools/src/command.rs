@@ -330,7 +330,7 @@ fn contain(child: &(dyn Child + Send + Sync)) -> Option<win32job::Job> {
     let job = win32job::Job::create().ok()?;
     let mut info = job.query_extended_limit_info().ok()?;
     info.limit_kill_on_job_close();
-    job.set_extended_limit_info(&mut info).ok()?;
+    job.set_extended_limit_info(&info).ok()?;
     job.assign_process(child.as_raw_handle()? as isize).ok()?;
     Some(job)
 }
