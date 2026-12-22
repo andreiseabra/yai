@@ -140,6 +140,10 @@ const ptBR = {
   errorWorkspace: "Abra a pasta novamente.",
   errorUnavailable: "Sem resposta do servidor.",
   errorOther: "Não foi possível concluir.",
+  terminalFolder: "Abra uma pasta para usar o terminal.",
+  terminalExited: "[processo encerrado com código {code}]",
+  terminalFailed: "Não foi possível abrir o terminal.",
+  terminalTooMany: "Há terminais demais abertos: feche um.",
 };
 
 export type Lang = "pt-BR" | "en";
@@ -288,6 +292,10 @@ export const messages: Record<Lang, typeof ptBR> = {
     errorWorkspace: "Open the folder again.",
     errorUnavailable: "No answer from the server.",
     errorOther: "Could not do it.",
+    terminalFolder: "Open a folder to use the terminal.",
+    terminalExited: "[process exited with code {code}]",
+    terminalFailed: "Could not open the terminal.",
+    terminalTooMany: "Too many terminals are open: close one.",
   },
 };
 

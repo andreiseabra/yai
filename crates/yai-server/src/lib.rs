@@ -8,7 +8,9 @@ pub mod app;
 mod claim;
 pub mod client;
 pub mod host;
+pub mod relay;
 mod routes;
+mod terminal;
 mod token;
 
 use std::future::Future;
@@ -24,6 +26,7 @@ use hyper_util::service::TowerToHyperService;
 use tokio::net::TcpListener;
 use tokio::sync::{Notify, Semaphore};
 use yai_core::Core;
+use yai_tools::Terminals;
 
 pub use claim::Claim;
 
@@ -51,6 +54,8 @@ pub enum ServerError {
 /// A server that is listening and not yet answering.
 pub struct Server {
     core: Core,
+    /// The user's shells: they end with the server.
+    terminals: Arc<Terminals>,
     listener: TcpListener,
     addr: SocketAddr,
     router: axum::Router,
@@ -86,8 +91,10 @@ impl Server {
         let file = token.write(home, addr.port()).map_err(ServerError::Token)?;
         let asked_to_stop = Arc::new(Notify::new());
         let stop = stoppable.then(|| asked_to_stop.clone());
+        let terminals = Arc::new(Terminals::default());
         let router = routes::router(
             core.clone(),
+            terminals.clone(),
             token,
             addr.port(),
             folders(home),
@@ -96,6 +103,7 @@ impl Server {
         );
         Ok(Self {
             core,
+            terminals,
             listener,
             addr,
             router,
@@ -120,7 +128,11 @@ impl Server {
         if let Some(files) = self.bounded {
             leave_by_force(files);
         }
-        // Turns and commands end here: nothing may outlive the server.
+        // Shells, turns and commands end here: nothing may outlive the server.
+        let terminals = self.terminals.clone();
+        if let Err(error) = tokio::task::spawn_blocking(move || terminals.close_all()).await {
+            tracing::warn!(%error, "could not close the terminals");
+        }
         self.core.shutdown(COMMANDS_END_WITHIN).await;
         self.core.save_cache().await;
         Ok(())

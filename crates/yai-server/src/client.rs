@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use futures_util::StreamExt;
-use futures_util::stream::{self, BoxStream};
+use futures_util::stream::{self, BoxStream, SplitStream};
+use futures_util::{SinkExt, StreamExt};
 use http_body_util::{BodyExt, Full};
 use hyper::body::Bytes;
 use hyper::{Method, Request, StatusCode, header};
@@ -18,8 +18,9 @@ use serde::de::DeserializeOwned;
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, watch};
 use tokio::task::AbortHandle;
-use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::{Error as SocketError, Message};
 use yai_core::{CoreClient, CoreError, SessionError};
 use yai_protocol::*;
 
@@ -47,6 +48,58 @@ pub struct Remote {
     token: Token,
     /// Event streams still being opened, by session.
     opening: Arc<Mutex<HashMap<SessionId, Vec<watch::Receiver<bool>>>>>,
+}
+
+/// What a terminal says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TerminalMessage {
+    Output(Vec<u8>),
+    /// The shell ended: nothing follows.
+    Exit(u32),
+}
+
+/// Types into a terminal. Once it and every clone are gone, the terminal is.
+#[derive(Clone)]
+pub struct TerminalSender(mpsc::Sender<Message>, AbortHandle);
+
+impl TerminalSender {
+    /// Drops the connection without waiting for what is still to be sent, which
+    /// a server that stopped reading would hold for ever.
+    pub fn hang_up(&self) -> AbortHandle {
+        self.1.clone()
+    }
+
+    pub async fn input(&self, bytes: Vec<u8>) {
+        // A terminal that ended takes no more.
+        let _ = self.0.send(Message::Binary(bytes.into())).await;
+    }
+
+    pub async fn resize(&self, cols: u16, rows: u16) {
+        if let Ok(text) = serde_json::to_string(&TerminalResize { cols, rows }) {
+            let _ = self.0.send(Message::Text(text.into())).await;
+        }
+    }
+}
+
+pub struct TerminalOutput(SplitStream<WebSocketStream<TcpStream>>);
+
+impl TerminalOutput {
+    /// Absent once the terminal is gone.
+    pub async fn next(&mut self) -> Option<TerminalMessage> {
+        loop {
+            match self.0.next().await? {
+                Ok(Message::Binary(bytes)) => {
+                    return Some(TerminalMessage::Output(bytes.to_vec()));
+                }
+                Ok(Message::Text(text)) => {
+                    let exit = serde_json::from_str::<TerminalExit>(&text).ok()?;
+                    return Some(TerminalMessage::Exit(exit.code));
+                }
+                Ok(Message::Close(_)) | Err(_) => return None,
+                Ok(_) => {}
+            }
+        }
+    }
 }
 
 /// The port of an address of this machine. The token goes nowhere else.
@@ -211,6 +264,56 @@ impl Remote {
         }
         Err(serde_json::from_slice(&bytes)
             .unwrap_or_else(|_| failed(format!("the server answered {status}"))))
+    }
+
+    /// Opens a terminal of a folder opened through [`Self::fs`].
+    pub async fn terminal(
+        &self,
+        workspace: u32,
+        cols: u16,
+        rows: u16,
+    ) -> Result<(TerminalSender, TerminalOutput), ApiError> {
+        let failed = |message: String| ApiError {
+            code: "unavailable".into(),
+            message,
+        };
+        let path = format!("/api/terminal?workspace={workspace}&cols={cols}&rows={rows}");
+        let mut request = format!("ws://{}{path}", self.addr)
+            .into_client_request()
+            .map_err(|e| failed(e.to_string()))?;
+        let value = self
+            .bearer()
+            .parse()
+            .map_err(|_| failed("invalid token".into()))?;
+        request.headers_mut().insert(header::AUTHORIZATION, value);
+        let stream = TcpStream::connect(self.addr)
+            .await
+            .map_err(|e| failed(e.to_string()))?;
+        let socket = match tokio_tungstenite::client_async(request, stream).await {
+            Ok((socket, _)) => socket,
+            Err(SocketError::Http(refused)) => {
+                let body = refused.body().as_deref().unwrap_or_default();
+                return Err(serde_json::from_slice(body).unwrap_or_else(|_| {
+                    failed(format!("the server answered {}", refused.status()))
+                }));
+            }
+            Err(error) => return Err(failed(error.to_string())),
+        };
+        let (mut sink, stream) = socket.split();
+        let (sender, mut typed) = mpsc::channel(16);
+        let writing = tokio::spawn(async move {
+            while let Some(message) = typed.recv().await {
+                if sink.send(message).await.is_err() {
+                    return;
+                }
+            }
+            // Nobody can type: say goodbye, which ends the shell.
+            let _ = sink.close().await;
+        });
+        Ok((
+            TerminalSender(sender, writing.abort_handle()),
+            TerminalOutput(stream),
+        ))
     }
 
     async fn send_one(

@@ -6,7 +6,10 @@
   import Rail from "../src/components/Rail.svelte";
   import RightPanel from "../src/components/RightPanel.svelte";
   import Sidebar from "../src/components/Sidebar.svelte";
+  import Terminal from "../src/components/Terminal.svelte";
   import TerminalPanel from "../src/components/TerminalPanel.svelte";
+  import Button from "../src/components/Button.svelte";
+  import type { TerminalIO } from "../src/terminal/session";
   import Titlebar from "../src/components/Titlebar.svelte";
   import { panelCovers, sidebarFits } from "../src/layout";
   import { emptyPanel } from "../src/panel";
@@ -24,7 +27,8 @@
     lang = "pt-BR",
     status,
     editor = sampleEditor(),
-  }: { live?: boolean; lang?: Lang; status?: Snippet; editor?: Editor } = $props();
+    terminal,
+  }: { live?: boolean; lang?: Lang; status?: Snippet; editor?: Editor; terminal?: TerminalIO } = $props();
   const t = $derived(messages[lang]);
   const hour = new Date().getHours();
   const greeting = $derived(
@@ -78,10 +82,18 @@
   {#if panel.tabs.length || open}
     <!-- Hidden rather than removed: closing the panel keeps its tabs. -->
     <div class="panel-slot" hidden={!open}>
-      <RightPanel bind:panel bind:share bind:expanded {lang} soon={live ? ["browser", "terminal"] : []}>
+      <RightPanel bind:panel bind:share bind:expanded {lang} soon={live ? (terminal ? ["browser"] : ["browser", "terminal"]) : []}>
         {#snippet content(kind)}
           {#if kind === "editor"}
             <EditorPanel {editor} {lang} {live} />
+          {:else if kind === "terminal" && terminal}
+            {#if editor.folder}
+              <Terminal io={terminal} workspace={editor.folder.workspace} {lang} />
+            {:else}
+              <EmptyState title={t.terminalFolder}>
+                <Button variant="primary" onclick={() => editor.openFolder()}>{t.openFolder}</Button>
+              </EmptyState>
+            {/if}
           {:else if live}
             <EmptyState title={t.nothingYet} />
           {:else if kind === "browser"}

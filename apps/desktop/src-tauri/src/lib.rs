@@ -6,13 +6,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use tauri::ipc::{Channel, InvokeResponseBody};
+use tauri::webview::PageLoadEvent;
 use tauri::{Manager, RunEvent, Runtime, WindowEvent, plugin::TauriPlugin};
 use tokio::sync::Mutex;
 use yai_core::config::Config;
 use yai_protocol::*;
 use yai_server::app::{ServerStatus, State, of_health, own_page, words};
-use yai_server::client::Remote;
+use yai_server::client::{Remote, TerminalMessage};
 use yai_server::host::{Hosted, default_home, server_beside};
+use yai_server::relay::Relays;
 
 /// The server, once it is up. The lock is held while it starts, so that
 /// leaving waits for it.
@@ -23,6 +26,7 @@ struct Server {
     unsaved: AtomicBool,
     /// The question about them is on screen.
     asking: AtomicBool,
+    terminals: Relays,
 }
 
 #[tauri::command]
@@ -142,6 +146,55 @@ fn set_unsaved(server: tauri::State<'_, Server>, unsaved: bool) {
     server.unsaved.store(unsaved, Ordering::SeqCst);
 }
 
+/// The user's shell, in a folder they picked. Its output goes to `events` as
+/// bytes, and `{"exit": code}` when it ends. What it prints is not trusted: the
+/// webview only draws it.
+#[tauri::command]
+async fn terminal_open(
+    server: tauri::State<'_, Server>,
+    workspace: u32,
+    cols: u16,
+    rows: u16,
+    events: Channel<InvokeResponseBody>,
+) -> Result<u32, ApiError> {
+    let remote = remote(&server).await?;
+    server
+        .terminals
+        .open(&remote, workspace, cols, rows, move |message| {
+            let body = match message {
+                TerminalMessage::Output(bytes) => InvokeResponseBody::Raw(bytes),
+                TerminalMessage::Exit(code) => {
+                    InvokeResponseBody::Json(format!("{{\"exit\":{code}}}"))
+                }
+            };
+            events.send(body).is_ok()
+        })
+        .await
+}
+
+// Not `async`: what is typed must arrive in the order it was typed.
+#[tauri::command]
+fn terminal_write(server: tauri::State<'_, Server>, terminal: u32, data: String) {
+    server.terminals.write(terminal, data.into_bytes());
+}
+
+#[tauri::command]
+fn terminal_resize(server: tauri::State<'_, Server>, terminal: u32, cols: u16, rows: u16) {
+    server.terminals.resize(terminal, cols, rows);
+}
+
+#[tauri::command]
+fn terminal_ack(server: tauri::State<'_, Server>, terminal: u32, bytes: u32) {
+    server
+        .terminals
+        .ack(terminal, usize::try_from(bytes).unwrap_or(usize::MAX));
+}
+
+#[tauri::command]
+fn terminal_close(server: tauri::State<'_, Server>, terminal: u32) {
+    server.terminals.close(terminal);
+}
+
 /// Asks before a window with unsaved changes goes.
 fn ask_before_closing<R: Runtime>(window: &tauri::Window<R>, event: &WindowEvent) {
     let WindowEvent::CloseRequested { api, .. } = event else {
@@ -250,6 +303,13 @@ pub fn run() -> tauri::Result<()> {
             language,
             unsaved: AtomicBool::new(false),
             asking: AtomicBool::new(false),
+            terminals: Relays::default(),
+        })
+        // A page loaded again has lost its terminals.
+        .on_page_load(|webview, payload| {
+            if payload.event() == PageLoadEvent::Started {
+                webview.state::<Server>().terminals.close_all();
+            }
         })
         .on_window_event(ask_before_closing)
         .invoke_handler(tauri::generate_handler![
@@ -260,7 +320,12 @@ pub fn run() -> tauri::Result<()> {
             fs_write,
             fs_search,
             fs_close,
-            set_unsaved
+            set_unsaved,
+            terminal_open,
+            terminal_write,
+            terminal_resize,
+            terminal_ack,
+            terminal_close
         ])
         .setup(move |app| {
             #[cfg(target_os = "macos")]
@@ -278,6 +343,7 @@ pub fn run() -> tauri::Result<()> {
         if let RunEvent::Exit = event {
             // A kill or a crash never gets here: the server then sees its pipe
             // close (`yai_server::host`).
+            handle.state::<Server>().terminals.close_all();
             tauri::async_runtime::block_on(async {
                 let hosted = handle.state::<Server>().host.lock().await.take();
                 if let Some(Ok(hosted)) = hosted {

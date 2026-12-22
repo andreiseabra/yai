@@ -419,7 +419,7 @@ fn shell(cmd: &str, isolation: Option<Wrapper>) -> CommandBuilder {
 
 /// Kills what is left of the command. `reaped` means the shell already exited
 /// and was collected: its id may belong to someone else by now.
-fn kill_tree(child: &mut (dyn Child + Send + Sync), reaped: bool) {
+pub(crate) fn kill_tree(child: &mut (dyn Child + Send + Sync), reaped: bool) {
     let root = child.process_id();
     // Listed before the group is killed, while parents are still known.
     let mut system = System::new().ok().filter(|_| !reaped);
@@ -464,7 +464,7 @@ fn kill_tree(child: &mut (dyn Child + Send + Sync), reaped: bool) {
 /// A job object that takes its processes with it when closed, even if Yai
 /// itself is killed. Parent ids alone miss orphaned grandchildren on Windows.
 #[cfg(windows)]
-fn contain(child: &(dyn Child + Send + Sync)) -> Option<win32job::Job> {
+pub(crate) fn contain(child: &(dyn Child + Send + Sync)) -> Option<win32job::Job> {
     let job = win32job::Job::create().ok()?;
     let mut info = job.query_extended_limit_info().ok()?;
     info.limit_kill_on_job_close();
@@ -477,7 +477,7 @@ fn contain(child: &(dyn Child + Send + Sync)) -> Option<win32job::Job> {
 /// project's folder or in `PATH`. Only the system's own folders are searched.
 #[cfg(windows)]
 #[allow(unsafe_code)]
-fn harden_library_search() {
+pub(crate) fn harden_library_search() {
     use windows_sys::Win32::System::LibraryLoader::{
         LOAD_LIBRARY_SEARCH_DEFAULT_DIRS, SetDefaultDllDirectories,
     };
@@ -614,7 +614,13 @@ pub(crate) fn run_command(workspace: &Workspace, args: RunCommand) -> Result<Str
     let writer = pair.master.take_writer().map_err(|e| failed(&e))?;
     let isolation = match args.unsandboxed {
         true => None,
-        false => workspace.isolation(),
+        false => {
+            #[cfg(unix)]
+            let tty = pair.master.tty_name();
+            #[cfg(not(unix))]
+            let tty: Option<PathBuf> = None;
+            workspace.isolation(tty.as_deref())
+        }
     };
     let isolated = isolation.is_some();
     let sweep = isolation

@@ -4,6 +4,7 @@
   import Badge from "../../../packages/ui/src/components/Badge.svelte";
   import { Editor } from "../../../packages/ui/src/editor/controller.svelte";
   import { files } from "./files";
+  import { terminal } from "./terminal";
   import { indicator, type ServerStatus } from "./server";
 
   let server = $state<ServerStatus>({ state: "starting", lang: "pt-BR" });
@@ -28,7 +29,7 @@
 
   /** The webview's own menu offers Reload: only where text is typed does it show. */
   function contextmenu(event: MouseEvent) {
-    const typing = (event.target as Element | null)?.closest?.(".cm-content, input, textarea");
+    const typing = (event.target as Element | null)?.closest?.(".cm-content, .xterm, input, textarea");
     if (!typing) event.preventDefault();
   }
 
@@ -62,7 +63,7 @@
 
 <svelte:window onkeydown={keydown} oncontextmenu={contextmenu} onbeforeunload={beforeunload} />
 
-<Home live lang={server.lang} {editor}>
+<Home live lang={server.lang} {editor} {terminal}>
   {#snippet status()}
     <span role="status" title={shown.detail}><Badge label={shown.label} tone={shown.tone} /></span>
   {/snippet}

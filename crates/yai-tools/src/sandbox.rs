@@ -149,12 +149,24 @@ pub fn available() -> bool {
     cfg!(target_os = "macos") || (cfg!(target_os = "linux") && bubblewrap().is_some())
 }
 
-pub(crate) fn wrapper(root: &Path, home: Option<&Path>, yai: Option<&Path>) -> Option<Wrapper> {
+/// `tty` is the command's own pseudo-terminal, where there is one to name.
+pub(crate) fn wrapper(
+    root: &Path,
+    home: Option<&Path>,
+    yai: Option<&Path>,
+    tty: Option<&Path>,
+) -> Option<Wrapper> {
     if cfg!(target_os = "macos") {
         // `YAI_NETWORK=open` leaves the network as it is.
         let open = std::env::var("YAI_NETWORK").as_deref() == Ok("open");
         let proxy = (!open).then(crate::proxy::port).flatten();
         let mut text = profile(root, home, yai);
+        if let Some(tty) = tty {
+            text.push_str(&format!(
+                "(allow file-read* file-write* (literal {}))\n",
+                quoted(tty)
+            ));
+        }
         if !open {
             text.push_str(NETWORK);
         }
@@ -436,9 +448,17 @@ pub(crate) fn profile(root: &Path, home: Option<&Path>, yai: Option<&Path>) -> S
 
     let mut text = String::from("(version 1)\n(allow default)\n(deny file-write*)\n");
     text.push_str(&format!(
-        "(allow file-write*{} (literal \"/dev/null\") (literal \"/dev/ptmx\") (regex #\"^/dev/tty\") (regex #\"^/dev/fd/\"))\n",
+        "(allow file-write*{} (literal \"/dev/null\") (literal \"/dev/ptmx\") (literal \"/dev/tty\") (regex #\"^/dev/fd/\"))\n",
         each("subpath", &writable)
     ));
+    // Every other terminal is someone's: the user's shells among them. Those the
+    // command makes itself carry the extension the system gives for it.
+    text.push_str(
+        "(deny file-read* file-write* (regex #\"^/dev/(tty|pty)[p-w]\"))\n\
+         (allow pseudo-tty)\n\
+         (allow file-read* file-write* (require-all (regex #\"^/dev/ttys[0-9]+\") \
+         (extension \"com.apple.sandbox.pty\")))\n",
+    );
     text.push_str(&format!(
         "(deny file-write*{})\n",
         each("subpath", &both(protected))
@@ -473,6 +493,37 @@ mod tests {
             .expect("sandbox-exec")
             .status
             .success()
+    }
+
+    /// The user's terminals are ttys too: a command reaches its own only.
+    #[test]
+    fn a_command_reaches_no_terminal_but_its_own() {
+        use portable_pty::{PtySize, native_pty_system};
+        let open = || {
+            native_pty_system()
+                .openpty(PtySize::default())
+                .expect("pty")
+        };
+        let (own, other) = (open(), open());
+        let name = |pair: &portable_pty::PtyPair| pair.master.tty_name().expect("name");
+        let (own, other) = (name(&own), name(&other));
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let wrapper = wrapper(&root, None, None, Some(&own)).expect("wrapper");
+        let text = &wrapper.args[1];
+        let write = |tty: &Path| run(text, &format!("echo x > '{}'", tty.display()));
+        let read = |tty: &Path| run(text, &format!("exec 3<'{}'", tty.display()));
+
+        assert!(!write(&other), "{text}");
+        assert!(!read(&other), "{text}");
+        assert!(write(&own), "{text}");
+        assert!(read(&own));
+        // A terminal the command makes for itself still works.
+        assert!(run(
+            text,
+            "python3 -c 'import os,pty; m,s=pty.openpty(); n=os.ttyname(s); os.close(s); \
+             s=os.open(n,os.O_RDWR|os.O_NOCTTY); os.write(s,b\"x\"); assert os.read(m,1)==b\"x\"'"
+        ));
+        assert!(run(text, "script -q /dev/null true </dev/null"));
     }
 
     #[test]

@@ -104,6 +104,10 @@ bodies! {
         text: String,
     }
     FsSearchResult { matches: Vec<FsMatch>, truncated: bool }
+    /// Sent as text on a terminal's stream; what is typed goes as binary.
+    TerminalResize { cols: u16, rows: u16 }
+    /// The last thing a terminal's stream says, as text; output is binary.
+    TerminalExit { code: u32 }
     /// The session that was started or resumed.
     SessionRef { id: SessionId }
     ApprovalResponse { request_id: ApprovalId, decision: Decision }

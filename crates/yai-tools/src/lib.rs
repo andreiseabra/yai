@@ -13,12 +13,14 @@ mod read;
 mod sandbox;
 mod search;
 mod syntax;
+mod terminal;
 
 pub use checkpoint::Checkpoint;
 pub use command::environment;
 pub use confine::{is_private_path, is_protected_path};
 pub use files::{FileError, Folder, MAX_EDIT_BYTES};
 pub use sandbox::available as sandbox_available;
+pub use terminal::{MAX_TERMINALS, Opened, Shell, Terminal, TerminalError, Terminals};
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -204,12 +206,12 @@ impl Workspace {
         self
     }
 
-    fn isolation(&self) -> Option<sandbox::Wrapper> {
+    fn isolation(&self, tty: Option<&Path>) -> Option<sandbox::Wrapper> {
         if !self.sandbox.load(Ordering::SeqCst) {
             return None;
         }
         let user = std::env::home_dir();
-        sandbox::wrapper(&self.root, user.as_deref(), self.home.as_deref())
+        sandbox::wrapper(&self.root, user.as_deref(), self.home.as_deref(), tty)
     }
 
     /// Keeps the file tools away from what the rules forbid reading.

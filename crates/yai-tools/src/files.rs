@@ -101,6 +101,11 @@ impl Folder {
         Ok(Self { workspace, state })
     }
 
+    /// Where it is, resolved: what a terminal of this folder starts in.
+    pub fn root(&self) -> &Path {
+        &self.workspace.root
+    }
+
     /// The folder's own name, for the explorer.
     pub fn name(&self) -> String {
         let root = &self.workspace.root;

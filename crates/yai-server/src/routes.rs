@@ -19,8 +19,9 @@ use futures_util::stream::BoxStream;
 use yai_core::{Core, CoreClient, CoreError, InProcess, SessionError};
 use yai_protocol::*;
 use yai_runtime::profiles::Catalog;
-use yai_tools::{FileError, Folder};
+use yai_tools::{FileError, Folder, Terminals};
 
+use crate::terminal;
 use crate::token::{Token, well_formed};
 
 /// The one route without the token: it is how a client learns whether it may
@@ -46,6 +47,7 @@ struct App {
     /// Replaced by their short names in what goes to clients.
     folders: Vec<(PathBuf, &'static str)>,
     requests: AtomicU64,
+    terminals: Arc<Terminals>,
     /// Folders open in the editor, the oldest first.
     opened: Mutex<Opened>,
     /// Yai's own folder.
@@ -64,6 +66,7 @@ struct Opened {
 
 pub(crate) fn router(
     core: Core,
+    terminals: Arc<Terminals>,
     token: Token,
     port: u16,
     folders: Vec<(PathBuf, &'static str)>,
@@ -78,6 +81,7 @@ pub(crate) fn router(
         hosts: [format!("127.0.0.1:{port}"), format!("localhost:{port}")],
         folders,
         requests: AtomicU64::new(0),
+        terminals,
         opened: Mutex::default(),
         home,
         watching: Mutex::default(),
@@ -118,7 +122,8 @@ pub(crate) fn router(
         .route("/api/health", get(health))
         .route("/api/sessions", get(sessions).post(start))
         .nest("/api/sessions/{id}", session)
-        .nest("/api/fs", fs);
+        .nest("/api/fs", fs)
+        .route("/api/terminal", get(open_terminal));
     // Only a server left in the background can be ended from outside.
     let routes = match stop {
         Some(stop) => routes.route(
@@ -146,7 +151,7 @@ pub(crate) fn router(
         .with_state(app)
 }
 
-fn refuse(status: StatusCode, code: &str, message: impl Into<String>) -> Response {
+pub(crate) fn refuse(status: StatusCode, code: &str, message: impl Into<String>) -> Response {
     let body = ApiError {
         code: code.into(),
         message: message.into(),
@@ -608,25 +613,54 @@ async fn blocking<T: serde::Serialize + Send + 'static>(
     }
 }
 
+impl App {
+    /// A folder open in the editor.
+    fn folder(&self, workspace: u32) -> Option<Arc<Folder>> {
+        self.opened
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .folders
+            .iter()
+            .find(|(id, _)| *id == workspace)
+            .map(|(_, folder)| folder.clone())
+    }
+}
+
+fn unknown_workspace() -> Response {
+    refuse(
+        StatusCode::NOT_FOUND,
+        "unknown_workspace",
+        "open the folder again",
+    )
+}
+
+/// The user's shell starts in a folder they opened; no client names a path.
+async fn open_terminal(
+    State(app): State<Shared>,
+    RawQuery(query): RawQuery,
+    upgrade: WebSocketUpgrade,
+) -> Response {
+    let Some((workspace, cols, rows)) = terminal::asked(query.as_deref()) else {
+        return refuse(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "a folder and a size are required",
+        );
+    };
+    let Some(folder) = app.folder(workspace) else {
+        return unknown_workspace();
+    };
+    let root = folder.root().to_owned();
+    terminal::open(app.terminals.clone(), root, (cols, rows), upgrade).await
+}
+
 async fn in_folder<T: serde::Serialize + Send + 'static>(
     app: &App,
     workspace: u32,
     work: impl FnOnce(&Folder) -> Result<T, FileError> + Send + 'static,
 ) -> Response {
-    let folder = app
-        .opened
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .folders
-        .iter()
-        .find(|(id, _)| *id == workspace)
-        .map(|(_, folder)| folder.clone());
-    let Some(folder) = folder else {
-        return refuse(
-            StatusCode::NOT_FOUND,
-            "unknown_workspace",
-            "open the folder again",
-        );
+    let Some(folder) = app.folder(workspace) else {
+        return unknown_workspace();
     };
     blocking(app, move || work(&folder)).await
 }

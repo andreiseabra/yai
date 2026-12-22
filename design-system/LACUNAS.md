@@ -24,3 +24,7 @@ O que o wireframe e `docs/plano/14` não definem. Até a definição, vale o pro
   não foram desenhadas.
 - **Movimento, sombras**: sem tokens ainda.
 - **Janela estreita**: abaixo de ~700 px falta decidir se a barra lateral recolhe sozinha.
+- **Terminal**: faltam os tokens das 16 cores ANSI. Vermelho, verde e amarelo usam os de erro,
+  sucesso e destaque; azul, magenta e ciano são os padrões do xterm.js, com contraste mínimo 4,5:1.
+  O aviso de fim do processo e a tela sem pasta aberta não foram desenhados. O terminal do painel
+  inferior do editor continua desabilitado no app. Créditos do xterm.js (MIT) entram com os demais.
