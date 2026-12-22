@@ -621,9 +621,15 @@ fn parts(blocks: &[ContentBlock], root: &Path) -> (String, Vec<Attachment>) {
 
 /// Serves the editor on standard input and output until it leaves.
 pub async fn serve(core: Core, settings: Settings) -> Result<(), Error> {
-    agent(core, settings)
-        .connect_to(agent_client_protocol::Stdio::new())
-        .await
+    let saved = core.clone();
+    let connection = agent(core, settings).connect_to(agent_client_protocol::Stdio::new());
+    // An editor may stop us instead of closing the connection.
+    let served = tokio::select! {
+        served = connection => served,
+        () = crate::signals::terminated() => Ok(()),
+    };
+    saved.save_cache().await;
+    served
 }
 
 /// The agent, ready to be connected to an editor.

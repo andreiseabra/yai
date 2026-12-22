@@ -55,6 +55,13 @@ pub struct Profile {
     /// Whether guessing the next prompt is worth its cost here.
     #[serde(default = "yes")]
     pub suggestions: bool,
+    /// Disk for saved prompt caches, in MiB; 0 saves none.
+    #[serde(default = "prompt_cache")]
+    pub prompt_cache_mb: u64,
+}
+
+fn prompt_cache() -> u64 {
+    2048
 }
 
 fn yes() -> bool {

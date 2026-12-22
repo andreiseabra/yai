@@ -216,7 +216,9 @@ pub fn run(sub: &ArgMatches, global: &ArgMatches, config: &Config, language: Lan
     leave_on_second_signal();
     let code = runtime.block_on(async {
         let (out, err) = (&mut std::io::stdout(), &mut std::io::stderr());
-        exec::run(&InProcess(core), options, out, err, signal()).await
+        let code = exec::run(&InProcess(core.clone()), options, out, err, signal()).await;
+        core.save_cache().await;
+        code
     });
     ExitCode::from(code)
 }

@@ -82,6 +82,19 @@ impl InferenceBackend for Deferred {
         self.ready().await?.embed(inputs).await
     }
 
+    async fn save_cache(&self, name: &str) -> Result<(), InferenceError> {
+        // Still loading: there is nothing to save, and leaving must not wait.
+        let backend = match self.0.borrow().as_ref() {
+            Some(Ok(backend)) => backend.clone(),
+            _ => return Ok(()),
+        };
+        backend.save_cache(name).await
+    }
+
+    async fn restore_cache(&self, name: &str) -> Result<(), InferenceError> {
+        self.ready().await?.restore_cache(name).await
+    }
+
     async fn tokenize(&self, text: &str) -> Result<Vec<u32>, InferenceError> {
         self.ready().await?.tokenize(text).await
     }
@@ -116,10 +129,19 @@ fn load(options: LocalOptions) -> Result<(LocalModel, LlamaServerBackend), CoreE
     // An imported model has no parameters of its own: use the machine's profile.
     let llm = catalog.download(&id).map_or(profile, |(_, llm)| llm);
     let binary = llama::locate(&options.home, &hardware).ok_or(CoreError::NoServer)?;
-    let args = llama::server_args(&store.gguf(&id)?, llm);
+    let mut args = llama::server_args(&store.gguf(&id)?, llm);
+    let slots = slot_folder(&options.home, selected.prompt_cache_mb);
+    if let Some(folder) = &slots {
+        args.extend(llama::slot_args(folder));
+    }
     let server = Arc::new(llama::start(binary, args, &options.home, options.guard)?);
     let running = server.clone();
-    let backend = LlamaServerBackend::new(move || running.process.url(), &server.api_key, llm.ctx);
+    let mut backend =
+        LlamaServerBackend::new(move || running.process.url(), &server.api_key, llm.ctx);
+    if let Some(folder) = slots {
+        let limit = selected.prompt_cache_mb.saturating_mul(1024 * 1024);
+        backend = backend.with_slots(folder, limit, &id);
+    }
     let model = LocalModel {
         id,
         context: llm.ctx,
@@ -127,6 +149,27 @@ fn load(options: LocalOptions) -> Result<(LocalModel, LlamaServerBackend), CoreE
         server,
     };
     Ok((model, backend))
+}
+
+/// Where the server saves prompt caches. They hold the conversations, so only
+/// their owner reads them. `None` turns them off, also when it cannot be made.
+fn slot_folder(home: &Path, limit_mb: u64) -> Option<PathBuf> {
+    if limit_mb == 0 {
+        return None;
+    }
+    let folder = home.join("slots");
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(&folder).ok()?;
+    // The server writes the files with its own mask: the folder is what guards them.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).ok()?;
+    }
+    Some(folder)
 }
 
 /// Whether there is something to load, without looking at the hardware.

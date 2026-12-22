@@ -282,6 +282,9 @@ struct Sessions {
     open: HashMap<SessionId, Session>,
 }
 
+/// How long saving or restoring a prompt cache may take.
+const SLOT_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
 struct Inner {
     backend: Arc<dyn InferenceBackend>,
     sessions: Mutex<Sessions>,
@@ -289,6 +292,9 @@ struct Inner {
     resuming: Mutex<()>,
     /// Keeps the local server running for as long as the core exists.
     model: OnceLock<LocalModel>,
+    /// The session whose cache is in the server's slot.
+    slot: Mutex<Option<SessionId>>,
+    changing_slot: tokio::sync::Mutex<()>,
     /// Why a background load gave up.
     load_error: OnceLock<String>,
     /// Yai's own folder: user settings and checkpoints.
@@ -302,6 +308,49 @@ pub struct Core {
 }
 
 impl Inner {
+    /// The next request to the model is this session's.
+    fn touch_slot(&self, id: &SessionId) {
+        *self.slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(id.clone());
+    }
+
+    fn slot_owner(&self) -> Option<SessionId> {
+        self.slot
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    async fn save_slot(&self, id: &SessionId) {
+        let saving = self.backend.save_cache(&id.0);
+        match tokio::time::timeout(SLOT_WAIT, saving).await {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => tracing::debug!(%error, "could not save the prompt cache"),
+            Err(_) => tracing::debug!("the server is busy: the prompt cache was not saved"),
+        }
+    }
+
+    /// Keeps the previous session's cache and brings this one's back. It is only
+    /// a cache: any failure just means computing the prompt again.
+    async fn take_slot(&self, id: &SessionId) {
+        // One change of hands at a time.
+        let _one = self.changing_slot.lock().await;
+        let before = self.slot_owner();
+        if before.as_ref() != Some(id) {
+            if let Some(before) = before {
+                self.save_slot(&before).await;
+            }
+            // Cut short below, what is in the slot is nobody's.
+            *self.slot.lock().unwrap_or_else(PoisonError::into_inner) = None;
+            let restoring = self.backend.restore_cache(&id.0);
+            match tokio::time::timeout(SLOT_WAIT, restoring).await {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) => tracing::debug!(%error, "could not restore the prompt cache"),
+                Err(_) => tracing::debug!("restoring the prompt cache took too long"),
+            }
+        }
+        self.touch_slot(id);
+    }
+
     fn sessions(&self) -> MutexGuard<'_, Sessions> {
         self.sessions.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -324,6 +373,8 @@ impl Core {
                 backend,
                 sessions: Mutex::default(),
                 resuming: Mutex::default(),
+                slot: Mutex::default(),
+                changing_slot: tokio::sync::Mutex::default(),
                 model: OnceLock::new(),
                 load_error: OnceLock::new(),
                 home: std::env::var_os("YAI_HOME")
@@ -349,6 +400,14 @@ impl Core {
 
     fn set_model(&self, model: LocalModel) {
         let _ = self.inner.model.set(model);
+    }
+
+    /// Saves the last conversation's cache: call it once before leaving. Gives
+    /// up after a while, so that leaving never hangs.
+    pub async fn save_cache(&self) {
+        if let Some(id) = self.inner.slot_owner() {
+            self.inner.save_slot(&id).await;
+        }
     }
 
     pub fn load_error(&self) -> Option<&str> {
@@ -761,6 +820,7 @@ impl Drop for TurnGuard {
 }
 
 async fn run_turn(guard: TurnGuard, project: Option<Arc<agent::Project>>) {
+    guard.inner.take_slot(&guard.id).await;
     let outcome = match project {
         Some(project) => agent::run(&guard, &project).await,
         None => stream_answer(&guard).await,
@@ -777,6 +837,7 @@ async fn stream_answer(guard: &TurnGuard) -> Result<(Usage, bool), String> {
             .map_err(|error| error.to_string())?,
         ..ChatRequest::default()
     };
+    guard.inner.touch_slot(&guard.id);
     let mut stream = guard
         .inner
         .backend

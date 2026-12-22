@@ -3,4 +3,5 @@
 pub mod acp;
 mod acp_questions;
 pub mod exec;
+mod signals;
 pub mod tui;

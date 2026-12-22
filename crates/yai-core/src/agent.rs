@@ -143,6 +143,10 @@ impl SessionHost<'_> {
 
 #[async_trait]
 impl Host for SessionHost<'_> {
+    fn requesting(&self) {
+        self.guard.inner.touch_slot(&self.guard.id);
+    }
+
     fn messages(&self) -> Vec<Message> {
         self.while_running(|session| session.history.clone())
             .unwrap_or_default()
@@ -322,6 +326,7 @@ async fn structured(
         ..ChatRequest::default()
     };
     let (mut usage, mut truncated) = (outcome.usage, outcome.truncated);
+    guard.inner.touch_slot(&guard.id);
     let Ok(mut stream) = guard.inner.backend.chat(request).await else {
         return Ok((usage, truncated));
     };

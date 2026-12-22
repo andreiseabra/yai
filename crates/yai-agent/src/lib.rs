@@ -25,6 +25,9 @@ use yai_tools::Workspace;
 /// What the loop needs from the session it runs in.
 #[async_trait]
 pub trait Host: Send + Sync {
+    /// A request is about to go to the model.
+    fn requesting(&self) {}
+
     /// The conversation so far.
     fn messages(&self) -> Vec<Message>;
     /// Appends to the conversation; nothing is ever inserted or rewritten.
@@ -282,6 +285,7 @@ pub async fn run_turn<H: Host>(
             tools: tools.clone(),
             ..ChatRequest::default()
         };
+        host.requesting();
         let mut stream = backend.chat(request).await?;
         let mut text = String::new();
         let mut calls = Vec::new();

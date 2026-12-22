@@ -123,6 +123,8 @@ pub fn run(
             tui::run::run(&client, language, first, opts, &status, config.suggestions).await
         }
     });
+    // While the server is still up: reopening the session skips the prefill.
+    runtime.block_on(client.0.save_cache());
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => fail(error.to_string()),

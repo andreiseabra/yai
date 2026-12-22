@@ -1,5 +1,6 @@
 //! The terminal side of the TUI: raw mode, keys and the agent's events.
 
+use crate::signals::terminated;
 use std::io::{self, stdout};
 use std::time::Duration;
 
@@ -54,18 +55,6 @@ impl Drop for Raw {
         let _ = execute!(stdout(), DisableBracketedPaste);
         let _ = terminal::disable_raw_mode();
     }
-}
-
-async fn terminated() {
-    #[cfg(unix)]
-    {
-        use tokio::signal::unix::{SignalKind, signal};
-        if let Ok(mut terminate) = signal(SignalKind::terminate()) {
-            terminate.recv().await;
-            return;
-        }
-    }
-    std::future::pending().await
 }
 
 /// What the status bar says about the model, asked again now and then.

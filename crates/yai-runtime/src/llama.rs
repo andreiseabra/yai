@@ -225,6 +225,13 @@ pub fn server_args(gguf: &Path, llm: &Llm) -> Vec<OsString> {
     args
 }
 
+/// One slot, so that there is one place to save and restore, and where to.
+pub fn slot_args(folder: &Path) -> Vec<OsString> {
+    let mut args: Vec<OsString> = ["-np", "1", "--slot-save-path"].map(Into::into).into();
+    args.push(folder.into());
+    args
+}
+
 /// A running `llama-server` and the key its requests need.
 pub struct LlamaServer {
     pub process: Supervisor,

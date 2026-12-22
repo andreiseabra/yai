@@ -25,6 +25,7 @@ pub enum FakeReply {
 pub struct FakeBackend {
     script: Mutex<VecDeque<FakeReply>>,
     requests: Mutex<Vec<ChatRequest>>,
+    cache_calls: Mutex<Vec<String>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -41,7 +42,13 @@ impl FakeBackend {
         Self {
             script: Mutex::new(script.into_iter().collect()),
             requests: Mutex::default(),
+            cache_calls: Mutex::default(),
         }
+    }
+
+    /// `save <name>` and `restore <name>`, in order.
+    pub fn cache_calls(&self) -> Vec<String> {
+        lock(&self.cache_calls).clone()
     }
 
     /// Every request received, in order.
@@ -78,6 +85,16 @@ impl InferenceBackend for FakeBackend {
             });
         }
         Ok(Box::pin(stream::iter(chunks.into_iter().map(Ok))))
+    }
+
+    async fn save_cache(&self, name: &str) -> Result<(), InferenceError> {
+        lock(&self.cache_calls).push(format!("save {name}"));
+        Ok(())
+    }
+
+    async fn restore_cache(&self, name: &str) -> Result<(), InferenceError> {
+        lock(&self.cache_calls).push(format!("restore {name}"));
+        Ok(())
     }
 
     /// Stable and cheap: one number per input, its length.
