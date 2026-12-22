@@ -3,6 +3,7 @@
 //! Outputs are short, stable, never empty, and errors say what to do next.
 
 mod command;
+mod confine;
 mod edit;
 mod read;
 mod search;
@@ -33,6 +34,8 @@ pub struct Workspace {
 
 impl Workspace {
     pub fn new(root: PathBuf) -> Self {
+        // Every path is compared with the root's real location.
+        let root = confine::canonical(&root).unwrap_or(root);
         Self {
             root,
             seen: Arc::default(),
@@ -68,11 +71,6 @@ impl Workspace {
             )),
             Some(_) => Ok(()),
         }
-    }
-
-    /// Where a path written by the model points. Confinement comes with task 01.4.
-    fn resolve(&self, path: &str) -> PathBuf {
-        self.root.join(path)
     }
 
     /// How a file is shown to the model: relative to the root, with `/`.

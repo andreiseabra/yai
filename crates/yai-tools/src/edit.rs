@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::Deserialize;
 
+use crate::confine::Access;
 use crate::read::{MAX_FILE_BYTES, cut};
 use crate::{ToolError, Workspace, syntax};
 
@@ -147,7 +148,7 @@ fn save(
 
 pub(crate) fn write_file(workspace: &Workspace, args: WriteFile) -> Result<String, ToolError> {
     let name = &args.path;
-    let path = workspace.resolve(name);
+    let path = workspace.resolve(name, Access::Write)?;
     let _writing = workspace
         .writing
         .lock()
@@ -180,7 +181,7 @@ pub(crate) fn write_file(workspace: &Workspace, args: WriteFile) -> Result<Strin
 
 pub(crate) fn edit_file(workspace: &Workspace, args: EditFile) -> Result<String, ToolError> {
     let name = &args.path;
-    let path = workspace.resolve(name);
+    let path = workspace.resolve(name, Access::Write)?;
     let _writing = workspace
         .writing
         .lock()

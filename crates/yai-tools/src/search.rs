@@ -10,6 +10,7 @@ use grep_searcher::{BinaryDetection, SearcherBuilder};
 use ignore::{DirEntry, WalkBuilder};
 use serde::Deserialize;
 
+use crate::confine::{self, Access};
 use crate::{ToolError, Workspace};
 
 const MAX_ENTRIES: usize = 200;
@@ -53,6 +54,8 @@ fn walk_from(
     depth: Option<usize>,
 ) -> impl Iterator<Item = DirEntry> + use<> {
     let inside = only.clone();
+    // The workspace may be the home folder itself.
+    let home = confine::home();
     WalkBuilder::new(base)
         .hidden(false)
         .require_git(false)
@@ -62,7 +65,11 @@ fn walk_from(
         .max_depth(depth)
         .filter_entry(move |entry| {
             let path = entry.path();
-            entry.file_name() != ".git" && (path.starts_with(&inside) || inside.starts_with(path))
+            entry.file_name() != ".git"
+                && !home
+                    .as_ref()
+                    .is_some_and(|home| confine::is_private(path, home))
+                && (path.starts_with(&inside) || inside.starts_with(path))
         })
         .sort_by_file_path(Path::cmp)
         .build()
@@ -116,7 +123,7 @@ fn matches(glob: &GlobMatcher, relative: &str) -> bool {
 
 pub(crate) fn list_dir(workspace: &Workspace, args: ListDir) -> Result<String, ToolError> {
     let name = &args.path;
-    let start = workspace.resolve(name);
+    let start = workspace.resolve(name, Access::Read)?;
     if start.is_file() {
         return Err(ToolError(format!("{name} is a file; use read_file")));
     }
@@ -170,7 +177,7 @@ pub(crate) fn grep(workspace: &Workspace, args: Grep) -> Result<String, ToolErro
         .map_err(|e| ToolError(format!("invalid pattern `{pattern}`: {e}")))?;
     let glob = args.glob.as_deref().map(matcher).transpose()?;
     let start = match &args.path {
-        Some(path) => workspace.resolve(path),
+        Some(path) => workspace.resolve(path, Access::Read)?,
         None => workspace.root.clone(),
     };
     if !start.exists() {

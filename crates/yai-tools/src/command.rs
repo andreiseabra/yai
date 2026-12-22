@@ -13,6 +13,7 @@ use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system}
 use serde::Deserialize;
 use sysinfo::{Pid, ProcessesToUpdate, System};
 
+use crate::confine::Access;
 use crate::read::cut;
 use crate::{ToolError, Workspace};
 
@@ -470,6 +471,12 @@ impl Drop for Job {
 #[derive(Debug)]
 pub(crate) struct Log(PathBuf);
 
+impl Log {
+    pub(crate) fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
 impl Drop for Log {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.0);
@@ -496,35 +503,22 @@ fn log_file() -> std::io::Result<(PathBuf, File)> {
 }
 
 fn directory(workspace: &Workspace, cwd: &str) -> Result<PathBuf, ToolError> {
-    let outside = || {
-        ToolError(format!(
-            "cwd must be a directory inside the workspace: {cwd}"
-        ))
-    };
-    let root = workspace.root.canonicalize().map_err(|_| outside())?;
-    let path = workspace
-        .resolve(cwd)
-        .canonicalize()
-        .map_err(|_| outside())?;
-    if !path.starts_with(&root) || !path.is_dir() {
-        return Err(outside());
-    }
-    Ok(path)
-}
-
-/// Windows shells do not take the `\\?\` form that `canonicalize` returns.
-fn plain(path: PathBuf) -> PathBuf {
-    match path.to_str().and_then(|p| p.strip_prefix(r"\\?\")) {
-        Some(rest) if cfg!(windows) && !rest.starts_with("UNC\\") => PathBuf::from(rest),
-        _ => path,
-    }
+    workspace
+        .resolve(cwd, Access::Read)
+        .ok()
+        .filter(|path| path.is_dir())
+        .ok_or_else(|| {
+            ToolError(format!(
+                "cwd must be a directory inside the workspace: {cwd}"
+            ))
+        })
 }
 
 pub(crate) fn run_command(workspace: &Workspace, args: RunCommand) -> Result<String, ToolError> {
     if args.cmd.trim().is_empty() {
         return Err(ToolError("cmd is empty".into()));
     }
-    let cwd = plain(directory(workspace, args.cwd.as_deref().unwrap_or("."))?);
+    let cwd = directory(workspace, args.cwd.as_deref().unwrap_or("."))?;
     let failed = |e: &dyn std::fmt::Display| ToolError(format!("could not run the command: {e}"));
 
     // Finished background commands are collected, and only so many may run.

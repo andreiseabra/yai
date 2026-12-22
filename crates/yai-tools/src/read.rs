@@ -3,6 +3,7 @@ use std::io::{BufRead, BufReader, ErrorKind, Read};
 
 use serde::Deserialize;
 
+use crate::confine::Access;
 use crate::{ToolError, Workspace};
 
 const DEFAULT_LINES: usize = 200;
@@ -22,7 +23,7 @@ pub(crate) struct ReadFile {
 
 pub(crate) fn read_file(workspace: &Workspace, args: ReadFile) -> Result<String, ToolError> {
     let name = &args.path;
-    let path = workspace.resolve(name);
+    let path = workspace.resolve(name, Access::Read)?;
     let failed = |error: std::io::Error| {
         ToolError(match error.kind() {
             ErrorKind::NotFound => {
