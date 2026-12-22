@@ -6,7 +6,7 @@ description: Cria um servidor MCP (stdio) que expõe ferramentas a agentes, em P
 # Criar servidor MCP
 
 1. Defina o que o servidor expõe: nome de cada ferramenta, argumentos e retorno. Pergunte só o que faltar.
-2. Use o SDK oficial: Python `mcp` (`from mcp.server.fastmcp import FastMCP`), TypeScript `@modelcontextprotocol/sdk`, Rust `rmcp`. Sem indicação, use Python.
-3. Grave o código (padrão: `mcp/<nome>/server.py`). Cada ferramenta valida a entrada, devolve texto curto e erros que dizem o que fazer. Nada vai para a saída padrão além do protocolo.
-4. Não instale dependências sem pedir.
-5. Mostre como registrar em `.yai/mcp.json` (`command` e `args`) e avise que a conexão de clientes MCP na Yai ainda não está disponível.
+2. Crie o esqueleto com `yai mcp new <nome> --language python` (ou `typescript`, `rust`; sem indicação, Python): ele grava `mcp/<nome>/` com o SDK oficial e registra em `.yai/mcp.json`.
+3. Troque a ferramenta de exemplo pelas pedidas. Cada uma valida a entrada, devolve texto curto e erros que dizem o que fazer. Nada vai para a saída padrão além do protocolo.
+4. Não instale dependências sem pedir. O `yai mcp new` diz qual comando prepara o servidor.
+5. Prove com `yai mcp test <nome>`, que lista as ferramentas e chama cada uma com um exemplo. Corrija até passar.

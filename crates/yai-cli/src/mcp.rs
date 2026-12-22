@@ -1,11 +1,12 @@
 //! `yai mcp`: the servers in `mcp.json`, the user's or the project's.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::process::ExitCode;
 
 use clap::ArgMatches;
 use yai_core::audit::printable;
-use yai_mcp::ServerConfig;
+use yai_mcp::{Client, Kind, ServerConfig};
 use yai_protocol::Language;
 
 use crate::models;
@@ -22,6 +23,39 @@ fn pairs(matches: &ArgMatches, name: &str) -> Result<BTreeMap<String, String>, S
         .collect()
 }
 
+/// Whether there are tools and every call worked.
+fn test(server: &ServerConfig, folder: &Path, only_list: bool) -> Result<bool, String> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())?;
+    runtime.block_on(async {
+        let client = Client::connect(server, folder, &yai_tools::environment()).await?;
+        let tools = client.tools().await?;
+        let mut passed = !tools.is_empty();
+        for tool in &tools {
+            println!(
+                "{}",
+                printable(&format!("- {}: {}", tool.name, tool.description))
+            );
+            if only_list {
+                continue;
+            }
+            let arguments = yai_mcp::example(&tool.schema);
+            let (mark, answer) = match client.call(&tool.name, &arguments).await {
+                Ok(answer) => ("✓", answer),
+                Err(error) => {
+                    passed = false;
+                    ("✗", error)
+                }
+            };
+            let answer: String = answer.chars().take(300).collect();
+            println!("{}", printable(&format!("  {mark} {arguments} → {answer}")));
+        }
+        Ok(passed)
+    })
+}
+
 pub fn run(matches: &ArgMatches, language: Language) -> ExitCode {
     let Some(home) = models::home() else {
         eprintln!("não encontrei a pasta do usuário; defina YAI_HOME");
@@ -36,6 +70,61 @@ pub fn run(matches: &ArgMatches, language: Language) -> ExitCode {
     };
     match matches.subcommand() {
         Some(("serve", _)) => crate::mcp_serve::run(),
+        Some(("new", m)) => {
+            let name = m.get_one::<String>("name").cloned().unwrap_or_default();
+            let kind = match m.get_one::<String>("language").map(String::as_str) {
+                None | Some("python") => Kind::Python,
+                Some("rust") => Kind::Rust,
+                Some("typescript") => Kind::TypeScript,
+                Some(_) => return fail("the language is rust, typescript or python".into()),
+            };
+            // Checked before anything is written: it also names a folder.
+            let plain = !name.is_empty()
+                && name.len() <= 32
+                && !name.contains("__")
+                && !name.ends_with('_')
+                && yai_mcp::tool_name(&name, "x").is_some()
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+            if !plain {
+                return fail("use letters, digits and single hyphens".into());
+            }
+            match yai_mcp::read(&project) {
+                Err(error) => return fail(error.to_string()),
+                Ok(servers) if servers.contains_key(&name) => {
+                    return fail(format!("`{name}` is already there"));
+                }
+                Ok(_) => {}
+            }
+            let (server, prepare) = match yai_mcp::create(&folder, &name, kind) {
+                Ok(created) => created,
+                Err(error) => return fail(error.to_string()),
+            };
+            if let Err(error) = yai_mcp::add(&project, &name, &server) {
+                return fail(error.to_string());
+            }
+            println!("mcp/{name}/");
+            if let Some(prepare) = prepare {
+                println!("{prepare}");
+            }
+            println!("yai mcp test {name}");
+            ExitCode::SUCCESS
+        }
+        Some(("test", m)) => {
+            let name = m.get_one::<String>("name").cloned().unwrap_or_default();
+            let find = |file: &Path| yai_mcp::read(file).ok()?.remove(&name);
+            let (server, start) = match (find(&user), find(&project)) {
+                (Some(server), _) => (server, home.clone()),
+                (None, Some(server)) => (server, folder.clone()),
+                (None, None) => return fail(format!("there is no server `{name}`")),
+            };
+            match test(&server, &start, m.get_flag("list")) {
+                Ok(true) => ExitCode::SUCCESS,
+                Ok(false) => ExitCode::from(1),
+                Err(error) => fail(error),
+            }
+        }
         Some(("add", m)) => {
             let text = |name: &str| m.get_one::<String>(name).cloned();
             let mut command = m

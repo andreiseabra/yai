@@ -201,3 +201,21 @@ async fn our_server_offers_its_tools_to_a_client() {
         Err("no".into())
     );
 }
+
+#[test]
+fn new_servers_are_written_once_with_how_to_run_them() {
+    use yai_mcp::{Kind, create, example};
+    let root = std::env::temp_dir().join(format!("yai-mcp-new-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let (rust, prepare) = create(&root, "soma", Kind::Rust).expect("rust");
+    assert_eq!(rust.command.as_deref(), Some("cargo"));
+    assert!(prepare.is_some_and(|p| p.contains("mcp/soma/Cargo.toml")));
+    let manifest = fs::read_to_string(root.join("mcp/soma/Cargo.toml")).expect("manifest");
+    assert!(manifest.contains("name = \"soma\""));
+    assert!(create(&root, "soma", Kind::Python).is_err());
+    create(&root, "ts", Kind::TypeScript).expect("ts");
+    create(&root, "py", Kind::Python).expect("py");
+    assert!(root.join("mcp/ts/package.json").is_file() && root.join("mcp/py/server.py").is_file());
+    let schema = json!({"properties": {"a": {"type": "integer"}, "b": {"enum": ["x"]}}});
+    assert_eq!(example(&schema), json!({"a": 1, "b": "x"}));
+}

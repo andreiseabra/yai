@@ -285,6 +285,37 @@ pub fn command(language: Language) -> Command {
                     t("Oferecer a Yai por MCP", "Offer Yai over MCP"),
                 ))
                 .subcommand(
+                    sub(
+                        "new",
+                        t(
+                            "Criar um servidor neste projeto",
+                            "Create a server in this project",
+                        ),
+                    )
+                    .arg(required("name", t("Nome", "Name")))
+                    .arg(option(
+                        "language",
+                        "rust|typescript|python",
+                        t("Linguagem", "Language"),
+                    )),
+                )
+                .subcommand(
+                    sub(
+                        "test",
+                        t(
+                            "Listar e chamar as ferramentas de um servidor",
+                            "List and call a server's tools",
+                        ),
+                    )
+                    .arg(required("name", t("Nome", "Name")))
+                    .arg(
+                        Arg::new("list")
+                            .long("list")
+                            .action(ArgAction::SetTrue)
+                            .help(t("Só listar", "List only")),
+                    ),
+                )
+                .subcommand(
                     sub("add", t("Adicionar um servidor", "Add a server"))
                         .arg(required("name", t("Nome", "Name")))
                         .arg(option("url", "URL", t("Endereço HTTP", "HTTP address")))

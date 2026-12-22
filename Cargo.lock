@@ -4845,6 +4845,7 @@ dependencies = [
  "yai-mcp",
  "yai-protocol",
  "yai-runtime",
+ "yai-tools",
 ]
 
 [[package]]
