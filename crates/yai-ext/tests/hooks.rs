@@ -3,8 +3,11 @@
 use std::path::Path;
 
 use serde_json::json;
-use yai_ext::hooks::{Event, Gate, Hooks, declared};
+use yai_ext::hooks::{Event, declared};
+#[cfg(unix)]
+use yai_ext::hooks::{Gate, Hooks};
 
+#[cfg(unix)]
 fn hooks(settings: serde_json::Value) -> Hooks {
     let found = declared(&settings).expect("hooks");
     let environment = std::env::vars_os().collect();
