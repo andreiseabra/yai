@@ -308,7 +308,7 @@ mod tests {
         assert_eq!(value(&small, "--cache-type-v"), Some("q8_0"));
         assert_eq!(value(&small, "--reasoning-budget"), Some("2048"));
         assert_eq!(value(&small, "--spec-type"), Some("ngram-mod"));
-        assert_eq!(value(&small, "--spec-ngram-mod-n-max"), Some("8"));
+        assert_eq!(value(&small, "--spec-ngram-mod-n-max"), Some("64"));
         assert_eq!(value(&small, "-ngl"), None);
         assert!(small.contains(&"--no-ui".to_owned()));
         // "auto" means llama-server's own fitting decides the split.

@@ -75,3 +75,16 @@ Medição com o Qwen3.5-0.8B em 10 tarefas de leitura e busca, 3 rodadas (temper
 | por tipo de passo | 26/30 | 8.379 |
 
 O sucesso não caiu; a economia de tokens **não** apareceu com este modelo. **Não feito:** as 20 tarefas com um modelo P1/P2, que é onde o raciocínio longo pesa, e a escolha por família de modelo (preservar ou descartar o raciocínio antigo: hoje ele nunca volta ao histórico).
+
+## 03.7 — especulação
+
+O `n-gram` (`ngram-mod`) já vinha ligado, com rascunho de 8 tokens; passou a 64 em todos os perfis. Medido no M com 16 GB, temperatura 0, média de 3 pedidos (reescrever um arquivo de 70 linhas trocando um nome):
+
+| tok/s | sem | rascunho 8 | rascunho 64 |
+|---|---|---|---|
+| Qwen3.5-0.8B | 157 | 264 | 395 |
+| Qwen3.5-9B | 21,4 | 53,2 | 113,3 |
+
+A saída foi idêntica nos três casos. Em texto livre (9B) nada é rascunhado e a velocidade fica em 17–20 tok/s nos três.
+
+**Não feito:** MTP (nenhum modelo do catálogo instalado traz as cabeças) e o `γ` adaptativo, que o `llama-server` não expõe por pedido; sem repetição no contexto o `ngram-mod` já não rascunha.
