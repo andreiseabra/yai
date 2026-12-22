@@ -1,0 +1,121 @@
+# Portuguese words of programming requests and what code usually calls them.
+arquivo	file
+pasta	dir folder directory
+caminho	path
+baixar	download fetch
+enviar	send upload publish
+pacote	package
+dependencia	dependency requirement
+versao	version
+instalar	install
+desinstalar	uninstall remove
+remover	remove delete
+apagar	delete remove
+atualizar	update upgrade
+buscar	search find
+procurar	search find
+consulta	query
+configuracao	config configuration settings
+opcao	option
+comando	command
+linha	line
+erro	error exception failure
+falha	failure error
+aviso	warning
+registro	log registry
+tempo	time timeout
+limite	limit timeout
+espera	wait timeout
+repetir	retry repeat
+tentativa	retry attempt
+conexao	connection
+rede	network http
+servidor	server
+pedido	request
+requisicao	request
+resposta	response answer
+usuario	user
+senha	password
+autenticacao	auth authentication login
+entrar	login
+sair	logout exit
+permissao	permission
+aprovacao	approval
+ferramenta	tool
+sessao	session
+mensagem	message
+pergunta	question ask
+sugestao	suggestion suggest
+modelo	model
+perfil	profile
+memoria	memory
+desfazer	undo checkpoint rewind
+copia	copy backup
+seguranca	security
+assinatura	signature
+verificar	verify check
+conferir	check verify
+soma	hash checksum
+integridade	integrity hash
+tela	screen view
+tecla	key
+colar	paste
+texto	text
+cor	color theme
+largura	width
+rolagem	scroll
+barra	bar status
+saida	output exit
+entrada	input stdin
+ler	read
+escrever	write
+gravar	write save record
+salvar	save
+carregar	load
+abrir	open
+fechar	close
+criar	create new
+montar	build compose
+gerar	generate build
+compilar	build compile
+construir	build
+rodar	run
+executar	run exec
+processo	process
+encerrar	shutdown kill terminate
+interromper	interrupt cancel abort
+cancelar	cancel
+listar	list
+mostrar	show print display render
+imprimir	print
+ajuda	help
+idioma	language locale
+traducao	translation i18n
+tamanho	size
+disco	disk
+chave	key token
+lista	list
+arvore	tree
+grafo	graph
+ordem	order sort
+resolver	resolve
+conflito	conflict
+trava	lock
+bloqueio	lock block
+fila	queue
+tarefa	task job
+projeto	project
+repositorio	repository repo
+navegador	browser
+editor	editor
+terminal	terminal tui
+modo	mode
+regra	rule
+padrao	default pattern
+ambiente	environment env
+variavel	variable env
+certificado	certificate cert
+proxy	proxy
+metadados	metadata
+indice	index
+localizacao	location

@@ -75,7 +75,7 @@ impl Drop for StopOnDrop {
 }
 
 /// The paths after an `@` that starts a word.
-fn mentions(text: &str) -> Vec<&str> {
+pub(crate) fn mentions(text: &str) -> Vec<&str> {
     let mut found: Vec<&str> = Vec::new();
     for word in text.split_whitespace() {
         if let Some(path) = word.strip_prefix('@') {

@@ -30,6 +30,7 @@ pub struct LocalModel {
     pub id: String,
     pub context: u32,
     pub(crate) suggestions: bool,
+    pub(crate) repo_map_tokens: usize,
     server: Arc<LlamaServer>,
 }
 
@@ -80,6 +81,10 @@ impl InferenceBackend for Deferred {
 
     async fn embed(&self, inputs: &[String]) -> Result<Vec<Vec<f32>>, InferenceError> {
         self.ready().await?.embed(inputs).await
+    }
+
+    async fn ready(&self) -> Result<(), InferenceError> {
+        Deferred::ready(self).await.map(|_| ())
     }
 
     async fn save_cache(&self, name: &str) -> Result<(), InferenceError> {
@@ -146,6 +151,10 @@ fn load(options: LocalOptions) -> Result<(LocalModel, LlamaServerBackend), CoreE
         id,
         context: llm.ctx,
         suggestions: selected.suggestions,
+        repo_map_tokens: match std::env::var("YAI_REPO_MAP").as_deref() {
+            Ok("0") => 0,
+            _ => selected.repo_map_tokens,
+        },
         server,
     };
     Ok((model, backend))

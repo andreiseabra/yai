@@ -1,6 +1,12 @@
 //! What the model is told before the conversation (`docs/plano/04-agente.md` §13).
 //! Built once per session, so the prompt prefix stays the same.
 
+mod repomap;
+mod tags;
+
+pub use repomap::{Ranked, RepoMap};
+pub use tags::{Definition, FileTags};
+
 use std::fs;
 use std::path::Path;
 

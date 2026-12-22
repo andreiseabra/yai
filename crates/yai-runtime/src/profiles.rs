@@ -58,6 +58,13 @@ pub struct Profile {
     /// Disk for saved prompt caches, in MiB; 0 saves none.
     #[serde(default = "prompt_cache")]
     pub prompt_cache_mb: u64,
+    /// Size of the repository map sent with the first request; 0 sends none.
+    #[serde(default = "repo_map")]
+    pub repo_map_tokens: usize,
+}
+
+fn repo_map() -> usize {
+    2048
 }
 
 fn prompt_cache() -> u64 {

@@ -18,3 +18,23 @@ Custo: o arquivo de um turno teve 93 MB, e cresce com a conversa (cerca de 150 M
 O servidor passa a ter um único slot (`-np 1`): duas sessões abertas no editor geram uma de cada vez.
 
 Não medido: modelos P1 ou maiores, Windows e Linux.
+
+## 03.2 — mapa do repositório
+
+30 consultas rotuladas por um agente que não viu a implementação ([repomap-consultas.json](repomap-consultas.json)), 10 em cada base: os crates da Yai (Rust), o `pip` 24 (Python) e o `lib/` do `npm` (JavaScript). Acerto: algum dos arquivos relevantes entre os 10 primeiros.
+
+| Peso do grafo (`d`) | Consultas pares (ajuste) | Ímpares | Total |
+|---|---|---|---|
+| 0,85 (sugerido no plano) | 5/15 | 10/15 | 15/30 |
+| 0,50 | 9/15 | 14/15 | 23/30 |
+| **0,35 (adotado)** | 11/15 | 15/15 | **26/30 (87%)** |
+
+Com `d` alto, os arquivos muito referenciados passam à frente dos que o pedido descreve. Ressalvas: as ímpares não são um teste totalmente cego (a tabela acima foi vista inteira ao escolher `d`); três bases e três linguagens; as outras nove gramáticas só têm teste de extração.
+
+Para repetir:
+
+```bash
+cargo run --release -p yai-context --example repomap_eval -- docs/resultados/repomap-consultas.json A=. B=<pasta do pip> C=<npm>/lib
+```
+
+O mapa vai junto do primeiro pedido da sessão (2.048 tokens; 1.024 no P0) e `YAI_REPO_MAP=0` o desliga.

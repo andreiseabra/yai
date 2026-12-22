@@ -1,0 +1,221 @@
+[
+ {
+  "repo": "A",
+  "query": "um comando do agente que trava precisa ser encerrado junto com os processos filhos quando estoura o tempo limite",
+  "files": [
+   "crates/yai-tools/src/command.rs"
+  ]
+ },
+ {
+  "repo": "A",
+  "query": "The download of a model restarts from zero after the connection drops; make it continue where it stopped",
+  "files": [
+   "crates/yai-runtime/src/store.rs"
+  ]
+ },
+ {
+  "repo": "A",
+  "query": "o agente não pode conseguir escrever fora da pasta do projeto usando um link simbólico",
+  "files": [
+   "crates/yai-tools/src/confine.rs"
+  ]
+ },
+ {
+  "repo": "A",
+  "query": "How do I undo the changes the agent made to my files?",
+  "files": [
+   "crates/yai-tools/src/checkpoint.rs"
+  ]
+ },
+ {
+  "repo": "A",
+  "query": "se o processo do servidor de inferência morrer, quero entender como ele é reiniciado",
+  "files": [
+   "crates/yai-runtime/src/sidecar.rs"
+  ]
+ },
+ {
+  "repo": "A",
+  "query": "The wrong model tier is chosen on a Mac with shared memory between CPU and GPU",
+  "files": [
+   "crates/yai-runtime/src/profiles.rs",
+   "crates/yai-runtime/src/hardware.rs"
+  ]
+ },
+ {
+  "repo": "A",
+  "query": "a sugestão de próxima mensagem aparece mesmo quando o assistente terminou fazendo uma pergunta",
+  "files": [
+   "crates/yai-core/src/suggest.rs"
+  ]
+ },
+ {
+  "repo": "A",
+  "query": "When the edit's old text only differs in indentation, the change should still be applied",
+  "files": [
+   "crates/yai-tools/src/edit.rs"
+  ]
+ },
+ {
+  "repo": "A",
+  "query": "como as conversas ficam salvas em disco e são retomadas depois?",
+  "files": [
+   "crates/yai-core/src/sessions.rs"
+  ]
+ },
+ {
+  "repo": "A",
+  "query": "Verify that a self-update binary is authentic before swapping the running executable",
+  "files": [
+   "crates/yai-runtime/src/update.rs",
+   "crates/yai-cli/src/update.rs"
+  ]
+ },
+ {
+  "repo": "B",
+  "query": "corrija o cálculo do tempo limite e da retomada quando o download de um pacote é interrompido",
+  "files": [
+   "_internal/network/download.py"
+  ]
+ },
+ {
+  "repo": "B",
+  "query": "pip keeps asking for a password on my private index even though it's stored in the system keychain",
+  "files": [
+   "_internal/network/auth.py"
+  ]
+ },
+ {
+  "repo": "B",
+  "query": "a desinstalação falhou no meio e os arquivos antigos precisam ser restaurados",
+  "files": [
+   "_internal/req/req_uninstall.py"
+  ]
+ },
+ {
+  "repo": "B",
+  "query": "Why was an older release picked instead of the newest one compatible with my platform?",
+  "files": [
+   "_internal/index/package_finder.py"
+  ]
+ },
+ {
+  "repo": "B",
+  "query": "variáveis de ambiente dentro da lista de dependências em texto não estão sendo substituídas",
+  "files": [
+   "_internal/req/req_file.py"
+  ]
+ },
+ {
+  "repo": "B",
+  "query": "Stop a malicious archive from writing files outside the extraction directory",
+  "files": [
+   "_internal/utils/unpacking.py"
+  ]
+ },
+ {
+  "repo": "B",
+  "query": "quero desativar o aviso de que existe uma versão mais nova do próprio pip; onde ele é gerado?",
+  "files": [
+   "_internal/self_outdated_check.py",
+   "_internal/cli/index_command.py"
+  ]
+ },
+ {
+  "repo": "B",
+  "query": "The checksum mismatch error when installing with pinned digests needs a clearer message",
+  "files": [
+   "_internal/utils/hashes.py",
+   "_internal/exceptions.py"
+  ]
+ },
+ {
+  "repo": "B",
+  "query": "onde são lidos e gravados os arquivos de configuração do usuário e do sistema?",
+  "files": [
+   "_internal/configuration.py"
+  ]
+ },
+ {
+  "repo": "B",
+  "query": "Wheels built locally from source distributions are not being reused on the next install",
+  "files": [
+   "_internal/cache.py",
+   "_internal/wheel_builder.py"
+  ]
+ },
+ {
+  "repo": "C",
+  "query": "a publicação falha pedindo o código de dois fatores; quero que o usuário seja solicitado a digitá-lo e a requisição repetida",
+  "files": [
+   "utils/auth.js",
+   "utils/read-user-info.js"
+  ]
+ },
+ {
+  "repo": "C",
+  "query": "Suggest the closest command when someone mistypes one",
+  "files": [
+   "utils/did-you-mean.js"
+  ]
+ },
+ {
+  "repo": "C",
+  "query": "o aviso de que há uma versão nova do npm aparece vezes demais",
+  "files": [
+   "cli/update-notifier.js"
+  ]
+ },
+ {
+  "repo": "C",
+  "query": "Publishing from CI should authenticate without a stored token, using the pipeline's identity",
+  "files": [
+   "utils/oidc.js"
+  ]
+ },
+ {
+  "repo": "C",
+  "query": "senhas e tokens não podem aparecer quando o usuário lista as configurações",
+  "files": [
+   "commands/config.js"
+  ]
+ },
+ {
+  "repo": "C",
+  "query": "The summary printed after installing shows the wrong count of added and removed packages",
+  "files": [
+   "utils/reify-output.js"
+  ]
+ },
+ {
+  "repo": "C",
+  "query": "a instalação limpa em integração contínua deve falhar se o lock estiver desatualizado em relação ao manifesto",
+  "files": [
+   "commands/ci.js",
+   "utils/validate-lockfile.js"
+  ]
+ },
+ {
+  "repo": "C",
+  "query": "Where are old debug logs rotated and deleted?",
+  "files": [
+   "utils/log-file.js"
+  ]
+ },
+ {
+  "repo": "C",
+  "query": "explique por que aparece um conflito de peer dependencies e como a árvore do erro é montada",
+  "files": [
+   "utils/explain-eresolve.js",
+   "utils/explain-dep.js",
+   "utils/error-message.js"
+  ]
+ },
+ {
+  "repo": "C",
+  "query": "Check that registry signatures and attestations of installed dependencies are valid",
+  "files": [
+   "utils/verify-signatures.js"
+  ]
+ }
+]

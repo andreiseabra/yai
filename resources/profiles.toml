@@ -53,6 +53,7 @@ id = "P0"
 suggestions = false
 # Disk for saved prompt caches (MiB): reopening a session skips the prefill.
 prompt_cache_mb = 512
+repo_map_tokens = 1024
 when = [{ ram_gb_min = 0 }]
 [profile.llm]
 model = "Qwen3.5-4B"

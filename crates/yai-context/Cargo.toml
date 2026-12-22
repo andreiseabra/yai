@@ -11,5 +11,23 @@ publish = false
 workspace = true
 
 [dependencies]
+ignore = "0.4.35"
+petgraph = "0.8.3"
+serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+tree-sitter = "0.27.3"
+tree-sitter-c = "0.24.2"
+tree-sitter-c-sharp = "0.25.0"
+tree-sitter-cpp = "0.23.4"
+tree-sitter-go = "0.25.0"
+tree-sitter-java = "0.23.5"
+tree-sitter-javascript = "0.25.0"
+tree-sitter-php = "0.25.2"
+tree-sitter-python = "0.25.0"
+tree-sitter-ruby = "0.23.1"
+tree-sitter-rust = "0.24.2"
+tree-sitter-typescript = "0.23.2"
 yai-protocol = { version = "0.1.0", path = "../yai-protocol" }
+
+[dev-dependencies]
+serde_json = "1.0.157"

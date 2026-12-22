@@ -85,6 +85,10 @@ impl Project {
         *self.mode.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    pub(crate) fn language(&self) -> Language {
+        self.language
+    }
+
     pub(crate) fn root(&self) -> &Path {
         &self.root
     }

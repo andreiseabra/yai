@@ -86,6 +86,11 @@ pub struct BackendCaps {
 pub trait InferenceBackend: Send + Sync {
     async fn chat(&self, request: ChatRequest) -> Result<ChatStream, InferenceError>;
     async fn embed(&self, inputs: &[String]) -> Result<Vec<Vec<f32>>, InferenceError>;
+    /// Waits until requests can be answered.
+    async fn ready(&self) -> Result<(), InferenceError> {
+        Ok(())
+    }
+
     /// Puts what the server has computed for the last conversation on disk under
     /// `name`, so that reopening it does not compute it again.
     async fn save_cache(&self, _name: &str) -> Result<(), InferenceError> {

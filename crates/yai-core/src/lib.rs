@@ -5,6 +5,7 @@ mod client;
 pub mod config;
 mod input;
 mod local;
+mod map;
 pub mod permissions;
 mod sessions;
 mod suggest;
@@ -295,6 +296,8 @@ struct Inner {
     /// The session whose cache is in the server's slot.
     slot: Mutex<Option<SessionId>>,
     changing_slot: tokio::sync::Mutex<()>,
+    /// Overrides the profile's budget for the repository map.
+    map_tokens: OnceLock<usize>,
     /// Why a background load gave up.
     load_error: OnceLock<String>,
     /// Yai's own folder: user settings and checkpoints.
@@ -308,6 +311,11 @@ pub struct Core {
 }
 
 impl Inner {
+    fn repo_map_tokens(&self) -> usize {
+        let of_model = || self.model.get().map_or(0, |m| m.repo_map_tokens);
+        self.map_tokens.get().copied().unwrap_or_else(of_model)
+    }
+
     /// The next request to the model is this session's.
     fn touch_slot(&self, id: &SessionId) {
         *self.slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(id.clone());
@@ -374,6 +382,7 @@ impl Core {
                 sessions: Mutex::default(),
                 resuming: Mutex::default(),
                 slot: Mutex::default(),
+                map_tokens: OnceLock::new(),
                 changing_slot: tokio::sync::Mutex::default(),
                 model: OnceLock::new(),
                 load_error: OnceLock::new(),
@@ -390,6 +399,12 @@ impl Core {
         if let Some(inner) = Arc::get_mut(&mut self.inner) {
             inner.home = Some(home);
         }
+        self
+    }
+
+    /// Sends a map of about `tokens` with the first request of each session.
+    pub fn with_repo_map(self, tokens: usize) -> Self {
+        let _ = self.inner.map_tokens.set(tokens);
         self
     }
 
@@ -559,7 +574,11 @@ impl Core {
         }
         let sent = input::compose(session, &input.text, attachments);
         session.history.push(message(Role::User, sent));
-        session.save();
+        // The first message is still to receive the map: it is saved with it.
+        let waits = self.inner.repo_map_tokens() > 0 || self.inner.model.get().is_none();
+        if !(waits && session.project.is_some() && session.history.len() == 2) {
+            session.save();
+        }
         self.spawn_turn(session, id);
         Ok(())
     }
@@ -822,7 +841,10 @@ impl Drop for TurnGuard {
 async fn run_turn(guard: TurnGuard, project: Option<Arc<agent::Project>>) {
     guard.inner.take_slot(&guard.id).await;
     let outcome = match project {
-        Some(project) => agent::run(&guard, &project).await,
+        Some(project) => {
+            map::attach(&guard, &project).await;
+            agent::run(&guard, &project).await
+        }
         None => stream_answer(&guard).await,
     };
     guard.inner.finish(&guard.id, guard.turn, outcome);
