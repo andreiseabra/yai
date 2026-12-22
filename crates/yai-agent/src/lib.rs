@@ -1,1 +1,334 @@
-//! Agent loop.
+//! Agent loop (`docs/plano/04-agente.md` §2): the model answers or calls tools,
+//! the results go back to it, and so on until it has an answer.
+
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
+
+use async_trait::async_trait;
+use futures_util::StreamExt;
+use futures_util::future::join_all;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use yai_inference::{ChatChunk, ChatRequest, FinishReason, InferenceBackend};
+use yai_protocol::{
+    Decision, Event, Message, PermissionRule, Role, ToolCall, ToolDefinition, ToolResult, Usage,
+};
+use yai_tools::Workspace;
+
+/// What the loop needs from the session it runs in.
+#[async_trait]
+pub trait Host: Send + Sync {
+    /// The conversation so far.
+    fn messages(&self) -> Vec<Message>;
+    /// Appends to the conversation; nothing is ever inserted or rewritten.
+    fn push(&self, message: Message);
+    fn emit(&self, event: Event);
+    fn decide(&self, call: &ToolCall) -> PermissionRule;
+    /// Asks the user about a call that needs their answer.
+    async fn approve(&self, call: &ToolCall) -> Decision;
+    /// Whether the user stopped this turn.
+    fn interrupted(&self) -> bool {
+        false
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Limits {
+    /// Most rounds of tool calls in one turn.
+    pub max_steps: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self { max_steps: 30 }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Outcome {
+    /// The final answer. It is not pushed to the conversation.
+    pub text: String,
+    pub usage: Usage,
+    /// The answer was cut at the token limit.
+    pub truncated: bool,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum AgentError {
+    #[error(transparent)]
+    Model(#[from] yai_inference::InferenceError),
+    #[error("stopped: the model kept repeating the same call")]
+    Repeating,
+    #[error("stopped after {0} steps without an answer")]
+    TooManySteps(usize),
+}
+
+/// Identical calls in a row before the model is told, and then stopped.
+const WARN_AT: usize = 3;
+const STOP_AT: usize = 4;
+
+/// Every tool offered to the model, always in the same order.
+pub fn tools() -> Vec<ToolDefinition> {
+    let mut tools = yai_tools::definitions();
+    tools.push(ToolDefinition {
+        name: "todo_write".into(),
+        description: "Write the whole task list, for work with several steps.".into(),
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "content": { "type": "string" },
+                            "status": { "type": "string", "enum": ["pending", "in_progress", "completed"] },
+                        },
+                        "required": ["content", "status"],
+                        "additionalProperties": false,
+                    },
+                },
+            },
+            "required": ["items"],
+            "additionalProperties": false,
+        }),
+        default_permission: PermissionRule::Allow,
+    });
+    tools
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TodoList {
+    items: Vec<Todo>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Todo {
+    content: String,
+    status: Status,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Status {
+    Pending,
+    InProgress,
+    Completed,
+}
+
+fn todo_write(args: &Value) -> Result<String, String> {
+    let list = TodoList::deserialize(args).map_err(|e| format!("invalid arguments: {e}"))?;
+    if list.items.is_empty() {
+        return Ok("The task list is empty.".into());
+    }
+    let lines: Vec<_> = list
+        .items
+        .iter()
+        .map(|todo| {
+            let mark = match todo.status {
+                Status::Pending => " ",
+                Status::InProgress => "~",
+                Status::Completed => "x",
+            };
+            format!("[{mark}] {}", todo.content)
+        })
+        .collect();
+    Ok(lines.join("\n"))
+}
+
+/// Stops the tools still running when the turn is dropped.
+struct CancelOnDrop(Arc<AtomicBool>);
+
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+}
+
+/// Only look at the project, so they can run side by side.
+fn reads_only(call: &ToolCall) -> bool {
+    matches!(
+        call.name.as_str(),
+        "read_file" | "list_dir" | "glob" | "grep"
+    )
+}
+
+async fn execute<H: Host>(
+    host: &H,
+    workspace: &Workspace,
+    call: &ToolCall,
+) -> Result<String, String> {
+    if call.name == "todo_write" {
+        return todo_write(&call.arguments);
+    }
+    // Nothing to ask about: running it only says what does exist.
+    let known = tools().iter().any(|tool| tool.name == call.name);
+    let permission = if known {
+        host.decide(call)
+    } else {
+        PermissionRule::Allow
+    };
+    match permission {
+        PermissionRule::Allow => {}
+        PermissionRule::Deny => {
+            return Err("this call is not allowed by the permission rules".into());
+        }
+        PermissionRule::Ask => {
+            if let Decision::Deny { instruction } = host.approve(call).await {
+                return Err(match instruction {
+                    Some(instruction) => {
+                        format!("the user refused this call and said: {instruction}")
+                    }
+                    None => "the user refused this call".into(),
+                });
+            }
+        }
+    }
+    if host.interrupted() {
+        return Err("interrupted by the user".into());
+    }
+    let (workspace, name, args) = (workspace.clone(), call.name.clone(), call.arguments.clone());
+    tokio::task::spawn_blocking(move || yai_tools::run(&workspace, &name, &args))
+        .await
+        .map_err(|_| "the tool stopped unexpectedly".to_owned())?
+        .map_err(|error| error.to_string())
+}
+
+/// Appends the result of a call and tells the listeners.
+fn answer<H: Host>(host: &H, call: &ToolCall, outcome: Result<String, String>) {
+    let is_error = outcome.is_err();
+    let content = outcome.unwrap_or_else(|error| error);
+    host.push(Message {
+        role: Role::Tool,
+        content: content.clone(),
+        tool_calls: Vec::new(),
+        tool_call_id: Some(call.id.clone()),
+    });
+    host.emit(Event::ToolResult {
+        result: ToolResult {
+            call_id: call.id.clone(),
+            content,
+            is_error,
+        },
+    });
+}
+
+/// One turn: from the user's message to the model's final answer.
+pub async fn run_turn<H: Host>(
+    backend: &dyn InferenceBackend,
+    workspace: &Workspace,
+    tools: Vec<ToolDefinition>,
+    host: &H,
+    limits: Limits,
+) -> Result<Outcome, AgentError> {
+    let cancel = CancelOnDrop(Arc::new(AtomicBool::new(false)));
+    let workspace = workspace.clone().cancelled_by(cancel.0.clone());
+    let mut usage = Usage::default();
+    let mut last: Option<(String, Value)> = None;
+    let mut repeats = 0;
+    let mut warned = false;
+
+    for step in 1.. {
+        let request = ChatRequest {
+            messages: host.messages(),
+            tools: tools.clone(),
+            ..ChatRequest::default()
+        };
+        let mut stream = backend.chat(request).await?;
+        let mut text = String::new();
+        let mut calls = Vec::new();
+        let mut truncated = false;
+        while let Some(chunk) = stream.next().await {
+            match chunk? {
+                ChatChunk::Token(token) => {
+                    text.push_str(&token);
+                    host.emit(Event::Token { text: token });
+                }
+                ChatChunk::ToolCall(call) => calls.push(call),
+                ChatChunk::Done {
+                    finish,
+                    usage: used,
+                } => {
+                    truncated = finish == FinishReason::Length;
+                    usage.input += used.input;
+                    usage.output += used.output;
+                    usage.reasoning += used.reasoning;
+                }
+                // Thinking has no event of its own yet.
+                ChatChunk::Reasoning(_) => {}
+            }
+        }
+        if calls.is_empty() {
+            return Ok(Outcome {
+                text,
+                usage,
+                truncated,
+            });
+        }
+
+        host.push(Message {
+            role: Role::Assistant,
+            content: text,
+            tool_calls: calls.clone(),
+            tool_call_id: None,
+        });
+        for call in &calls {
+            host.emit(Event::ToolCall { call: call.clone() });
+        }
+        let counts: Vec<usize> = calls
+            .iter()
+            .map(|call| {
+                let this = (call.name.clone(), call.arguments.clone());
+                repeats = if last.as_ref() == Some(&this) {
+                    repeats + 1
+                } else {
+                    1
+                };
+                last = Some(this);
+                repeats
+            })
+            .collect();
+
+        let mut next = 0;
+        while next < calls.len() {
+            if counts[next] >= WARN_AT {
+                answer(
+                    host,
+                    &calls[next],
+                    Err(format!(
+                        "not run: this same call was made {} times in a row; try a different approach",
+                        counts[next]
+                    )),
+                );
+                next += 1;
+                continue;
+            }
+            // Reads that follow one another run together.
+            let together = calls[next..]
+                .iter()
+                .zip(&counts[next..])
+                .take_while(|(call, count)| reads_only(call) && **count < WARN_AT)
+                .count()
+                .max(1);
+            let batch = &calls[next..next + together];
+            let outcomes = join_all(batch.iter().map(|call| execute(host, &workspace, call))).await;
+            for (call, outcome) in batch.iter().zip(outcomes) {
+                answer(host, call, outcome);
+            }
+            next += together;
+        }
+
+        // Only a repeat made after the warning came back ends the turn.
+        if warned && counts.iter().any(|&count| count >= STOP_AT) {
+            return Err(AgentError::Repeating);
+        }
+        warned = counts.iter().any(|&count| count >= WARN_AT);
+        if step >= limits.max_steps {
+            break;
+        }
+    }
+    Err(AgentError::TooManySteps(limits.max_steps))
+}

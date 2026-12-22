@@ -1,0 +1,163 @@
+//! Connects a session to the agent loop: project, permissions and events.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use async_trait::async_trait;
+use yai_agent::{Host, Limits};
+use yai_protocol::{
+    Decision, Event, Message, PermissionMode, PermissionRule, SessionOpts, ToolCall, Usage,
+};
+use yai_tools::Workspace;
+
+use crate::permissions::Permissions;
+use crate::{Core, CoreError, TurnGuard};
+
+/// The project a session works on.
+pub(crate) struct Project {
+    workspace: Workspace,
+    mode: PermissionMode,
+    permissions: Arc<Mutex<Permissions>>,
+}
+
+fn lock(permissions: &Mutex<Permissions>) -> MutexGuard<'_, Permissions> {
+    permissions.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Project {
+    pub(crate) fn open(opts: &SessionOpts, home: Option<&Path>) -> Result<Self, CoreError> {
+        let root = PathBuf::from(&opts.workspace);
+        if !root.is_dir() {
+            return Err(CoreError::Project(format!(
+                "{} is not a directory",
+                opts.workspace
+            )));
+        }
+        let home = home.ok_or_else(|| CoreError::Project("there is no home directory".into()))?;
+        // Not trusted until there is a dialog to ask: the project cannot allow itself.
+        let permissions = Permissions::load(&root, home, false)
+            .map_err(|error| CoreError::Project(error.to_string()))?;
+        let permissions = Arc::new(Mutex::new(permissions));
+        let rules = permissions.clone();
+        let workspace = Workspace::new(root)
+            .checkpoints_in(home.to_owned())
+            .deny_reading(move |path| lock(&rules).denies_read(path));
+        Ok(Self {
+            workspace,
+            mode: opts.mode,
+            permissions,
+        })
+    }
+}
+
+/// One line for the approval card, without anything that could drive a terminal.
+fn summary(call: &ToolCall) -> String {
+    let subject = ["cmd", "path", "pattern"]
+        .iter()
+        .find_map(|key| call.arguments.get(key)?.as_str());
+    let line = match subject {
+        Some(subject) => format!("{}: {subject}", call.name),
+        None => call.name.clone(),
+    };
+    line.replace(char::is_control, " ")
+}
+
+struct SessionHost<'a> {
+    guard: &'a TurnGuard,
+    project: &'a Project,
+}
+
+impl SessionHost<'_> {
+    /// Runs `change` only while this turn is still the session's own.
+    fn while_running<T>(&self, change: impl FnOnce(&mut crate::Session) -> T) -> Option<T> {
+        let turn = self.guard.turn;
+        self.guard
+            .inner
+            .with(&self.guard.id, |session| {
+                session.is_running(turn).then(|| change(session))
+            })
+            .ok()
+            .flatten()
+    }
+}
+
+#[async_trait]
+impl Host for SessionHost<'_> {
+    fn messages(&self) -> Vec<Message> {
+        self.while_running(|session| session.history.clone())
+            .unwrap_or_default()
+    }
+
+    fn push(&self, message: Message) {
+        self.while_running(|session| {
+            // The text shown so far now belongs to this message.
+            if !message.tool_calls.is_empty() {
+                session.partial.clear();
+            }
+            session.history.push(message);
+        });
+    }
+
+    fn emit(&self, event: Event) {
+        self.while_running(|session| {
+            if let Event::Token { text } = &event {
+                session.partial.push_str(text);
+            }
+            session.emit(event);
+        });
+    }
+
+    fn decide(&self, call: &ToolCall) -> PermissionRule {
+        lock(&self.project.permissions).decide(self.project.mode, &call.name, &call.arguments)
+    }
+
+    async fn approve(&self, call: &ToolCall) -> Decision {
+        let refused = Decision::Deny { instruction: None };
+        if self.interrupted() {
+            return refused;
+        }
+        let pattern = lock(&self.project.permissions).pattern_for(&call.name, &call.arguments);
+        let core = Core {
+            inner: self.guard.inner.clone(),
+        };
+        let Ok(answer) = core.ask(
+            &self.guard.id,
+            Some(self.guard.turn),
+            call.clone(),
+            summary(call),
+            pattern.clone(),
+        ) else {
+            return refused;
+        };
+        let decision = answer.await;
+        // Only the rule that was offered is remembered, whatever was sent back.
+        if let Decision::AllowAlways { pattern: chosen } = &decision
+            && Some(chosen) == pattern.as_ref()
+            && let Err(error) = lock(&self.project.permissions).remember(chosen)
+        {
+            // The call still runs; the next one will ask again.
+            tracing::warn!("could not remember the rule: {error}");
+        }
+        decision
+    }
+
+    fn interrupted(&self) -> bool {
+        self.while_running(|_| ()).is_none()
+    }
+}
+
+/// Returns the usage and whether the answer was cut short.
+pub(crate) async fn run(guard: &TurnGuard, project: &Project) -> Result<(Usage, bool), String> {
+    let host = SessionHost { guard, project };
+    let tools = lock(&project.permissions).visible(yai_agent::tools());
+    let outcome = yai_agent::run_turn(
+        guard.inner.backend.as_ref(),
+        &project.workspace,
+        tools,
+        &host,
+        Limits::default(),
+    )
+    .await
+    .map_err(|error| error.to_string())?;
+    Ok((outcome.usage, outcome.truncated))
+}

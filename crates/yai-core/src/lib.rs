@@ -1,11 +1,13 @@
 //! Core library: sessions, agent wiring and permissions.
 
+mod agent;
 mod client;
 mod local;
 pub mod permissions;
 
 use std::collections::HashMap;
 use std::future::Future;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use futures_channel::{mpsc, oneshot};
@@ -28,6 +30,8 @@ pub enum CoreError {
     Busy,
     #[error("there is no approval waiting with this id")]
     NoSuchApproval,
+    #[error("could not open the project: {0}")]
+    Project(String),
     #[error("the model failed: {0}")]
     Turn(String),
     #[error("no model installed; the one for this machine is {suggested}")]
@@ -46,6 +50,8 @@ pub enum CoreError {
 
 #[derive(Default)]
 struct Session {
+    /// Absent in a session without a project, which has no tools.
+    project: Option<Arc<agent::Project>>,
     history: Vec<Message>,
     listeners: Vec<mpsc::UnboundedSender<Event>>,
     /// The running turn, if any, and its number: an aborted task only stops at its
@@ -80,6 +86,63 @@ impl Session {
         self.history.truncate(self.before_turn);
     }
 
+    /// Whether this turn already called tools: that happened and must be kept.
+    fn used_tools(&self) -> bool {
+        self.history
+            .iter()
+            .skip(self.before_turn)
+            .any(|m| !m.tool_calls.is_empty())
+    }
+
+    /// Drops a turn that failed, unless it already changed things.
+    fn abandon(&mut self) {
+        if self.used_tools() {
+            self.partial.clear();
+            self.answer_pending_calls("not finished: the turn failed; it may have run partly");
+        } else {
+            self.rewind();
+        }
+    }
+
+    /// A provider rejects a history where a call of this turn has no result.
+    fn answer_pending_calls(&mut self, why: &str) {
+        let Some(start) = self
+            .history
+            .iter()
+            .rposition(|m| !m.tool_calls.is_empty())
+            .filter(|&start| start >= self.before_turn)
+        else {
+            return;
+        };
+        let pending: Vec<_> = self.history[start]
+            .tool_calls
+            .iter()
+            .map(|call| call.id.clone())
+            .filter(|id| {
+                !self.history[start..]
+                    .iter()
+                    .any(|m| m.tool_call_id.as_ref() == Some(id))
+            })
+            .collect();
+        for id in pending {
+            let mut result = message(Role::Tool, why.into());
+            result.tool_call_id = Some(id);
+            self.history.push(result);
+        }
+    }
+
+    /// Leaves the history valid for the next turn.
+    fn close_interrupted(&mut self) {
+        self.answer_pending_calls(
+            "interrupted by the user; it may have run partly, check before repeating",
+        );
+        if !self.partial.is_empty() {
+            self.answer();
+        } else if !self.used_tools() {
+            self.rewind();
+        }
+    }
+
     fn answer(&mut self) -> String {
         let text = std::mem::take(&mut self.partial);
         self.history.push(message(Role::Assistant, text.clone()));
@@ -107,6 +170,8 @@ struct Inner {
     sessions: Mutex<Sessions>,
     /// Keeps the local server running for as long as the core exists.
     model: Option<LocalModel>,
+    /// Yai's own folder: user settings and checkpoints.
+    home: Option<PathBuf>,
 }
 
 /// The agent's core. Cheap to clone; clones share the sessions.
@@ -138,8 +203,20 @@ impl Core {
                 backend,
                 sessions: Mutex::default(),
                 model,
+                home: std::env::var_os("YAI_HOME")
+                    .filter(|value| !value.is_empty())
+                    .map(PathBuf::from)
+                    .or_else(|| Some(std::env::home_dir()?.join(".yai"))),
             }),
         }
+    }
+
+    /// Uses `home` for user settings and checkpoints. Only before the core is shared.
+    pub fn with_home(mut self, home: PathBuf) -> Self {
+        if let Some(inner) = Arc::get_mut(&mut self.inner) {
+            inner.home = Some(home);
+        }
+        self
     }
 
     /// The local model in use, when the core started one.
@@ -147,11 +224,25 @@ impl Core {
         self.inner.model.as_ref()
     }
 
-    fn start_session(&self, _opts: SessionOpts) -> SessionId {
+    fn start_session(&self, opts: SessionOpts) -> Result<SessionId, CoreError> {
+        let project = if opts.workspace.is_empty() {
+            None
+        } else {
+            let home = self.inner.home.as_deref();
+            Some(Arc::new(agent::Project::open(&opts, home)?))
+        };
+        Ok(self.open_session(project))
+    }
+
+    fn open_session(&self, project: Option<Arc<agent::Project>>) -> SessionId {
         let mut sessions = self.inner.sessions();
         sessions.next += 1;
         let id = SessionId(format!("s{}", sessions.next));
-        sessions.open.insert(id.clone(), Session::default());
+        let session = Session {
+            project,
+            ..Session::default()
+        };
+        sessions.open.insert(id.clone(), session);
         id
     }
 
@@ -176,15 +267,12 @@ impl Core {
         }
         session.before_turn = session.history.len();
         session.history.push(message(Role::User, input.text));
-        let request = ChatRequest {
-            messages: session.history.clone(),
-            ..ChatRequest::default()
-        };
+        let project = session.project.clone();
         let inner = self.inner.clone();
         // The lock is still held, so the turn cannot finish before it is recorded.
         session.turns += 1;
         let turn = session.turns;
-        let task = tokio::spawn(run_turn(TurnGuard { inner, id, turn }, request));
+        let task = tokio::spawn(run_turn(TurnGuard { inner, id, turn }, project));
         session.turn = Some((turn, task.abort_handle()));
         Ok(())
     }
@@ -194,11 +282,7 @@ impl Core {
             // Whoever is waiting for an answer gets a refusal.
             session.approvals.clear();
             let (_, task) = session.turn.take()?;
-            if session.partial.is_empty() {
-                session.rewind();
-            } else {
-                session.answer();
-            }
+            session.close_interrupted();
             session.emit(Event::Interrupted);
             Some(task)
         })?;
@@ -218,6 +302,19 @@ impl Core {
         summary: String,
         allow_always_pattern: Option<String>,
     ) -> Result<impl Future<Output = Decision> + Send + use<>, CoreError> {
+        self.ask(id, None, call, summary, allow_always_pattern)
+    }
+
+    /// Like `request_approval`; with a turn, only while that turn is running,
+    /// checked under the same lock that records the question.
+    pub(crate) fn ask(
+        &self,
+        id: &SessionId,
+        turn: Option<u64>,
+        call: ToolCall,
+        summary: String,
+        allow_always_pattern: Option<String>,
+    ) -> Result<impl Future<Output = Decision> + Send + use<>, CoreError> {
         let answer = self.inner.with(id, |session| {
             let (sender, receiver) = oneshot::channel();
             session.asked += 1;
@@ -227,8 +324,11 @@ impl Core {
                 summary,
                 allow_always_pattern,
             };
-            session.approvals.insert(request.id.clone(), sender);
-            session.emit(Event::ApprovalNeeded { request });
+            // A stale turn's sender is dropped, which answers no.
+            if turn.is_none_or(|turn| session.is_running(turn)) {
+                session.approvals.insert(request.id.clone(), sender);
+                session.emit(Event::ApprovalNeeded { request });
+            }
             receiver
         })?;
         Ok(async move { answer.await.unwrap_or(Decision::Deny { instruction: None }) })
@@ -251,7 +351,7 @@ impl Core {
 
     /// Provisional: one question in a session of its own, answered in one piece.
     pub async fn chat_once(&self, text: &str) -> Result<String, CoreError> {
-        let id = self.start_session(SessionOpts::default());
+        let id = self.open_session(None);
         let mut events = self.subscribe(&id);
         self.send(id.clone(), UserInput { text: text.into() })?;
         let answer = loop {
@@ -295,7 +395,7 @@ impl Inner {
                     });
                 }
                 Err(message) => {
-                    session.rewind();
+                    session.abandon();
                     session.emit(Event::Error { message });
                 }
             }
@@ -318,13 +418,23 @@ impl Drop for TurnGuard {
     }
 }
 
-async fn run_turn(guard: TurnGuard, request: ChatRequest) {
-    let outcome = stream_answer(&guard, request).await;
+async fn run_turn(guard: TurnGuard, project: Option<Arc<agent::Project>>) {
+    let outcome = match project {
+        Some(project) => agent::run(&guard, &project).await,
+        None => stream_answer(&guard).await,
+    };
     guard.inner.finish(&guard.id, guard.turn, outcome);
 }
 
-/// Returns the usage and whether the answer was cut short.
-async fn stream_answer(guard: &TurnGuard, request: ChatRequest) -> Result<(Usage, bool), String> {
+/// A plain answer, without tools. Returns the usage and whether it was cut short.
+async fn stream_answer(guard: &TurnGuard) -> Result<(Usage, bool), String> {
+    let request = ChatRequest {
+        messages: guard
+            .inner
+            .with(&guard.id, |session| session.history.clone())
+            .map_err(|error| error.to_string())?,
+        ..ChatRequest::default()
+    };
     let mut stream = guard
         .inner
         .backend
@@ -336,7 +446,7 @@ async fn stream_answer(guard: &TurnGuard, request: ChatRequest) -> Result<(Usage
         match chunk.map_err(|error| error.to_string())? {
             ChatChunk::Token(text) => guard.inner.token(&guard.id, guard.turn, text),
             ChatChunk::Done { finish, usage } => done = (usage, finish == FinishReason::Length),
-            // No tools are offered yet, and thinking has no event of its own.
+            // No tools are offered here, and thinking has no event of its own.
             ChatChunk::Reasoning(_) | ChatChunk::ToolCall(_) => {}
         }
     }
@@ -352,7 +462,7 @@ mod tests {
     #[tokio::test]
     async fn a_task_that_outlived_its_turn_cannot_touch_the_next_one() {
         let core = Core::new(Arc::new(FakeBackend::default()));
-        let id = core.start_session(SessionOpts::default());
+        let id = core.open_session(None);
         core.send(id.clone(), UserInput { text: "um".into() })
             .expect("send");
         core.interrupt(&id).expect("interrupt");

@@ -15,7 +15,7 @@ pub use confine::{is_private_path, is_protected_path};
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde::de::DeserializeOwned;
@@ -44,6 +44,8 @@ pub struct Workspace {
     home: Option<PathBuf>,
     /// Files the permission rules forbid reading.
     denied: Option<Denied>,
+    /// Set to stop what is running.
+    cancel: Option<Arc<AtomicBool>>,
 }
 
 impl Workspace {
@@ -59,7 +61,20 @@ impl Workspace {
             session: new_session().into(),
             home: checkpoint::default_home(),
             denied: None,
+            cancel: None,
         }
+    }
+
+    /// Once `flag` is set, a running command is stopped and nothing is written.
+    pub fn cancelled_by(mut self, flag: Arc<AtomicBool>) -> Self {
+        self.cancel = Some(flag);
+        self
+    }
+
+    pub(crate) fn cancelled(&self) -> bool {
+        self.cancel
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::SeqCst))
     }
 
     /// Keeps checkpoints under `home` instead of Yai's default folder.

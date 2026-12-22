@@ -29,7 +29,7 @@ pub struct InProcess(pub Core);
 #[async_trait]
 impl CoreClient for InProcess {
     async fn start_session(&self, opts: SessionOpts) -> Result<SessionId, CoreError> {
-        Ok(self.0.start_session(opts))
+        self.0.start_session(opts)
     }
 
     async fn send(&self, id: SessionId, input: UserInput) -> Result<(), CoreError> {

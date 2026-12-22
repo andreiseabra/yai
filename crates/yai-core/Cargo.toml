@@ -18,6 +18,8 @@ globset = "0.4.22"
 serde_json = "1.0.157"
 thiserror = "2.0.21"
 tokio = { version = "1.55.0", features = ["rt", "sync"] }
+tracing = "0.1.45"
+yai-agent = { version = "0.1.0", path = "../yai-agent" }
 yai-inference = { version = "0.1.0", path = "../yai-inference" }
 yai-protocol = { version = "0.1.0", path = "../yai-protocol" }
 yai-runtime = { version = "0.1.0", path = "../yai-runtime" }
@@ -26,3 +28,6 @@ yai-tools = { version = "0.1.0", path = "../yai-tools" }
 [dev-dependencies]
 serde_json = "1.0.157"
 tokio = { version = "1.55.0", features = ["macros", "rt-multi-thread", "time"] }
+
+[features]
+llm-tests = []

@@ -1930,6 +1930,17 @@ dependencies = [
 [[package]]
 name = "yai-agent"
 version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "futures-util",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "yai-inference",
+ "yai-protocol",
+ "yai-tools",
+]
 
 [[package]]
 name = "yai-cli"
@@ -1957,6 +1968,8 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
+ "tracing",
+ "yai-agent",
  "yai-inference",
  "yai-protocol",
  "yai-runtime",

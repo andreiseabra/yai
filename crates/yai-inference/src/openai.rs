@@ -164,6 +164,8 @@ pub(crate) fn chat_body(model: &str, request: &ChatRequest) -> Value {
     });
     if !request.tools.is_empty() {
         body["tools"] = request.tools.iter().map(wire_tool).collect();
+        // llama-server allows only one call per answer unless told otherwise.
+        body["parallel_tool_calls"] = json!(true);
     }
     if let Some(max_tokens) = request.max_tokens {
         body["max_tokens"] = json!(max_tokens);

@@ -578,12 +578,12 @@ pub(crate) fn run_command(workspace: &Workspace, args: RunCommand) -> Result<Str
     let status = loop {
         match job.status().map_err(|e| failed(&e))? {
             Some(status) => break Some(status),
-            None if started.elapsed() >= limit => break None,
+            None if started.elapsed() >= limit || workspace.cancelled() => break None,
             None => thread::sleep(TICK),
         }
     };
 
-    if status.is_none() && args.background {
+    if status.is_none() && args.background && !workspace.cancelled() {
         let pid = job.child.process_id().unwrap_or_default();
         workspace
             .jobs

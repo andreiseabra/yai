@@ -155,10 +155,17 @@ fn save(
             around.join("\n")
         )));
     }
+    if workspace.cancelled() {
+        return Err(ToolError("not saved: interrupted by the user".into()));
+    }
     let no_copy = |e| ToolError(format!("not saved: could not keep a copy of {name}: {e}"));
     let copies = workspace.copies().map_err(no_copy)?;
     // Held until written, so an undo elsewhere cannot run in between.
     let _lock = checkpoint::lock(&copies).map_err(no_copy)?;
+    // The wait for the lock may have been long.
+    if workspace.cancelled() {
+        return Err(ToolError("not saved: interrupted by the user".into()));
+    }
     let id = checkpoint::record(
         &copies,
         &workspace.session,
