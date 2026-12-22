@@ -133,8 +133,9 @@ textarea:focus-visible {
 .nav-item:hover { background: var(--color-bg-hover); }
 .nav-item span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .nav-item-nested { padding-inline-start: calc(2 * var(--space-2) + var(--size-icon-md)); }
-.nav-item-primary { align-self: flex-start; padding-inline-end: var(--space-3); background: var(--color-bg-hover); }
-.nav-item-primary:hover { background: var(--color-border-strong); }
+.nav-item-new { align-self: flex-start; padding-inline-end: var(--space-3); }
+/* Where the user is, not a button's own fill. */
+.nav-item[aria-current="true"] { background: var(--color-bg-hover); }
 
 .main {
   display: flex;

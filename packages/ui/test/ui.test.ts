@@ -62,6 +62,16 @@ describe("shell", () => {
     expect(render(Composer).body.match(/class="select"/g)).toHaveLength(1);
   });
 
+  it("highlights only the session the user is in", () => {
+    const recent = [{ id: "a", label: "Teste" }];
+    const marked = (body: string) =>
+      [...body.matchAll(/<button[^>]*aria-current="true"[^>]*>(.*?)<\/button>/gs)].map((m) =>
+        m[1].replace(/<[^>]*>/g, "").trim(),
+      );
+    expect(marked(render(Sidebar, { props: { recent } }).body)).toEqual(["Nova sessão"]);
+    expect(marked(render(Sidebar, { props: { recent, current: "a" } }).body)).toEqual(["Teste"]);
+  });
+
   it("draws no system window buttons", () => {
     expect(html).not.toContain("window-dot");
   });
