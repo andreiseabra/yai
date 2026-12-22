@@ -15,7 +15,7 @@ describe("structure", () => {
     const nodes = [{ id: "src", name: "src", children: [{ id: "src/a.rs", name: "a.rs" }] }];
     const body = render(TreeView, { props: { nodes, current: "src/a.rs", open: ["src"] } }).body;
     expect(body).toContain("<details");
-    expect(body).toMatch(/aria-current="true"[^>]*>(<!--[^>]*-->|\s)*a\.rs/);
+    expect(body).toMatch(/aria-current="true"(?:(?!<\/button>)[\s\S])*a\.rs/);
   });
 
   it("names each close button after its file and says which is unsaved", () => {

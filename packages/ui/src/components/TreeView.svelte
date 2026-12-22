@@ -5,6 +5,9 @@
 
 <script lang="ts">
   import { type Lang, messages } from "../i18n";
+  import { fileIcon, folderIcon } from "../fileIcon";
+  import FileIcon from "./FileIcon.svelte";
+  import Icon from "./Icon.svelte";
   import Self from "./TreeView.svelte";
 
   let {
@@ -30,7 +33,12 @@
     <li>
       {#if node.children}
         <details open={open.includes(node.id)}>
-          <summary class="tree-row">{node.name}</summary>
+          <summary class="tree-row">
+            <span class="tree-chevron"><Icon name="chevron-down" size="sm" /></span>
+            <FileIcon name={folderIcon(node.name, false)} kind="when-closed" />
+            <FileIcon name={folderIcon(node.name, true)} kind="when-open" />
+            {node.name}
+          </summary>
           <Self nodes={node.children} {current} {open} {lang} {onopen} nested />
         </details>
       {:else}
@@ -40,6 +48,8 @@
           aria-current={node.id === current ? "true" : undefined}
           onclick={() => onopen?.(node.id)}
         >
+          <span class="tree-chevron"></span>
+          <FileIcon name={fileIcon(node.name)} />
           {node.name}
         </button>
       {/if}
