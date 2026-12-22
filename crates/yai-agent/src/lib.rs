@@ -51,11 +51,16 @@ pub trait Host: Send + Sync {
 pub struct Limits {
     /// Most rounds of tool calls in one turn.
     pub max_steps: usize,
+    /// Lets the model think on every step, not only the ones that need it.
+    pub think_every_step: bool,
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        Self { max_steps: 30 }
+        Self {
+            max_steps: 30,
+            think_every_step: false,
+        }
     }
 }
 
@@ -274,6 +279,8 @@ pub async fn run_turn<H: Host>(
     let mut last: Option<(String, Value)> = None;
     let mut repeats = 0;
     let mut warned = false;
+    // The step before only looked, and all of it worked.
+    let mut routine = false;
 
     for step in 1.. {
         // The script of the next turn is not this one's to use.
@@ -284,6 +291,9 @@ pub async fn run_turn<H: Host>(
         let request = ChatRequest {
             messages: host.messages(),
             tools: tools.clone(),
+            // Picking the next file does not take thinking; planning, writing
+            // and understanding a failure may (`03-eficiencia.md` §7).
+            no_thinking: routine && !limits.think_every_step,
             ..ChatRequest::default()
         };
         let mut stream = backend.chat(request).await?;
@@ -350,6 +360,7 @@ pub async fn run_turn<H: Host>(
             })
             .collect();
 
+        routine = calls.iter().all(reads_only);
         let mut next = 0;
         while next < calls.len() {
             if counts[next] >= WARN_AT {
@@ -362,6 +373,7 @@ pub async fn run_turn<H: Host>(
                     )),
                     None,
                 );
+                routine = false;
                 next += 1;
                 continue;
             }
@@ -378,6 +390,7 @@ pub async fn run_turn<H: Host>(
             if asked && outcomes[0].as_ref().is_err_and(|e| e == NOBODY) {
                 return Err(AgentError::Unanswered);
             }
+            routine &= outcomes.iter().all(Result::is_ok);
             for (call, outcome) in batch.iter().zip(outcomes) {
                 let diff = match reads_only(call) {
                     true => None,

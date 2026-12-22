@@ -62,3 +62,16 @@ Perto de 60% da janela (`compact_at` no perfil; `YAI_COMPACT_AT` em tokens para 
 Testado com o modelo de 0,8B forçando o limite: 3.268 → 2.647 tokens estimados e a tarefa continuou, mas o resumo saiu pobre (preencheu os títulos trocando o conteúdo).
 
 **Não feito:** o critério de aceite (sessão de 2 h e checagem manual das decisões preservadas em 5 sessões) precisa de um modelo melhor e de uso real.
+
+## 03.6 — raciocínio por tipo de passo
+
+Depois de um passo que só leu (ler, listar, buscar) e deu certo, o próximo pedido vai com o raciocínio desligado; o primeiro pedido, e o que vem depois de uma falha ou de uma escrita, podem pensar até o `reasoning_budget` do perfil. `YAI_THINKING=all` volta ao comportamento antigo. Conferido no `llama-server`: com `enable_thinking: false` o Qwen3.5 não emite raciocínio.
+
+Medição com o Qwen3.5-0.8B em 10 tarefas de leitura e busca, 3 rodadas (temperatura padrão, variação grande entre rodadas):
+
+| | respostas certas | tokens de saída |
+|---|---|---|
+| pensando sempre | 20/30 | 6.938 |
+| por tipo de passo | 26/30 | 8.379 |
+
+O sucesso não caiu; a economia de tokens **não** apareceu com este modelo. **Não feito:** as 20 tarefas com um modelo P1/P2, que é onde o raciocínio longo pesa, e a escolha por família de modelo (preservar ou descartar o raciocínio antigo: hoje ele nunca volta ao histórico).

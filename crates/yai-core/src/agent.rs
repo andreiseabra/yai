@@ -305,7 +305,10 @@ pub(crate) async fn run(guard: &TurnGuard, project: &Project) -> Result<(Usage, 
         &project.workspace,
         tools,
         &host,
-        Limits::default(),
+        Limits {
+            think_every_step: std::env::var("YAI_THINKING").is_ok_and(|v| v == "all"),
+            ..Limits::default()
+        },
     )
     .await
     .map_err(|error| error.to_string())?;

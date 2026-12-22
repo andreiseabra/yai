@@ -236,7 +236,10 @@ async fn the_same_call_three_times_is_stopped() {
 async fn a_turn_has_a_limit_of_steps() {
     let (ws, _) = workspace("steps");
     let backend = FakeBackend::new((0..5).map(|n| calls(&[read("x", &format!("{n}.txt"))])));
-    let limits = Limits { max_steps: 3 };
+    let limits = Limits {
+        max_steps: 3,
+        ..Limits::default()
+    };
     let host = Fake::allow();
     let error = run_turn(&backend, &ws, tools(), &host, limits)
         .await
