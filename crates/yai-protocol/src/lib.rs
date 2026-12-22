@@ -168,6 +168,25 @@ pub struct Usage {
     pub reasoning: u64,
 }
 
+/// How to open a session.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SessionOpts {
+    /// Root directory the agent is confined to.
+    pub workspace: String,
+    #[serde(default)]
+    pub mode: PermissionMode,
+    #[serde(default)]
+    pub language: Language,
+}
+
+/// What the user sends to start a turn.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct UserInput {
+    pub text: String,
+}
+
 /// What a session emits while it runs; one JSON object per line in `stream-json`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -189,7 +208,12 @@ pub enum Event {
     Result {
         text: String,
         usage: Usage,
+        /// The answer stopped at the token or context limit.
+        #[serde(default)]
+        truncated: bool,
     },
+    /// The user stopped the turn.
+    Interrupted,
     Error {
         message: String,
     },

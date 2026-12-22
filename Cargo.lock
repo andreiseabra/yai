@@ -1347,6 +1347,10 @@ version = "0.1.0"
 name = "yai-cli"
 version = "0.1.0"
 dependencies = [
+ "futures-util",
+ "tokio",
+ "yai-core",
+ "yai-protocol",
  "yai-runtime",
 ]
 
@@ -1357,6 +1361,16 @@ version = "0.1.0"
 [[package]]
 name = "yai-core"
 version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "futures-channel",
+ "futures-util",
+ "thiserror",
+ "tokio",
+ "yai-inference",
+ "yai-protocol",
+ "yai-runtime",
+]
 
 [[package]]
 name = "yai-eval"

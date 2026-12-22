@@ -8,7 +8,7 @@
 
 <p align="center"><b>Português</b> · <a href="README.en.md">English</a></p>
 
-> **Estado: em desenvolvimento, ainda sem versão utilizável.** O plano está fechado e a implementação está começando pela [Etapa 00](docs/plano/etapas/00-fundacao.md). O que está descrito abaixo é o objetivo do projeto, não o que já funciona.
+> **Estado: em desenvolvimento, ainda sem versão utilizável.** O plano está fechado e a [Etapa 00](docs/plano/etapas/00-fundacao.md) (fundação) está feita. O que está descrito abaixo é o objetivo do projeto; veja [o que já funciona](#o-que-já-funciona).
 
 ## O nome
 
@@ -42,7 +42,7 @@ Na interface, cada modelo tem um nome da fauna brasileira (Beija-flor, Tucano, C
 
 | Marco | Etapas | Entrega | Estado |
 |---|---|---|---|
-| M1 | [00–02](docs/plano/etapas/) | CLI com agente local | começando |
+| M1 | [00–02](docs/plano/etapas/) | CLI com agente local | etapa 00 feita |
 | M2 | 03–06 | CLI 1.0: eficiente, segura, extensível e avaliada | planejado |
 | M3 | 06b–09 | Design system, app desktop, API remota e celular | planejado |
 | depois | 10–15 | Editor de design, voz, visão, 3D, controle do computador, navegador | planejado |
@@ -51,25 +51,26 @@ Detalhes e dependências em [`docs/plano/08-roadmap.md`](docs/plano/08-roadmap.m
 
 ## Preparar o ambiente
 
-O workspace ainda é um esqueleto, sem funcionalidade. Estas são as ferramentas que o projeto usa:
-
-- [Rust](https://rustup.rs) estável, com `clippy` e `rustfmt`
-- [`cargo-deny`](https://github.com/EmbarkStudios/cargo-deny), CMake e [pnpm](https://pnpm.io)
-- `llama-server`, do llama.cpp
-
-No macOS, depois de instalar o Rust:
+Você precisa do [Rust](https://rustup.rs) (a versão certa é instalada pelo `rust-toolchain.toml`) e de um compilador C (Xcode Command Line Tools no macOS, `build-essential` no Linux, Build Tools do Visual Studio no Windows). Para verificar licenças, [`cargo-deny`](https://github.com/EmbarkStudios/cargo-deny).
 
 ```bash
-brew install cargo-deny cmake pnpm llama.cpp
-```
-
-Para compilar e verificar:
-
-```bash
-cargo build --workspace
+cargo build --release
 cargo test --workspace
 cargo deny check
 ```
+
+## O que já funciona
+
+Uma conversa simples com um modelo local, por comandos provisórios. O binário fica em `target/release/yai`.
+
+```bash
+yai hw                     # hardware, orçamento de memória e perfil escolhido
+yai server install         # baixa o llama-server na versão fixada (ou use o seu, com YAI_LLAMA_SERVER)
+yai models pull Qwen3.5-4B # baixa um modelo (alguns GB), com retomada e SHA-256
+yai chat "olá"             # responde usando o modelo local
+```
+
+Também há `yai models list`, `import <arquivo.gguf>` e `rm <id>`. Os arquivos ficam em `~/.yai` (ou na pasta de `YAI_HOME`). Ainda não há histórico entre execuções, ferramentas nem agente.
 
 ## Contribuir
 

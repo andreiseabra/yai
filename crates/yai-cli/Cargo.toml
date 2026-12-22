@@ -15,4 +15,8 @@ name = "yai"
 path = "src/main.rs"
 
 [dependencies]
+futures-util = "0.3.34"
+tokio = { version = "1.55.0", features = ["rt"] }
+yai-core = { version = "0.1.0", path = "../yai-core" }
+yai-protocol = { version = "0.1.0", path = "../yai-protocol" }
 yai-runtime = { version = "0.1.0", path = "../yai-runtime" }

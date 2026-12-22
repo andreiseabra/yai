@@ -9,3 +9,16 @@ publish = false
 
 [lints]
 workspace = true
+
+[dependencies]
+async-trait = "0.1.92"
+futures-channel = "0.3.34"
+futures-util = "0.3.34"
+thiserror = "2.0.21"
+tokio = { version = "1.55.0", features = ["rt", "sync"] }
+yai-inference = { version = "0.1.0", path = "../yai-inference" }
+yai-protocol = { version = "0.1.0", path = "../yai-protocol" }
+yai-runtime = { version = "0.1.0", path = "../yai-runtime" }
+
+[dev-dependencies]
+tokio = { version = "1.55.0", features = ["macros", "rt-multi-thread", "time"] }

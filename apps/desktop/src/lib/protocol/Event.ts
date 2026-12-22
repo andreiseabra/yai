@@ -7,4 +7,8 @@ import type { Usage } from "./Usage";
 /**
  * What a session emits while it runs; one JSON object per line in `stream-json`.
  */
-export type Event = { "type": "token", text: string, } | { "type": "tool_call", call: ToolCall, } | { "type": "tool_result", result: ToolResult, } | { "type": "approval_needed", request: ApprovalRequest, } | { "type": "result", text: string, usage: Usage, } | { "type": "error", message: string, };
+export type Event = { "type": "token", text: string, } | { "type": "tool_call", call: ToolCall, } | { "type": "tool_result", result: ToolResult, } | { "type": "approval_needed", request: ApprovalRequest, } | { "type": "result", text: string, usage: Usage, 
+/**
+ * The answer stopped at the token or context limit.
+ */
+truncated: boolean, } | { "type": "interrupted" } | { "type": "error", message: string, };

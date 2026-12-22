@@ -1,5 +1,6 @@
 //! `yai` command line interface. Provisional: the real CLI arrives in stage 02.
 
+mod chat;
 mod models;
 mod server;
 
@@ -53,10 +54,11 @@ fn main() -> ExitCode {
             }
         },
         ["models", ref rest @ ..] => models::run(rest),
+        ["chat", ref rest @ ..] => chat::run(rest),
         ["server", ref rest @ ..] => server::run(rest),
         _ => {
             eprintln!(
-                "uso: yai hw | yai server <install|start> | yai models <list|pull|import|rm>"
+                "uso: yai hw | yai chat \"pergunta\" | yai server <install|start> | yai models <list|pull|import|rm>"
             );
             ExitCode::from(2)
         }

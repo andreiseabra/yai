@@ -8,7 +8,7 @@
 
 <p align="center"><a href="README.md">Português</a> · <b>English</b></p>
 
-> **Status: in development, no usable release yet.** The plan is written and implementation is starting with [stage 00](docs/plano/etapas/00-fundacao.md). What follows is the goal, not what works today. The planning documents are in Portuguese.
+> **Status: in development, no usable release yet.** The plan is written and [stage 00](docs/plano/etapas/00-fundacao.md) (foundation) is done. What follows is the goal; see [what works today](#what-works-today). The planning documents are in Portuguese.
 
 ## The name
 
@@ -41,6 +41,20 @@ Rust core, CLI and server; [llama.cpp](https://github.com/ggml-org/llama.cpp) fo
 | later | 10–15 | Design editor, voice, vision, 3D, computer control, browser |
 
 See the [roadmap](docs/plano/08-roadmap.md).
+
+## What works today
+
+A plain chat with a local model, through provisional commands. You need [Rust](https://rustup.rs) and a C compiler.
+
+```bash
+cargo build --release      # the binary is target/release/yai
+yai hw                     # hardware, memory budget and chosen profile
+yai server install         # download the pinned llama-server (or set YAI_LLAMA_SERVER)
+yai models pull Qwen3.5-4B # download a model (a few GB), resumable and SHA-256 checked
+yai chat "olá"             # answered by the local model
+```
+
+The CLI messages are in Portuguese for now. There are no tools, agent or saved history yet.
 
 ## Contributing
 

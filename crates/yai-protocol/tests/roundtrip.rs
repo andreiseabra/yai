@@ -109,6 +109,7 @@ fn permission_decisions() {
 
 #[test]
 fn events() {
+    roundtrip(Event::Interrupted, json!({"type": "interrupted"}));
     roundtrip(
         Event::Token { text: "oi".into() },
         json!({"type": "token", "text": "oi"}),
@@ -149,9 +150,10 @@ fn events() {
                 output: 2,
                 reasoning: 0,
             },
+            truncated: false,
         },
         json!({"type": "result", "text": "feito",
-               "usage": {"input": 10, "output": 2, "reasoning": 0}}),
+               "usage": {"input": 10, "output": 2, "reasoning": 0}, "truncated": false}),
     );
     roundtrip(
         Event::Error {
