@@ -54,7 +54,6 @@ fn what_is_not_ready_says_so_instead_of_doing_something_else() {
     for args in [
         &["acp"][..],
         &["mcp", "list"],
-        &["corrija os testes"],
         &["--connect", "http://x", "hw"],
         &["--permission-mode", "plan", "hw"],
     ] {
@@ -172,4 +171,14 @@ fn rules_split_around_the_command_are_refused() {
     let output = yai(&args, &[]);
     assert_eq!(output.status.code(), Some(2), "{}", text(&output.stderr));
     assert!(text(&output.stderr).contains("--disallowed-tools"));
+}
+
+/// With no model installed the TUI says what to do, and `--plain` is its only.
+#[test]
+fn the_interactive_mode_needs_a_model() {
+    let root = cloned("tui", "");
+    let output = yai_in(&root, &["corrija os testes"]);
+    assert_eq!(output.status.code(), Some(1), "{}", text(&output.stderr));
+    assert!(text(&output.stderr).contains("models pull"));
+    assert_eq!(yai(&["--plain", "hw"], &[]).status.code(), Some(2));
 }

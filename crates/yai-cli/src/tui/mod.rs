@@ -1,0 +1,9 @@
+//! The inline TUI: finished text goes to the terminal's own scrollback and only
+//! the bottom area is redrawn (`docs/plano/12-cli.md` §4).
+
+pub mod app;
+pub mod markdown;
+pub mod plain;
+pub mod run;
+pub mod theme;
+pub mod view;

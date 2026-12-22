@@ -1,0 +1,12 @@
+---
+source: crates/yai-cli/tests/tui.rs
+expression: "text.join(\"\\n\")"
+---
+Título
+
+Um forte e `x`.
+
+• a
+• b
+
+fn main() {} // oi

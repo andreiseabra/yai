@@ -1,0 +1,19 @@
+---
+source: crates/yai-cli/tests/tui.rs
+expression: "screen(&mut terminal, &mut app)"
+---
+Você
+oi
+
+Primeiro parágrafo.
+
+
+
+
+
+
+
+Segundo
+
+›
+respondendo… Esc interrompe

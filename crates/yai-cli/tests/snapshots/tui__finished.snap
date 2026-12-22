@@ -1,0 +1,21 @@
+---
+source: crates/yai-cli/tests/tui.rs
+expression: "screen(&mut terminal, &mut app)"
+---
+Você
+oi
+
+Primeiro parágrafo.
+
+Segundo parágrafo.
+
+
+
+
+
+
+
+
+
+›
+Enter envia · Ctrl+C sai

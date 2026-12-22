@@ -129,6 +129,13 @@ pub fn command(language: Language) -> Command {
             ),
         ))
         .arg(flag("verbose", t("Mais detalhes", "More detail")))
+        .arg(flag(
+            "plain",
+            t(
+                "Texto linear em vez da interface (leitores de tela, logs)",
+                "Linear text instead of the interface (screen readers, logs)",
+            ),
+        ))
         .arg(
             flag(
                 "continue",

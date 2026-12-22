@@ -3,6 +3,7 @@
 mod chat;
 mod cli;
 mod headless;
+mod interactive;
 mod models;
 mod server;
 
@@ -115,9 +116,13 @@ fn dispatch(matches: &ArgMatches, language: Language) -> ExitCode {
         return ExitCode::from(2);
     }
     if deepest.value_source("model") == Some(ValueSource::CommandLine)
-        && !matches!(name, Some("chat" | "exec"))
+        && !matches!(name, None | Some("chat" | "exec"))
     {
-        eprintln!("--model só vale para `yai chat` e `yai exec` por enquanto");
+        eprintln!("--model não vale para `yai {}`", name.unwrap_or_default());
+        return ExitCode::from(2);
+    }
+    if deepest.value_source("plain") == Some(ValueSource::CommandLine) && name.is_some() {
+        eprintln!("--plain só vale para `yai` sem comando");
         return ExitCode::from(2);
     }
     let flags = Config {
@@ -148,7 +153,12 @@ fn dispatch(matches: &ArgMatches, language: Language) -> ExitCode {
             _ => server::run(&["install"]),
         },
         Some((name, _)) => soon(&format!("yai {name}"), language),
-        None => soon("yai (TUI)", language),
+        None => interactive::run(
+            matches.get_one::<String>("prompt").cloned(),
+            matches.get_flag("plain"),
+            &config,
+            language,
+        ),
     }
 }
 
