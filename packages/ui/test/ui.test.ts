@@ -1,9 +1,11 @@
 import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import Home from "../preview/Home.svelte";
+import ContextDetails from "../src/components/ContextDetails.svelte";
 import Composer from "../src/components/Composer.svelte";
 import Sidebar from "../src/components/Sidebar.svelte";
 import { messages } from "../src/i18n";
+import { percent } from "../src/context";
 import { submission } from "../src/submit";
 
 const key = (over: Partial<KeyboardEvent> = {}) =>
@@ -60,6 +62,21 @@ describe("shell", () => {
   it("draws no empty button without a model or a mode", () => {
     expect(render(Composer).body).not.toMatch(/class="select[^"]*"[^>]*>(\s|<!--[^>]*-->)*<\/button>/);
     expect(render(Composer).body.match(/class="select"/g)).toHaveLength(1);
+  });
+
+  it("details the context window in numbers", () => {
+    const body = render(ContextDetails, { props: { used: 8192, total: 32768 } }).body;
+    const text = body.replace(/<!--[^>]*-->|<[^>]*>/g, "");
+    expect(text).toContain("Janela de contexto");
+    expect(text).toContain("8.192 de 32.768 tokens");
+    expect(text).toContain("25%");
+    expect(body).toContain('role="progressbar"');
+    expect(body).toContain('aria-valuenow="25"');
+  });
+
+  it("never reports more than a full or an unknown window", () => {
+    expect(percent(40000, 32768)).toBe(100);
+    expect(percent(0, 0)).toBe(0);
   });
 
   it("highlights only the session the user is in", () => {

@@ -2,21 +2,22 @@
   import { type Lang, messages } from "../i18n";
   import { isSendKey, submission } from "../submit";
   import Icon from "./Icon.svelte";
+  import ContextRing from "./ContextRing.svelte";
   import IconButton from "./IconButton.svelte";
 
   let {
     model = "",
     mode = "",
     folder,
-    used = 0,
+    context = { used: 0, total: 0 },
     lang = "pt-BR",
     onsend,
   }: {
     model?: string;
     mode?: string;
     folder?: string;
-    /** Share of the context window in use, 0 to 100. */
-    used?: number;
+    /** Tokens of the context window in use, and its size. */
+    context?: { used: number; total: number };
     lang?: Lang;
     onsend?: (text: string) => void;
   } = $props();
@@ -59,11 +60,6 @@
     {#if mode}
       <button class="select" type="button">{mode}</button>
     {/if}
-    <span
-      class="context-ring"
-      style="--context-used: {used}%"
-      role="img"
-      aria-label={t.contextUsed.replace("{percent}", String(used))}
-    ></span>
+    <ContextRing used={context.used} total={context.total} {lang} />
   </div>
 </div>

@@ -174,7 +174,19 @@
     },
     "ring": {
       "$value": {
-        "value": 20,
+        "value": 14,
+        "unit": "px"
+      }
+    },
+    "popover": {
+      "$value": {
+        "value": 288,
+        "unit": "px"
+      }
+    },
+    "meter": {
+      "$value": {
+        "value": 4,
         "unit": "px"
       }
     }

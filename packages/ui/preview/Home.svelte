@@ -19,6 +19,6 @@
   />
   <main class="main">
     <h2 class="greeting">Boa tarde, Andrei!</h2>
-    <Composer model="Tucano" mode="Automático" used={25} />
+    <Composer model="Tucano" mode="Automático" context={{ used: 8192, total: 32768 }} />
   </main>
 </div>

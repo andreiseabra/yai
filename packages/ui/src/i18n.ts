@@ -22,6 +22,8 @@ const ptBR = {
   dictate: "Ditar",
   voice: "Conversa por voz",
   contextUsed: "Contexto: {percent}% usado",
+  contextWindow: "Janela de contexto",
+  tokensOf: "{used} de {total} tokens",
 };
 
 export type Lang = "pt-BR" | "en";
@@ -52,5 +54,7 @@ export const messages: Record<Lang, typeof ptBR> = {
     dictate: "Dictate",
     voice: "Voice conversation",
     contextUsed: "Context: {percent}% used",
+    contextWindow: "Context window",
+    tokensOf: "{used} of {total} tokens",
   },
 };
