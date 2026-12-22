@@ -1,13 +1,23 @@
-<!-- The wireframe's first screen, with its sample data. -->
+<!-- The wireframe's first screen, with its sample data: the chat, and the panel beside it. -->
 <script lang="ts">
+  import BrowserPanel from "../src/components/BrowserPanel.svelte";
   import Composer from "../src/components/Composer.svelte";
   import Rail from "../src/components/Rail.svelte";
+  import RightPanel from "../src/components/RightPanel.svelte";
   import Sidebar from "../src/components/Sidebar.svelte";
+  import TerminalPanel from "../src/components/TerminalPanel.svelte";
   import Titlebar from "../src/components/Titlebar.svelte";
+  import { emptyPanel } from "../src/panel";
+  import EditorPanel from "./EditorPanel.svelte";
+
+  let open = $state(false);
+  let panel = $state(emptyPanel());
+  // Kept here: the chosen width outlives the panel.
+  let share = $state(50);
 </script>
 
-<div class="shell">
-  <Titlebar title="Nova sessão" />
+<div class={["shell", open && "shell-split"]}>
+  <Titlebar title="Nova sessão" panel={open} onpanel={() => (open = !open)} />
   <Rail />
   <Sidebar
     pinned={[
@@ -21,4 +31,20 @@
     <h2 class="greeting">Boa tarde, Andrei!</h2>
     <Composer model="Tucano" mode="Automático" context={{ used: 8192, total: 32768 }} />
   </main>
+  {#if panel.tabs.length || open}
+    <!-- Hidden rather than removed: closing the panel keeps its tabs. -->
+    <div class="panel-slot" hidden={!open}>
+      <RightPanel bind:panel bind:share>
+        {#snippet content(kind)}
+          {#if kind === "editor"}
+            <EditorPanel />
+          {:else if kind === "browser"}
+            <BrowserPanel />
+          {:else}
+            <TerminalPanel output={"projeto % cargo test\ntest result: ok. 3 passed; 0 failed"} />
+          {/if}
+        {/snippet}
+      </RightPanel>
+    </div>
+  {/if}
 </div>

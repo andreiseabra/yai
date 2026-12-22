@@ -37,7 +37,7 @@ textarea:focus-visible {
 }
 
 .titlebar {
-  grid-column: 1 / -1;
+  grid-column: 1 / 4;
   display: grid;
   grid-template-columns: subgrid;
   align-items: center;
@@ -624,24 +624,9 @@ details[open] > summary .when-open { display: inline; }
 details:not([open]) > summary .tree-chevron { rotate: -90deg; }
 .tabbar-name { display: flex; align-items: center; gap: var(--space-1); }
 
-.editor-screen {
-  display: grid;
-  grid-template-columns: var(--size-rail) auto minmax(0, 1fr);
-  grid-template-rows: var(--size-titlebar) minmax(0, 1fr) auto;
-  height: 100dvh;
-}
-.editor-top {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: 1fr minmax(0, var(--size-popover)) 1fr;
-  align-items: center;
-  gap: var(--space-3);
-  padding-inline: var(--space-2);
-  background: var(--color-bg-surface);
-}
-.editor-top > :last-child { justify-self: end; }
-.editor-search { text-align: center; }
-.editor-screen > .statusbar { grid-column: 1 / -1; background: var(--color-bg-surface); }
+.editor-screen { display: flex; height: 100%; min-height: 0; }
+.editor-bar { display: flex; align-items: center; min-width: 0; border-bottom: var(--border-width) solid var(--color-border-subtle); }
+.editor-bar .tabbar { flex: 1; min-width: 0; border-bottom: 0; }
 .explorer {
   display: flex;
   flex-direction: column;
@@ -655,7 +640,7 @@ details:not([open]) > summary .tree-chevron { rotate: -90deg; }
 .explorer-actions { display: flex; }
 .explorer-tree { flex: 1; overflow: auto; padding-inline: var(--space-2); }
 .explorer-section { padding: var(--space-1) var(--space-3); border-top: var(--border-width) solid var(--color-border-subtle); color: var(--color-text-subtle); font-size: var(--font-size-xs); }
-.editor-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.editor-main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .breadcrumbs { display: flex; align-items: center; gap: var(--space-1); padding: var(--space-1) var(--space-3); color: var(--color-text-subtle); font-size: var(--font-size-xs); }
 .code-lines {
   flex: 1;
@@ -673,8 +658,45 @@ details:not([open]) > summary .tree-chevron { rotate: -90deg; }
 .bottom-panel .tabs-list { border-bottom: 0; }
 .bottom-panel .code { background: none; padding-inline: 0; }
 .icon-button:disabled { opacity: 0.5; cursor: default; }
-.editor-screen > .rail { grid-column: 1; }
-.editor-top > div { display: flex; }
 .explorer[hidden],
 .bottom-panel[hidden] { display: none; }
-.editor-main { grid-column: 3; }
+
+/* The right panel, beside the chat. */
+.shell-split { grid-template-columns: var(--size-rail) var(--size-sidebar) minmax(0, 1fr) auto; }
+.panel-slot { grid-column: 4; grid-row: 1 / -1; min-width: 0; min-height: 0; }
+.panel-slot[hidden] { display: none; }
+/* Never so wide that the chat disappears, nor too narrow to use. */
+.right-panel {
+  display: flex;
+  height: 100%;
+  width: clamp(var(--size-popover), var(--panel), calc(100vw - var(--size-rail) - var(--size-sidebar) - var(--size-popover)));
+  background: var(--color-bg-base);
+}
+.panel-body { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.panel-tabs { display: flex; align-items: center; gap: var(--space-1); height: var(--size-titlebar); flex: none; padding-inline-end: var(--space-2); background: var(--color-bg-surface); }
+.panel-tabs .tabbar { min-width: 0; border-bottom: 0; }
+.panel-content { flex: 1; min-height: 0; overflow: auto; }
+.panel-content[hidden] { display: none; }
+.panel-content > .terminal { max-height: none; height: 100%; border-radius: 0; }
+.panel-content > .browser { padding: var(--space-2); }
+.panel-choices { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); }
+.tab { white-space: nowrap; }
+.tabs-list { overflow-x: auto; }
+.select { white-space: nowrap; min-width: 0; }
+.panel-content { container-type: inline-size; }
+.bottom-panel { flex: none; height: min(var(--size-popover), 40%); }
+.statusbar { overflow: hidden; white-space: nowrap; }
+@container (max-width: 30rem) {
+  .editor-screen { position: relative; }
+  .explorer { position: absolute; inset-block: var(--size-control-lg) 0; inset-inline-start: 0; z-index: 1; }
+}
+/* A wider target than the line that shows. */
+.right-panel .split-handle { position: relative; }
+.right-panel .split-handle::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline: calc(-1 * var(--space-2));
+  z-index: 2;
+}
+.select-label { overflow: hidden; text-overflow: ellipsis; }

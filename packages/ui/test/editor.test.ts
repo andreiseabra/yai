@@ -1,6 +1,6 @@
 import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
-import Editor from "../preview/Editor.svelte";
+import Editor from "../preview/EditorPanel.svelte";
 import { fileIcon, folderIcon } from "../src/fileIcon";
 
 const files = import.meta.glob("../icons/files/*.svg", { query: "?url" });
@@ -43,7 +43,7 @@ describe("file icons", () => {
   });
 });
 
-describe("editor screen", () => {
+describe("editor tab", () => {
   const body = render(Editor).body;
 
   it("has the explorer, the tabs, the bottom panel and the status bar", () => {

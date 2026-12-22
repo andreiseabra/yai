@@ -54,7 +54,7 @@
     <div class="toolbar">
       <IconButton label={t.attach} icon="plus" />
       <button class="select" type="button">
-        <Icon name="folder" />{folder ?? t.noFolder}<Icon name="chevron-down" size="sm" />
+        <Icon name="folder" /><span class="select-label">{folder ?? t.noFolder}</span><Icon name="chevron-down" size="sm" />
       </button>
       <span class="push"></span>
       <IconButton label={t.dictate} icon="mic" />

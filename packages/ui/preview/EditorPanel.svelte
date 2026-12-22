@@ -1,9 +1,8 @@
-<!-- The code editor, laid out like VS Code's. Sample project; the real editor (CodeMirror)
+<!-- The code editor tab of the right panel, laid out like VS Code. Sample project; the real editor (CodeMirror)
   and terminal (xterm.js) come with the app. -->
 <script lang="ts">
   import IconButton from "../src/components/IconButton.svelte";
   import FileIcon from "../src/components/FileIcon.svelte";
-  import Rail from "../src/components/Rail.svelte";
   import StatusBar from "../src/components/StatusBar.svelte";
   import TabBar from "../src/components/TabBar.svelte";
   import Tabs from "../src/components/Tabs.svelte";
@@ -41,6 +40,15 @@
   let open = $state(["src/main.rs", "src/app.ts"]);
   let current = $state<string | undefined>("src/main.rs");
   let explorer = $state(true);
+  // In a narrow panel the explorer lies over the code.
+  let width = $state(0);
+  let measured = false;
+  $effect(() => {
+    // A panel that opens narrow shows the code first.
+    if (!width || measured) return;
+    measured = true;
+    if (width < 480) explorer = false;
+  });
   let bottom = $state(true);
   let panelTab = $state("terminal");
   let tree = $state(0);
@@ -62,6 +70,7 @@
   function show(id: string) {
     if (!open.includes(id)) open.push(id);
     current = id;
+    if (width && width < 480) explorer = false;
   }
 
   function close(id: string) {
@@ -77,20 +86,7 @@
   }
 </script>
 
-<div class="editor-screen">
-  <header class="editor-top">
-    <div>
-      <IconButton label={soon(t.back)} icon="arrow-left" disabled />
-      <IconButton label={soon(t.forward)} icon="arrow-right" disabled />
-    </div>
-    <input class="input editor-search" type="text" aria-label={soon(t.search)} placeholder="projeto" disabled />
-    <div>
-      <IconButton label={t.leftPanel} icon="panel-left" pressed={explorer} onclick={() => (explorer = !explorer)} />
-      <IconButton label={t.bottomPanel} icon="panel-bottom" pressed={bottom} onclick={() => (bottom = !bottom)} />
-      <IconButton label={soon(t.rightPanel)} icon="panel-right" disabled />
-    </div>
-  </header>
-  <Rail />
+<div class="editor-screen" bind:clientWidth={width}>
   <aside class="explorer" aria-label={t.explorer} hidden={!explorer}>
       <div class="explorer-head"><h2>{t.explorer}</h2></div>
       <div class="explorer-head">
@@ -110,8 +106,12 @@
       <p class="explorer-section">{soon(t.outline)}</p>
       <p class="explorer-section">{soon(t.timeline)}</p>
   </aside>
-  <main class="editor-main">
-    <TabBar {tabs} {current} onselect={show} onclose={close} />
+  <div class="editor-main">
+    <div class="editor-bar">
+      <IconButton label={t.explorer} icon="panel-left" pressed={explorer} onclick={() => (explorer = !explorer)} />
+      <TabBar {tabs} {current} onselect={show} onclose={close} />
+      <IconButton label={t.bottomPanel} icon="panel-bottom" pressed={bottom} onclick={() => (bottom = !bottom)} />
+    </div>
     {#if current}
       <p class="breadcrumbs">
         {current.split("/").slice(0, -1).join(" › ")}
@@ -147,6 +147,6 @@ test result: ok. 3 passed; 0 failed</pre>
           {/snippet}
         </Tabs>
     </section>
-  </main>
-  <StatusBar items={status} />
+    <StatusBar items={status} />
+  </div>
 </div>

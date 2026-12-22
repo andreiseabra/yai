@@ -2,7 +2,12 @@
   import { type Lang, messages } from "../i18n";
   import IconButton from "./IconButton.svelte";
 
-  let { title, lang = "pt-BR" }: { title: string; lang?: Lang } = $props();
+  let {
+    title,
+    lang = "pt-BR",
+    panel = false,
+    onpanel,
+  }: { title: string; lang?: Lang; panel?: boolean; onpanel?: () => void } = $props();
   const t = $derived(messages[lang]);
 </script>
 
@@ -18,7 +23,7 @@
     </div>
     <div class="titlebar-group">
       <IconButton label={t.tasks} icon="list-todo" />
-      <IconButton label={t.rightPanel} icon="panel-right" />
+      <IconButton label={t.rightPanel} icon="panel-right" pressed={panel} onclick={onpanel} />
     </div>
   </div>
 </header>
