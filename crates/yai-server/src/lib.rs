@@ -185,30 +185,29 @@ pub fn run_blocking(core: Core, home: &Path) -> Result<(), ServerError> {
     })
 }
 
+#[cfg(unix)]
 fn stop_signal() -> impl Future<Output = ()> {
-    #[cfg(unix)]
-    {
-        use tokio::signal::unix::{SignalKind, signal};
-        let mut kinds = [
-            SignalKind::interrupt(),
-            SignalKind::terminate(),
-            SignalKind::hangup(),
-        ]
-        .map(|kind| signal(kind).ok());
-        async move {
-            let [a, b, c] = &mut kinds;
-            tokio::select! {
-                () = received(a) => {}
-                () = received(b) => {}
-                () = received(c) => {}
-            }
+    use tokio::signal::unix::{SignalKind, signal};
+    let mut kinds = [
+        SignalKind::interrupt(),
+        SignalKind::terminate(),
+        SignalKind::hangup(),
+    ]
+    .map(|kind| signal(kind).ok());
+    async move {
+        let [a, b, c] = &mut kinds;
+        tokio::select! {
+            () = received(a) => {}
+            () = received(b) => {}
+            () = received(c) => {}
         }
     }
-    #[cfg(not(unix))]
-    async {
-        if tokio::signal::ctrl_c().await.is_err() {
-            std::future::pending::<()>().await;
-        }
+}
+
+#[cfg(not(unix))]
+async fn stop_signal() {
+    if tokio::signal::ctrl_c().await.is_err() {
+        std::future::pending::<()>().await;
     }
 }
 
