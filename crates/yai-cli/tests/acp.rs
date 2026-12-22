@@ -1,5 +1,6 @@
 //! `yai acp` driven by the SDK's own client.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -12,7 +13,10 @@ use agent_client_protocol::v1::schema::{
     SelectedPermissionOutcome, SessionNotification, SetSessionModeRequest, StopReason, TextContent,
 };
 use agent_client_protocol::v1::schema::{
-    EmbeddedResource, EmbeddedResourceResource, PromptRequest, ResourceLink, TextResourceContents,
+    ClientCapabilities, CreateElicitationRequest, CreateElicitationResponse,
+    ElicitationAcceptAction, ElicitationAction, ElicitationCapabilities, ElicitationContentValue,
+    ElicitationFormCapabilities, EmbeddedResource, EmbeddedResourceResource, PromptRequest,
+    ResourceLink, TextResourceContents,
 };
 use agent_client_protocol::{Agent, Client};
 use serde_json::json;
@@ -268,4 +272,133 @@ async fn what_is_asked_is_shown_as_code_and_denied_files_are_not_read() {
         !updates.contains("SENHA") && !questions.contains("SENHA"),
         "{updates}"
     );
+}
+
+fn asks() -> Vec<ChatChunk> {
+    call(
+        "ask_user",
+        json!({"questions": [{"id": "cor", "header": "Cor", "question": "Qual cor?",
+            "options": [{"label": "Azul"}, {"label": "Verde"}]}]}),
+    )
+}
+
+/// Sends `prompts` in turn. `form` is what the editor does with a form; without
+/// it the editor says it cannot draw one. Returns what the model was told, the
+/// chat, and the forms asked for.
+async fn converse(
+    name: &str,
+    form: Option<Option<&'static str>>,
+    prompts: &'static [&'static str],
+) -> (String, String, String) {
+    let (root, home) = folder(name);
+    let backend = Arc::new(FakeBackend::new(vec![asks(), says("certo")]));
+    let core = Core::new(backend.clone()).with_home(home.clone());
+    let settings = Settings {
+        home: Some(home),
+        flags: Config::default(),
+        language: Language::PtBr,
+    };
+    let chat = Arc::new(Mutex::new(String::new()));
+    let forms = Arc::new(Mutex::new(String::new()));
+    let (seen, asked, chosen) = (chat.clone(), forms.clone(), form.flatten());
+    let session = Client
+        .v1()
+        .on_receive_notification(
+            async move |note: SessionNotification, _agent| {
+                let line = serde_json::to_string(&note.update).unwrap_or_default();
+                seen.lock().expect("lock").push_str(&line);
+                Ok(())
+            },
+            agent_client_protocol::on_receive_notification!(),
+        )
+        .on_receive_request(
+            async move |request: CreateElicitationRequest, responder, _agent| {
+                let line = serde_json::to_string(&request).unwrap_or_default();
+                asked.lock().expect("lock").push_str(&line);
+                let action = match chosen {
+                    Some(label) => ElicitationAction::Accept(
+                        ElicitationAcceptAction::new().content(BTreeMap::from([(
+                            "q0".to_owned(),
+                            ElicitationContentValue::String(label.into()),
+                        )])),
+                    ),
+                    None => ElicitationAction::Decline,
+                };
+                responder.respond(CreateElicitationResponse::new(action))
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .connect_with(
+            agent(core, settings),
+            async move |agent: ConnectionTo<Agent>| {
+                let mut hello = InitializeRequest::new(ProtocolVersion::V1);
+                if form.is_some() {
+                    hello = hello.client_capabilities(ClientCapabilities::new().elicitation(
+                        ElicitationCapabilities::new().form(ElicitationFormCapabilities::new()),
+                    ));
+                }
+                agent.send_request(hello).block_task().await?;
+                let session = agent
+                    .send_request(NewSessionRequest::new(root))
+                    .block_task()
+                    .await?;
+                for prompt in prompts {
+                    let text = ContentBlock::Text(TextContent::new((*prompt).to_owned()));
+                    let done = agent
+                        .send_request(PromptRequest::new(session.session_id.clone(), vec![text]))
+                        .block_task()
+                        .await?;
+                    assert_eq!(done.stop_reason, StopReason::EndTurn);
+                }
+                Ok(())
+            },
+        );
+    tokio::time::timeout(std::time::Duration::from_secs(60), session)
+        .await
+        .expect("in time")
+        .expect("session");
+    let requests = backend.requests();
+    let told = requests.last().and_then(|r| r.messages.last());
+    let told = told.map(|m| m.content.clone()).unwrap_or_default();
+    let chat = chat.lock().expect("lock").clone();
+    let forms = forms.lock().expect("lock").clone();
+    (told, chat, forms)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_editor_with_forms_gets_one() {
+    let (told, chat, forms) = converse("form", Some(Some("Verde")), &["faça"]).await;
+    assert!(
+        forms.contains("oneOf") && forms.contains("Qual cor?"),
+        "{forms}"
+    );
+    assert!(told.contains("Verde"), "{told}");
+    assert!(!chat.contains("A Yai pergunta"), "{chat}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_declined_form_counts_as_skipped() {
+    let (told, _, _) = converse("decline", Some(None), &["faça"]).await;
+    assert!(told.contains("\"skipped\":true"), "{told}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_editor_without_forms_is_asked_in_the_chat_and_answers_by_number() {
+    let (told, chat, forms) = converse("chat", None, &["faça", "2"]).await;
+    assert!(forms.is_empty(), "{forms}");
+    assert!(
+        chat.contains("A Yai pergunta") && chat.contains("2. Verde"),
+        "{chat}"
+    );
+    assert!(chat.contains("certo"), "{chat}");
+    assert!(told.contains("Verde"), "{told}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_very_long_answer_in_the_chat_does_not_leave_the_turn_waiting() {
+    static LONG: [u8; 9000] = [b'a'; 9000];
+    let long: &'static str = std::str::from_utf8(&LONG).expect("ascii");
+    let prompts: &'static [&'static str] = Box::leak(Box::new(["faça", long]));
+    let (told, chat, _) = converse("long", None, prompts).await;
+    assert!(chat.contains("certo") && told.contains("aaaa"), "{chat}");
 }

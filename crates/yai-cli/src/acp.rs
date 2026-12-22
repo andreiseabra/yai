@@ -4,13 +4,14 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::ConnectionTo;
 use agent_client_protocol::v1::schema::{
-    AgentCapabilities, CancelNotification, ContentBlock, ContentChunk, CurrentModeUpdate, Diff,
+    AgentCapabilities, CancelNotification, ContentBlock, ContentChunk, CreateElicitationRequest,
+    CurrentModeUpdate, Diff, ElicitationAction, ElicitationFormMode, ElicitationSessionScope,
     EmbeddedResourceResource, Implementation, InitializeRequest, InitializeResponse,
     NewSessionRequest, NewSessionResponse, PermissionOption, PermissionOptionKind, Plan, PlanEntry,
     PlanEntryPriority, PlanEntryStatus, PromptCapabilities, PromptRequest, PromptResponse,
@@ -21,12 +22,15 @@ use agent_client_protocol::v1::schema::{
 };
 use agent_client_protocol::{Agent, Client, ConnectTo, Error};
 use futures_util::StreamExt;
+use futures_util::stream::BoxStream;
 use yai_core::config::Config;
 use yai_core::{Attachment, Core, CoreClient, CoreError, Existing, InProcess};
 use yai_protocol::{
-    Decision, Event, Language, OnQuestion, PermissionMode, SessionId, SessionOpts, UserInput,
+    Decision, Event, Language, OnQuestion, PermissionMode, Question, QuestionId, QuestionRequest,
+    SessionId, SessionOpts, UserInput,
 };
 
+use crate::acp_questions as questions;
 use crate::tui::app::mode_name;
 use crate::tui::markdown::visible;
 use crate::tui::tools;
@@ -51,8 +55,20 @@ struct Server {
     sessions: Mutex<HashMap<String, Open>>,
     /// The protocol wants call ids unique in a session; models repeat theirs.
     calls: AtomicU64,
+    /// Whether the editor draws forms.
+    forms: AtomicBool,
+    /// Turns waiting for the answer to come as the next prompt.
+    parked: Mutex<HashMap<String, Parked>>,
     /// Sessions the editor cancelled since their last prompt arrived.
     cancelled: Mutex<HashSet<String>>,
+}
+
+/// A turn that asked in the chat.
+struct Parked {
+    question: QuestionId,
+    questions: Vec<Question>,
+    events: BoxStream<'static, Event>,
+    calls: HashMap<String, String>,
 }
 
 #[derive(Clone)]
@@ -131,7 +147,7 @@ impl Server {
             workspace: workspace.to_owned(),
             mode,
             language: config.language.unwrap_or(self.settings.language),
-            on_question: OnQuestion::Skip,
+            on_question: OnQuestion::Ask,
             allow: Vec::new(),
             deny: Vec::new(),
             output_schema: None,
@@ -166,6 +182,10 @@ impl Server {
         Ok(())
     }
 
+    fn parked(&self) -> std::sync::MutexGuard<'_, HashMap<String, Parked>> {
+        self.parked.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn cancelled(&self) -> std::sync::MutexGuard<'_, HashSet<String>> {
         self.cancelled
             .lock()
@@ -182,24 +202,57 @@ impl Server {
         let open = self.open(&acp_id.to_string())?;
         let id = SessionId(acp_id.to_string());
         let (text, attached) = parts(&request.prompt, &open.root);
-        let mut events = self.client.events(id.clone());
-        // A cancel may arrive before the turn exists to be interrupted.
-        if self.cancelled().contains(&id.0) {
-            return Ok(PromptResponse::new(StopReason::Cancelled));
-        }
-        self.client
-            .0
-            .send_attached(id.clone(), UserInput { text }, &attached)
-            .map_err(internal)?;
-        if self.cancelled().contains(&id.0) {
-            self.client.interrupt(id.clone()).await.map_err(internal)?;
-        }
+        // The answer to a question asked in the chat resumes its turn.
+        let waiting = self.parked().remove(&id.0);
+        let resumed = match waiting {
+            // A file cannot go inside an answer: the question is dropped and
+            // this is a new message.
+            Some(_) if !attached.is_empty() => {
+                self.client.interrupt(id.clone()).await.map_err(internal)?;
+                None
+            }
+            Some(waiting) => {
+                let answers = questions::from_text(&waiting.questions, &text);
+                let given = answer(
+                    &self.client,
+                    id.clone(),
+                    waiting.question,
+                    &waiting.questions,
+                    answers,
+                )
+                .await;
+                match given {
+                    Ok(()) => Some((waiting.events, waiting.calls)),
+                    // Interrupted meanwhile: this is just a new message.
+                    Err(CoreError::NoSuchQuestion) => None,
+                    Err(error) => return Err(internal(error)),
+                }
+            }
+            None => None,
+        };
+        // Calls are the core's id to the one the editor knows.
+        let (mut events, mut calls) = match resumed {
+            Some(resumed) => resumed,
+            None => {
+                let events = self.client.events(id.clone());
+                // A cancel may arrive before the turn exists to be interrupted.
+                if self.cancelled().contains(&id.0) {
+                    return Ok(PromptResponse::new(StopReason::Cancelled));
+                }
+                self.client
+                    .0
+                    .send_attached(id.clone(), UserInput { text }, &attached)
+                    .map_err(internal)?;
+                if self.cancelled().contains(&id.0) {
+                    self.client.interrupt(id.clone()).await.map_err(internal)?;
+                }
+                (events, HashMap::new())
+            }
+        };
         let update = |update: SessionUpdate| {
             editor.send_notification(SessionNotification::new(acp_id.clone(), update))
         };
         let chunk = |text: String| ContentChunk::new(ContentBlock::Text(TextContent::new(text)));
-        // The core's call id to the one the editor knows.
-        let mut calls: HashMap<String, String> = HashMap::new();
         while let Some(event) = events.next().await {
             match event {
                 Event::Token { text } => update(SessionUpdate::AgentMessageChunk(chunk(text)))?,
@@ -269,6 +322,30 @@ impl Server {
                         .unwrap_or_else(|| request.call.id.0.clone());
                     self.ask(editor, &acp_id.to_string(), known, request, &open.root)?;
                 }
+                Event::QuestionRequested { request } => {
+                    if self.forms.load(Ordering::Relaxed) {
+                        self.ask_form(editor, &id, request)?;
+                        continue;
+                    }
+                    // Cancelled already: the end of the turn is on its way.
+                    if self.cancelled().contains(&id.0) {
+                        continue;
+                    }
+                    let asked = questions::as_text(&request.questions, self.settings.language);
+                    update(SessionUpdate::AgentMessageChunk(chunk(asked)))?;
+                    let waiting = Parked {
+                        question: request.question_id,
+                        questions: request.questions,
+                        events,
+                        calls,
+                    };
+                    self.parked().insert(id.0.clone(), waiting);
+                    // A cancel that came while parking finds nothing later.
+                    if self.cancelled().contains(&id.0) && self.parked().remove(&id.0).is_some() {
+                        return Ok(PromptResponse::new(StopReason::Cancelled));
+                    }
+                    return Ok(PromptResponse::new(StopReason::EndTurn));
+                }
                 Event::Result {
                     truncated: true, ..
                 } => return Ok(PromptResponse::new(StopReason::MaxTokens)),
@@ -279,6 +356,46 @@ impl Server {
             }
         }
         Err(Error::internal_error().data("the turn ended early"))
+    }
+
+    /// The editor's own form, on the side for the same reason as permissions.
+    fn ask_form(
+        &self,
+        editor: &ConnectionTo<Client>,
+        id: &SessionId,
+        request: QuestionRequest,
+    ) -> Result<(), Error> {
+        let language = self.settings.language;
+        let scope = ElicitationSessionScope::new(id.0.clone());
+        let form = ElicitationFormMode::new(scope, questions::form(&request.questions, language));
+        // Who asks has to be clear.
+        let message = match language {
+            Language::PtBr => "A Yai precisa de uma resposta sua.",
+            Language::En => "Yai needs an answer from you.",
+        };
+        let sent = editor.send_request(CreateElicitationRequest::new(form, message));
+        let core = self.client.0.clone();
+        let id = id.clone();
+        editor.spawn(async move {
+            let answers = match sent.block_task().await.map(|r| r.action) {
+                Ok(ElicitationAction::Accept(accepted)) => {
+                    let content = accepted.content.unwrap_or_default();
+                    questions::from_form(&request.questions, &content)
+                }
+                // Declined, closed or failed: nothing was said.
+                _ => questions::all_skipped(&request.questions),
+            };
+            // Gone if a cancel got there first.
+            let _ = answer(
+                &InProcess(core),
+                id,
+                request.question_id,
+                &request.questions,
+                answers,
+            )
+            .await;
+            Ok(())
+        })
     }
 
     /// Asks the editor, on the side: the turn's events keep being read, so a
@@ -372,6 +489,27 @@ impl Server {
                 .await;
             Ok(())
         })
+    }
+}
+
+/// Answers the core; a refused answer would leave the turn waiting for ever, so
+/// it counts as skipped.
+async fn answer(
+    client: &InProcess,
+    id: SessionId,
+    question: QuestionId,
+    asked: &[Question],
+    answers: questions::Answers,
+) -> Result<(), CoreError> {
+    match client
+        .respond_question(id.clone(), question.clone(), answers)
+        .await
+    {
+        Err(CoreError::InvalidAnswer(_)) => {
+            let skipped = questions::all_skipped(asked);
+            client.respond_question(id, question, skipped).await
+        }
+        other => other,
     }
 }
 
@@ -496,14 +634,25 @@ pub fn agent(core: Core, settings: Settings) -> impl ConnectTo<Client> {
         sessions: Mutex::default(),
         calls: AtomicU64::new(0),
         cancelled: Mutex::default(),
+        forms: AtomicBool::new(false),
+        parked: Mutex::default(),
     });
-    let (opening, asking, changing, stopping) =
-        (server.clone(), server.clone(), server.clone(), server);
+    let (greeting, opening, asking, changing, stopping) = (
+        server.clone(),
+        server.clone(),
+        server.clone(),
+        server.clone(),
+        server,
+    );
     Agent
         .v1()
         .name("yai")
         .on_receive_request(
-            async move |_: InitializeRequest, responder, _editor| {
+            async move |request: InitializeRequest, responder, _editor| {
+                // Only what the editor says it can do is ever asked of it.
+                let elicitation = request.client_capabilities.elicitation;
+                let forms = elicitation.is_some_and(|e| e.form.is_some());
+                greeting.forms.store(forms, Ordering::Relaxed);
                 let capabilities = AgentCapabilities::new()
                     .prompt_capabilities(PromptCapabilities::new().embedded_context(true));
                 responder.respond(
@@ -552,6 +701,7 @@ pub fn agent(core: Core, settings: Settings) -> impl ConnectTo<Client> {
             async move |cancel: CancelNotification, _editor| {
                 let id = SessionId(cancel.session_id.to_string());
                 stopping.cancelled().insert(id.0.clone());
+                stopping.parked().remove(&id.0);
                 // A session that is not there has nothing to stop.
                 let _ = stopping.client.interrupt(id).await;
                 Ok(())
