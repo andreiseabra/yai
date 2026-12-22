@@ -52,6 +52,10 @@ Uma skill é texto e arquivos de outra pessoa. Ler uma skill não pergunta nada,
 
 `yai skills add` (pasta, `.zip` ou git https/ssh) mostra os arquivos, os scripts e o que a skill diz usar antes de instalar. Nada é executado na instalação: links e hooks ficam de fora. `add`, `new` e `remove` pedidos pelo agente sempre perguntam, e comandos isolados não escrevem em `.yai/skills` nem em `.yai/agents`.
 
+## Subagentes
+
+A ferramenta `task` abre uma conversa nova com menos ferramentas. Vale o mesmo modo, as mesmas regras, aprovações e registro da conversa principal; um agente personalizado só consegue tirar permissões, nunca acrescentar. Sem um agente, o subagente só lê.
+
 ## Limites conhecidos
 
 - **No Linux a rede ainda está aberta.** No macOS o comando só alcança a própria máquina e um proxy da Yai, que só abre HTTPS para os registros de pacotes (crates.io, npm, PyPI). O Go fica de fora porque o proxy dele busca em qualquer domínio. `YAI_ALLOW_DOMAINS=dominio.com,outro.com` acrescenta domínios; `YAI_NETWORK=open` abre a rede. A Yai ainda não pergunta sobre domínio novo. Serviços que já rodam na sua máquina (localhost) continuam alcançáveis.

@@ -59,6 +59,8 @@ pub trait CoreClient: Send + Sync {
     /// Runs a command the user typed; dropping the future stops it.
     async fn shell(&self, id: SessionId, command: String) -> Result<ToolResult, CoreError>;
     async fn memory(&self, id: SessionId) -> Result<String, CoreError>;
+    /// The custom agents of the session, one per line.
+    async fn agents(&self, id: SessionId) -> Result<String, CoreError>;
     async fn remember(&self, id: SessionId, text: String) -> Result<(), CoreError>;
     /// The user's messages that can be gone back to.
     async fn turns(&self, id: SessionId) -> Result<Vec<PastTurn>, CoreError>;
@@ -147,6 +149,10 @@ impl CoreClient for InProcess {
 
     async fn memory(&self, id: SessionId) -> Result<String, CoreError> {
         self.0.memory(&id)
+    }
+
+    async fn agents(&self, id: SessionId) -> Result<String, CoreError> {
+        self.0.agents(&id)
     }
 
     async fn remember(&self, id: SessionId, text: String) -> Result<(), CoreError> {

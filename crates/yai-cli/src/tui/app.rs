@@ -700,6 +700,7 @@ impl App {
             Some(Command::Exit) => return Action::Quit,
             Some(
                 core @ (Command::Memory
+                | Command::Agents
                 | Command::Clear
                 | Command::Undo
                 | Command::Context

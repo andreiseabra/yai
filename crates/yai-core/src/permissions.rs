@@ -31,7 +31,7 @@ enum Kind {
 
 fn kind(tool: &str) -> Kind {
     match tool {
-        "read_file" | "list_dir" | "glob" | "grep" | "search" | "skill" => Kind::Read,
+        "read_file" | "list_dir" | "glob" | "grep" | "search" | "skill" | "task" => Kind::Read,
         "edit_file" | "write_file" => Kind::Edit,
         "run_command" => Kind::Shell,
         _ => Kind::Other,
@@ -119,7 +119,8 @@ impl Rule {
     fn covers(&self, tool: &str) -> bool {
         match &self.target {
             Target::Kind(target) => *target == kind(tool),
-            Target::Tool(name) => name == tool,
+            // `Task(name)` is about the subagents.
+            Target::Tool(name) => name == tool || (name == "Task" && tool == "task"),
         }
     }
 }
@@ -446,6 +447,9 @@ impl Permissions {
             } else {
                 paths.iter().all(|p| exact.is_match(p))
             };
+        }
+        if tool == "task" {
+            return args.get("agent").and_then(Value::as_str) == Some(spec);
         }
         if kind(tool) != Kind::Shell {
             return false;

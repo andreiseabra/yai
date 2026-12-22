@@ -217,6 +217,11 @@ impl Core {
         }
     }
 
+    /// The custom agents the session can hand work to.
+    pub fn agents(&self, id: &SessionId) -> Result<String, CoreError> {
+        Ok(self.project_of(id)?.agents())
+    }
+
     /// What `YAI.md` holds; empty if there is none.
     pub fn memory(&self, id: &SessionId) -> Result<String, CoreError> {
         let path = self.memory_file(id)?;

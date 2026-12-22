@@ -166,6 +166,14 @@ pub async fn run(
                     Ok(memory) => app.note(&memory),
                     Err(error) => app.note(&error.to_string()),
                 },
+                Action::Command(Command::Agents) => match client.agents(id.clone()).await {
+                    Ok(list) if list.is_empty() => app.note(match language {
+                        Language::PtBr => "Nenhum agente. Crie um com `yai agents new <nome>`.",
+                        Language::En => "No agents. Make one with `yai agents new <name>`.",
+                    }),
+                    Ok(list) => app.note(&list),
+                    Err(error) => app.note(&error.to_string()),
+                },
                 Action::Command(Command::Clear) => {
                     let mut opts = again.clone();
                     opts.mode = app.mode;

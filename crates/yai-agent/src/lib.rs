@@ -34,6 +34,10 @@ pub trait Host: Send + Sync {
     fn push(&self, message: Message);
     fn emit(&self, event: Event);
     fn decide(&self, call: &ToolCall) -> PermissionRule;
+    /// Runs a subagent and gives back its answer.
+    async fn task(&self, _agent: Option<&str>, _prompt: &str) -> Result<String, String> {
+        Err("there are no subagents here".into())
+    }
     /// The instructions of a skill, or one of its files.
     fn skill(&self, _name: &str, _file: Option<&str>) -> Result<String, String> {
         Err("there are no skills".into())
@@ -123,7 +127,33 @@ pub fn tools() -> Vec<ToolDefinition> {
         default_permission: PermissionRule::Allow,
     });
     tools.push(questions::definition());
+    tools.push(task_definition());
     tools
+}
+
+fn task_definition() -> ToolDefinition {
+    ToolDefinition {
+        name: "task".into(),
+        description: "Hand a piece of work to a subagent with a fresh context, which answers with a short summary. Use it to search or review many files without filling this conversation. Without `agent` it can only read.".into(),
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "prompt": { "type": "string", "description": "Everything it needs to know: it sees none of this conversation." },
+                "agent": { "type": "string", "description": "A custom agent's name." },
+            },
+            "required": ["prompt"],
+            "additionalProperties": false,
+        }),
+        default_permission: PermissionRule::Allow,
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TaskCall {
+    prompt: String,
+    #[serde(default)]
+    agent: Option<String>,
 }
 
 /// Offered only when the session has skills.
@@ -253,6 +283,11 @@ async fn execute<H: Host>(
     }
     if host.interrupted() {
         return Err("interrupted by the user".into());
+    }
+    if call.name == "task" {
+        let asked = TaskCall::deserialize(&call.arguments)
+            .map_err(|e| format!("invalid arguments: {e}"))?;
+        return host.task(asked.agent.as_deref(), &asked.prompt).await;
     }
     if call.name == "skill" {
         let asked = SkillCall::deserialize(&call.arguments)

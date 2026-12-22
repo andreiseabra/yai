@@ -371,3 +371,20 @@ fn skills_are_added_listed_and_removed() {
     );
     assert!(home.join("skills/mine/SKILL.md").is_file());
 }
+
+#[test]
+fn agents_are_created_and_listed() {
+    let home = std::env::temp_dir().join(format!("yai-cli-agents-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    let envs = [("YAI_HOME", home.to_str().expect("path"))];
+    assert_eq!(
+        yai(&["agents", "new", "revisor"], &envs).status.code(),
+        Some(0)
+    );
+    assert!(home.join("agents/revisor.md").is_file());
+    assert!(text(&yai(&["agents"], &envs).stdout).contains("- revisor:"));
+    assert_eq!(
+        yai(&["agents", "new", "revisor"], &envs).status.code(),
+        Some(1)
+    );
+}

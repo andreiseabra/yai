@@ -94,7 +94,7 @@ pub fn folders(home: &Path, root: &Path) -> Vec<(PathBuf, Option<PathBuf>)> {
     ]
 }
 
-fn text_of(path: &Path) -> Option<String> {
+pub(crate) fn text_of(path: &Path) -> Option<String> {
     // Opening a pipe would wait for ever.
     if !fs::metadata(path).ok()?.is_file() {
         return None;
@@ -145,7 +145,7 @@ fn cut(mut text: String) -> String {
 }
 
 /// The frontmatter and what follows it.
-fn split(text: &str) -> Option<(&str, &str)> {
+pub(crate) fn split(text: &str) -> Option<(&str, &str)> {
     let rest = text.trim_start_matches('\u{feff}').strip_prefix("---")?;
     let rest = rest
         .strip_prefix('\n')

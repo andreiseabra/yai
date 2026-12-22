@@ -9,6 +9,7 @@ use futures_channel::oneshot;
 use futures_util::StreamExt;
 use serde_json::Value;
 use yai_agent::{Answers, Host, Limits};
+use yai_ext::agents::{Agent, Agents, Permission};
 use yai_ext::skills::Skills;
 use yai_inference::{ChatChunk, ChatRequest, FinishReason};
 use yai_protocol::{
@@ -36,6 +37,8 @@ pub(crate) struct Project {
     session: String,
     /// Read once: the list is part of the start of every request.
     skills: Skills,
+    /// Custom agents, for `task`.
+    agents: Agents,
     /// The language of the list the model was given.
     skills_language: OnceLock<Language>,
 }
@@ -86,6 +89,10 @@ impl Project {
         for problem in skills.problems() {
             tracing::warn!("skill {problem}");
         }
+        let agents = Agents::discover(&yai_ext::agents::folders(home, &root));
+        for problem in agents.problems() {
+            tracing::warn!("agent {problem}");
+        }
         Ok(Self {
             workspace,
             mode: Mutex::new(opts.mode),
@@ -97,6 +104,7 @@ impl Project {
             home: home.to_owned(),
             session: String::new(),
             skills,
+            agents,
             skills_language: OnceLock::new(),
         })
     }
@@ -139,6 +147,14 @@ impl Project {
     pub(crate) fn system_prompt(&self, first_message: &str) -> String {
         let language = yai_context::detect_language(first_message, self.language);
         let prompt = yai_context::system_prompt(&self.root, language);
+        let mut prompt = prompt;
+        if !self.agents.is_empty() {
+            let heading = match language {
+                Language::PtBr => "Agentes para a ferramenta `task`:",
+                Language::En => "Agents for the `task` tool:",
+            };
+            prompt = format!("{prompt}\n\n{heading}\n{}", self.agents.list());
+        }
         if self.skills.is_empty() {
             return prompt;
         }
@@ -155,6 +171,10 @@ impl Project {
         format!("{prompt}\n\n{heading}\n{list}")
     }
 
+    pub(crate) fn agents(&self) -> String {
+        self.agents.list()
+    }
+
     /// The same list for every request of the session, as the cache needs.
     fn tools(&self) -> Vec<ToolDefinition> {
         let mut tools = yai_agent::tools();
@@ -167,7 +187,7 @@ impl Project {
 
 /// One line for the approval card, without anything that could drive a terminal.
 fn summary(call: &ToolCall) -> String {
-    let subject = ["cmd", "path", "pattern", "query"]
+    let subject = ["cmd", "path", "pattern", "query", "agent", "prompt"]
         .iter()
         .find_map(|key| call.arguments.get(key)?.as_str());
     let line = match subject {
@@ -333,23 +353,6 @@ impl Host for SessionHost<'_> {
         });
     }
 
-    fn skill(&self, name: &str, file: Option<&str>) -> Result<String, String> {
-        self.project
-            .skills
-            .activate_in(
-                name,
-                file,
-                *self
-                    .project
-                    .skills_language
-                    .get()
-                    .unwrap_or(&self.project.language)
-                    == Language::PtBr,
-                |path| lock(&self.project.permissions).restricts_reading(path),
-            )
-            .map_err(|error| error.to_string())
-    }
-
     fn decide(&self, call: &ToolCall) -> PermissionRule {
         let (decision, rule) =
             lock(&self.project.permissions).judge(self.project.mode(), &call.name, &call.arguments);
@@ -361,6 +364,30 @@ impl Host for SessionHost<'_> {
     }
 
     async fn approve(&self, call: &ToolCall) -> Decision {
+        self.approve_as(call, "", true).await
+    }
+
+    async fn ask(&self, questions: Vec<Question>) -> Option<Answers> {
+        self.ask_user(questions).await
+    }
+
+    fn interrupted(&self) -> bool {
+        self.while_running(|_| ()).is_none()
+    }
+
+    async fn task(&self, agent: Option<&str>, prompt: &str) -> Result<String, String> {
+        subagent::run(self, agent, prompt).await
+    }
+
+    fn skill(&self, name: &str, file: Option<&str>) -> Result<String, String> {
+        self.skill_text(name, file)
+    }
+}
+
+impl SessionHost<'_> {
+    /// `who` says on the card that a subagent asks; `rememberable` whether
+    /// "don't ask again" can be offered.
+    async fn approve_as(&self, call: &ToolCall, who: &str, rememberable: bool) -> Decision {
         let refused = Decision::Deny { instruction: None };
         if self.interrupted() {
             return refused;
@@ -368,7 +395,9 @@ impl Host for SessionHost<'_> {
         let (pattern, rule) = {
             let permissions = lock(&self.project.permissions);
             (
-                permissions.pattern_for(&call.name, &call.arguments),
+                permissions
+                    .pattern_for(&call.name, &call.arguments)
+                    .filter(|_| rememberable),
                 permissions
                     .judge(self.project.mode(), &call.name, &call.arguments)
                     .1,
@@ -381,7 +410,7 @@ impl Host for SessionHost<'_> {
             &self.guard.id,
             Some(self.guard.turn),
             call.clone(),
-            summary(call),
+            format!("{who}{}", summary(call)),
             pattern.clone(),
         ) else {
             return refused;
@@ -404,7 +433,7 @@ impl Host for SessionHost<'_> {
         decision
     }
 
-    async fn ask(&self, questions: Vec<Question>) -> Option<Answers> {
+    async fn ask_user(&self, questions: Vec<Question>) -> Option<Answers> {
         use yai_agent::questions::{first_of_each, skip_all};
         // These modes do not stop for the user; the mode may have just changed.
         let policy = match self.project.mode() {
@@ -444,8 +473,21 @@ impl Host for SessionHost<'_> {
         receiver.await.ok()
     }
 
-    fn interrupted(&self) -> bool {
-        self.while_running(|_| ()).is_none()
+    fn skill_text(&self, name: &str, file: Option<&str>) -> Result<String, String> {
+        self.project
+            .skills
+            .activate_in(
+                name,
+                file,
+                *self
+                    .project
+                    .skills_language
+                    .get()
+                    .unwrap_or(&self.project.language)
+                    == Language::PtBr,
+                |path| lock(&self.project.permissions).restricts_reading(path),
+            )
+            .map_err(|error| error.to_string())
     }
 }
 
@@ -559,4 +601,204 @@ async fn structured(
 /// `YAI_SANDBOX=0` turns it off, for tools that cannot run inside one.
 fn isolate(mode: PermissionMode) -> bool {
     mode != PermissionMode::FullAccess && std::env::var("YAI_SANDBOX").as_deref() != Ok("0")
+}
+
+/// A turn inside a turn: its own context and fewer tools, under the same rules,
+/// approvals and audit log.
+mod subagent {
+    use super::{Agent, Permission, SessionHost};
+    use super::{Decision, Event, Host, Language, Message, Mutex, PermissionRule, PoisonError};
+    use super::{PermissionMode, Role, ToolCall, ToolCallId, async_trait, lock};
+    use yai_agent::Limits;
+
+    /// What an agent that names no tools gets.
+    const READ_ONLY: [&str; 5] = ["read_file", "list_dir", "glob", "grep", "search"];
+    const STEPS: usize = 15;
+    /// Most of the answer given back.
+    const ANSWER: usize = 8_000;
+
+    struct SubHost<'a, 'b> {
+        parent: &'a SessionHost<'b>,
+        agent: Option<&'a Agent>,
+        allowed: Vec<String>,
+        messages: Mutex<Vec<Message>>,
+    }
+
+    /// Its calls have ids of their own, apart from the main agent's.
+    fn marked_id(id: &ToolCallId) -> ToolCallId {
+        ToolCallId(format!("sub-{}", id.0))
+    }
+
+    fn marked(call: &ToolCall) -> ToolCall {
+        ToolCall {
+            id: marked_id(&call.id),
+            ..call.clone()
+        }
+    }
+
+    impl SubHost<'_, '_> {
+        fn asks_for(&self, tool: &str) -> Option<Permission> {
+            self.agent.and_then(|agent| agent.permission(tool))
+        }
+    }
+
+    #[async_trait]
+    impl Host for SubHost<'_, '_> {
+        fn messages(&self) -> Vec<Message> {
+            self.messages
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone()
+        }
+
+        fn push(&self, message: Message) {
+            self.messages
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(message);
+        }
+
+        fn emit(&self, event: Event) {
+            // What it does is shown as the main agent's is, marked as its own;
+            // its words and its thinking stay with it.
+            match event {
+                Event::ToolCall { call } => self.parent.emit(Event::ToolCall {
+                    call: marked(&call),
+                }),
+                Event::PermissionDenied { call } => self.parent.emit(Event::PermissionDenied {
+                    call: marked(&call),
+                }),
+                Event::ToolResult { mut result } => {
+                    result.call_id = marked_id(&result.call_id);
+                    self.parent.emit(Event::ToolResult { result });
+                }
+                _ => {}
+            }
+        }
+
+        fn decide(&self, call: &ToolCall) -> PermissionRule {
+            let call = &marked(call);
+            let own = self.asks_for(&call.name);
+            if !self.allowed.contains(&call.name) || own == Some(Permission::Deny) {
+                self.parent.log(call, false, "not a tool of this agent");
+                return PermissionRule::Deny;
+            }
+            let project = self.parent.project;
+            let (mut decision, rule) =
+                lock(&project.permissions).judge(project.mode(), &call.name, &call.arguments);
+            if own == Some(Permission::Ask) && decision == PermissionRule::Allow {
+                decision = match project.mode() {
+                    PermissionMode::DontAsk => PermissionRule::Deny,
+                    _ => PermissionRule::Ask,
+                };
+            }
+            if decision != PermissionRule::Ask {
+                self.parent
+                    .log(call, decision == PermissionRule::Allow, &rule);
+            }
+            decision
+        }
+
+        async fn approve(&self, call: &ToolCall) -> Decision {
+            let who = match self.agent {
+                Some(agent) => format!("subagent {}, ", agent.name),
+                None => "subagent, ".to_owned(),
+            };
+            // A rule would not stop this agent from asking again.
+            let rememberable = self.asks_for(&call.name) != Some(Permission::Ask);
+            self.parent
+                .approve_as(&marked(call), &who, rememberable)
+                .await
+        }
+
+        fn skill(&self, name: &str, file: Option<&str>) -> Result<String, String> {
+            self.parent.skill(name, file)
+        }
+
+        fn interrupted(&self) -> bool {
+            self.parent.interrupted()
+        }
+    }
+
+    pub(super) async fn run(
+        parent: &SessionHost<'_>,
+        name: Option<&str>,
+        prompt: &str,
+    ) -> Result<String, String> {
+        let project = parent.project;
+        let agent = match name {
+            None => None,
+            Some(name) => Some(project.agents.get(name).ok_or_else(|| {
+                format!(
+                    "there is no agent `{name}`; there are: {}",
+                    project.agents.names().join(", ")
+                )
+            })?),
+        };
+        let wanted: Vec<&str> = agent
+            .and_then(|a| a.tools.as_ref())
+            .map_or(READ_ONLY.to_vec(), |tools| {
+                tools.iter().map(String::as_str).collect()
+            });
+        let tools: Vec<_> = project
+            .tools()
+            .into_iter()
+            .filter(|tool| {
+                !matches!(tool.name.as_str(), "task" | "ask_user")
+                    && wanted.contains(&tool.name.as_str())
+            })
+            .collect();
+        let language = yai_context::detect_language(prompt, project.language);
+        let role = match agent {
+            Some(agent) => agent.prompt.clone(),
+            None => match language {
+                Language::PtBr => "Você é um subagente: faça só o que foi pedido e responda com um resumo curto, citando arquivos e linhas.".into(),
+                Language::En => "You are a subagent: do only what was asked and answer with a short summary, naming files and lines.".into(),
+            },
+        };
+        let message = |role, content| Message {
+            role,
+            content,
+            tool_calls: Vec::new(),
+            tool_call_id: None,
+        };
+        let host = SubHost {
+            parent,
+            agent,
+            allowed: tools.iter().map(|tool| tool.name.clone()).collect(),
+            messages: Mutex::new(vec![
+                message(
+                    Role::System,
+                    format!(
+                        "{}\n\n{role}",
+                        yai_context::system_prompt(&project.root, language)
+                    ),
+                ),
+                message(Role::User, prompt.to_owned()),
+            ]),
+        };
+        let limits = Limits {
+            max_steps: STEPS,
+            ..Limits::default()
+        };
+        let outcome = yai_agent::run_turn(
+            parent.guard.inner.backend.as_ref(),
+            &project.workspace,
+            tools,
+            &host,
+            limits,
+        )
+        .await
+        .map_err(|error| error.to_string())?;
+        let mut answer = outcome.text;
+        let mut cut = outcome.truncated;
+        if let Some((end, _)) = answer.char_indices().nth(ANSWER) {
+            answer.truncate(end);
+            cut = true;
+        }
+        if cut {
+            answer.push_str("\n[cut]");
+        }
+        Ok(answer)
+    }
 }
