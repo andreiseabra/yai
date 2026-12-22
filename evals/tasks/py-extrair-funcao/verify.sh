@@ -1,5 +1,5 @@
 set -e
-[ "$(grep -c "0.02" pedido.py)" = "1" ]
+[ "$(grep -v '^ *#' pedido.py | grep -c '0\.02')" = "1" ]
 cat > yai_hidden_test.py <<'END'
 import unittest
 from pedido import calcular_frete, total_app, total_loja

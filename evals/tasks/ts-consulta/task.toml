@@ -1,0 +1,8 @@
+language = "en"
+category = "refatoracao"
+difficulty = "medium"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "As três funções de relatorio.ts repetem o mesmo filtro. Extraia uma função exportada ativosPorRegiao(clientes, regiao) e use-a nas três, sem mudar os resultados."
+en = "The three functions in relatorio.ts repeat the same filtering. Extract one exported function ativosPorRegiao(clientes, regiao) and use it in all three, keeping their results."

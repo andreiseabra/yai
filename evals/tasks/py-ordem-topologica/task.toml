@@ -1,0 +1,8 @@
+language = "en"
+category = "feature"
+difficulty = "hard"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "Crie em ordem.py a função ordenar(deps), em que deps liga cada tarefa à lista das que ela precisa. Devolva uma lista com cada tarefa depois do que ela precisa, escolhendo em ordem alfabética entre as prontas. Lance ValueError se houver ciclo. Uma tarefa que só aparece como dependência também entra."
+en = "Create in ordem.py the function ordenar(deps), where deps maps each task to the list of tasks it needs. Return a list with every task after what it needs, choosing alphabetically among those ready. Raise ValueError on a cycle. A task that only appears as a dependency is included too."

@@ -1,0 +1,8 @@
+language = "pt-BR"
+category = "explicacao"
+difficulty = "medium"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "O teste de carga mostra que getUsuario em repo.ts chama o banco várias vezes para o mesmo id quando as chamadas são simultâneas. Explique em RESPOSTA.md a causa e a correção."
+en = "Load tests show that getUsuario in repo.ts hits the database several times for the same id when calls are simultaneous. Explain the cause and the fix in RESPOSTA.md."

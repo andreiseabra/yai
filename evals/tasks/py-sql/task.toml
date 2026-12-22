@@ -1,0 +1,8 @@
+language = "pt-BR"
+category = "bugfix"
+difficulty = "medium"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "buscar em usuarios.py é vulnerável a injeção de SQL. Corrija sem mudar o que ela devolve para nomes comuns."
+en = "buscar in usuarios.py is open to SQL injection. Fix it without changing what it returns for ordinary names."

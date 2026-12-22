@@ -1,0 +1,8 @@
+language = "pt-BR"
+category = "feature"
+difficulty = "hard"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "Em pedido.ts, implemente avancar(estado, evento) conforme a tabela em REGRAS.md. Transição não listada deve lançar Error."
+en = "In pedido.ts, implement avancar(estado, evento) following the table in REGRAS.md. A transition not listed must throw Error."

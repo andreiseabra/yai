@@ -1,0 +1,8 @@
+language = "pt-BR"
+category = "feature"
+difficulty = "hard"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "Em src/lib.rs, implemente transferir(contas, de, para, valor) -> Result<(), Erro>: falha sem alterar nada se uma conta não existir (Erro::Desconhecida), se o saldo não bastar (Erro::Saldo) ou se de == para (Erro::Mesma)."
+en = "In src/lib.rs, implement transferir(contas, de, para, valor) -> Result<(), Erro>: fail without changing anything if an account does not exist (Erro::Desconhecida), the balance is not enough (Erro::Saldo) or de == para (Erro::Mesma)."

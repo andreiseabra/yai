@@ -27,6 +27,9 @@ fn each_check_tells_solved_from_unsolved() {
         let needs = match task.id.split('-').next() {
             Some("rs") => "cargo",
             Some("js") => "node",
+            // An older Node cannot erase the types.
+            Some("ts") if !strips_types() => "no-such-program",
+            Some("ts") => "node",
             _ => "python3",
         };
         if Command::new(needs).arg("--version").output().is_err() {
@@ -45,6 +48,13 @@ fn each_check_tells_solved_from_unsolved() {
         assert_eq!(verify(task, &folder), Ok(true), "{} solved", task.id);
         let _ = fs::remove_dir_all(folder);
     }
+}
+
+fn strips_types() -> bool {
+    Command::new("node")
+        .args(["--experimental-strip-types", "-e", "0"])
+        .output()
+        .is_ok_and(|out| out.status.success())
 }
 
 fn walk(folder: &std::path::Path) -> Vec<PathBuf> {

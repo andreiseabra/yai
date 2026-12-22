@@ -1,0 +1,8 @@
+language = "pt-BR"
+category = "feature"
+difficulty = "medium"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "Crie analisar.py que, rodado com o caminho de um log no formato de exemplo.log, imprima uma linha \"NIVEL quantidade\" para cada nível, da maior quantidade para a menor (empate em ordem alfabética). Linhas fora do formato são ignoradas."
+en = "Create analisar.py which, run with the path of a log in the format of exemplo.log, prints one \"LEVEL count\" line per level, from highest count to lowest (ties alphabetically). Lines out of format are ignored."

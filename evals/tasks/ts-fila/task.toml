@@ -1,0 +1,8 @@
+language = "pt-BR"
+category = "feature"
+difficulty = "medium"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "Crie em fila.ts e exporte a classe FilaPrioridade<T> com inserir(item, prioridade), remover() (maior prioridade primeiro; empate sai na ordem de chegada; undefined se vazia) e a propriedade tamanho. Use só TypeScript que o Node executa apagando os tipos (sem enum nem parameter properties)."
+en = "Create fila.ts exporting the class FilaPrioridade<T> with inserir(item, prioridade), remover() (highest priority first; ties leave in arrival order; undefined when empty) and the property tamanho. Use only TypeScript that Node runs by erasing types (no enum or parameter properties)."

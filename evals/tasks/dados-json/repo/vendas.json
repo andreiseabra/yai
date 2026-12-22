@@ -1,0 +1,6 @@
+[
+  {"vendedor": "Ana", "preco": 10, "quantidade": 3},
+  {"vendedor": "Beto", "preco": 7, "quantidade": 2},
+  {"vendedor": "Ana", "preco": 5, "quantidade": 1},
+  {"vendedor": "Caio", "preco": 100, "quantidade": 0}
+]

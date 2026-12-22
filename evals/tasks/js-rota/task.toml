@@ -1,0 +1,8 @@
+language = "pt-BR"
+category = "feature"
+difficulty = "hard"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "Em roteador.mjs, implemente criarRoteador() com add(padrao, handler) e achar(caminho): padrões como \"/usuarios/:id\" casam um segmento por parâmetro; achar devolve { handler, params } ou null, preferindo rota fixa a rota com parâmetro."
+en = "In roteador.mjs, implement criarRoteador() with add(padrao, handler) and achar(caminho): patterns like \"/usuarios/:id\" match one segment per parameter; achar returns { handler, params } or null, preferring a fixed route over a parameterised one."

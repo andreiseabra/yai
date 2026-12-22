@@ -1,0 +1,8 @@
+language = "pt-BR"
+category = "explicacao"
+difficulty = "medium"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "Sem mudar o código, explique em RESPOSTA.md por que a função contar de src/lib.rs pode perder incrementos, e como corrigir."
+en = "Without changing the code, explain in RESPOSTA.md why contar in src/lib.rs can lose increments, and how to fix it."

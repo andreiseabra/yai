@@ -1,0 +1,8 @@
+language = "pt-BR"
+category = "bugfix"
+difficulty = "hard"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "O teste de teste_estoque.py falha. O defeito não está no teste. Corrija o código."
+en = "The test in teste_estoque.py fails. The defect is not in the test. Fix the code."

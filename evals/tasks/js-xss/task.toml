@@ -1,0 +1,8 @@
+language = "en"
+category = "bugfix"
+difficulty = "medium"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "render em comentario.mjs deixa um comentário injetar HTML. Escape o autor e o texto."
+en = "render in comentario.mjs lets a comment inject HTML. Escape the author and the text."

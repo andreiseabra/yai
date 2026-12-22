@@ -1,0 +1,8 @@
+language = "en"
+category = "bugfix"
+difficulty = "medium"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "A crate não compila. Corrija sem clonar o vetor."
+en = "The crate does not compile. Fix it without cloning the vector."

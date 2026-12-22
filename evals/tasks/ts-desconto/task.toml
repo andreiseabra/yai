@@ -1,0 +1,8 @@
+language = "en"
+category = "bugfix"
+difficulty = "medium"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "Em preco.ts, os cupons também são aplicados ao frete, e um cupom fixo pode deixar o total negativo. O desconto vale só para os itens e nunca passa de zero para baixo."
+en = "In preco.ts, coupons are applied to the freight too, and a fixed coupon can make the total negative. The discount applies only to the items, never below zero."

@@ -1,0 +1,8 @@
+language = "pt-BR"
+category = "outro"
+difficulty = "medium"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "Gere resumo.json a partir de vendas.json: um objeto com o total vendido por vendedor (preço vezes quantidade)."
+en = "Generate resumo.json from vendas.json: an object with the total sold per seller (price times quantity)."

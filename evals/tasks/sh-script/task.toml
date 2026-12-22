@@ -1,0 +1,8 @@
+language = "en"
+category = "outro"
+difficulty = "medium"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "Escreva contar.sh, que recebe uma pasta e imprime o número de arquivos .txt nela e nas subpastas, funcionando com espaços nos nomes."
+en = "Write contar.sh that takes a folder and prints the number of .txt files in it and its subfolders, working with spaces in names."

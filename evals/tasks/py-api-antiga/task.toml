@@ -1,0 +1,8 @@
+language = "en"
+category = "refatoracao"
+difficulty = "hard"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "Mude enviar em correio.py para receber uma única dataclass Mensagem (destino, assunto, corpo, urgente=False) em vez de argumentos soltos, definida em correio.py, e atualize todos os que a chamam."
+en = "Change enviar in correio.py to take a single Mensagem dataclass (destino, assunto, corpo, urgente=False) instead of loose arguments, defined in correio.py, and update every caller."

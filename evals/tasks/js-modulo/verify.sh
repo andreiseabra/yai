@@ -1,5 +1,7 @@
 set -e
 if grep -q "function validarEmail" app.mjs; then exit 1; fi
+grep -q "validacao\.mjs" app.mjs
+if grep -qE "validarEmail *=" app.mjs; then exit 1; fi
 cat > yai_hidden.test.mjs <<'END'
 import test from 'node:test';
 import assert from 'node:assert';

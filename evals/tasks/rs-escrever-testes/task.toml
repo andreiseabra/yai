@@ -1,0 +1,8 @@
+language = "pt-BR"
+category = "teste"
+difficulty = "medium"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "Escreva em tests/clamp.rs testes para a função limitar de src/lib.rs, cobrindo abaixo, dentro, acima e os dois limites."
+en = "Write tests in tests/clamp.rs for the function limitar of src/lib.rs, covering below, inside, above and both limits."
