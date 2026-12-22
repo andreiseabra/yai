@@ -1,0 +1,8 @@
+language = "en"
+category = "bugfix"
+difficulty = "easy"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "A função media em src/lib.rs falha com uma lista vazia e arredonda errado. Ela deve devolver None para a lista vazia e a média exata como f64."
+en = "The function media in src/lib.rs breaks on an empty slice and rounds wrongly. It must return None for an empty slice and the exact mean as f64."

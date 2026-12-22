@@ -1,0 +1,5 @@
+{
+  "nome": "api",
+  "porta": 3000,
+  "debug": true
+}

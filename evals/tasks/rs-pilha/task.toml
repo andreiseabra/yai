@@ -1,0 +1,8 @@
+language = "pt-BR"
+category = "feature"
+difficulty = "medium"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "Em src/lib.rs, implemente para Pilha os métodos topo (olha o último sem remover) e tamanho."
+en = "In src/lib.rs, implement for Pilha the methods topo (peeks at the last without removing) and tamanho."

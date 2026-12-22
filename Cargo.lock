@@ -4840,6 +4840,7 @@ dependencies = [
  "unicode-segmentation",
  "unicode-width",
  "yai-core",
+ "yai-eval",
  "yai-ext",
  "yai-inference",
  "yai-mcp",
@@ -4900,6 +4901,12 @@ dependencies = [
 [[package]]
 name = "yai-eval"
 version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "toml",
+ "yai-tools",
+]
 
 [[package]]
 name = "yai-ext"

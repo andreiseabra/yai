@@ -34,6 +34,7 @@ yai-core = { version = "0.1.0", path = "../yai-core" }
 yai-ext = { version = "0.1.0", path = "../yai-ext" }
 yai-protocol = { version = "0.1.0", path = "../yai-protocol" }
 yai-runtime = { version = "0.1.0", path = "../yai-runtime" }
+yai-eval = { path = "../yai-eval" }
 yai-tools = { path = "../yai-tools" }
 
 [dev-dependencies]

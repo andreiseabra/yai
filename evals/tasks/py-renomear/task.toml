@@ -1,0 +1,8 @@
+language = "en"
+category = "refatoracao"
+difficulty = "easy"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "Renomeie a função calc para area_do_circulo em todo o projeto."
+en = "Rename the function calc to area_do_circulo across the whole project."

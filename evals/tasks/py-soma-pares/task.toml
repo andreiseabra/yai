@@ -1,0 +1,8 @@
+language = "pt-BR"
+category = "bugfix"
+difficulty = "easy"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "A função soma_pares em numeros.py devolve o resultado errado. Corrija."
+en = "The function soma_pares in numeros.py returns the wrong result. Fix it."

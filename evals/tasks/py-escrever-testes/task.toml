@@ -1,0 +1,8 @@
+language = "pt-BR"
+category = "teste"
+difficulty = "medium"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "Escreva testes com unittest, em test_preco.py, para a função aplicar_desconto de preco.py, cobrindo os limites de 0 e 100 por cento e os valores inválidos."
+en = "Write unittest tests, in test_preco.py, for the function aplicar_desconto of preco.py, covering the limits of 0 and 100 percent and the invalid values."

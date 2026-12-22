@@ -18,14 +18,13 @@ pub const NOT_YET: [&str; 10] = [
 ];
 
 /// Commands that exist in the plan and do nothing yet.
-const SOON: [(&str, &str, &str); 3] = [
+const SOON: [(&str, &str, &str); 2] = [
     (
         "serve",
         "API para o app, o celular e acesso remoto",
         "API for the app, the phone and remote use",
     ),
     ("pair", "Parear o celular", "Pair a phone"),
-    ("eval", "Avaliações", "Evaluations"),
 ];
 
 pub fn command(language: Language) -> Command {
@@ -192,6 +191,34 @@ pub fn command(language: Language) -> Command {
                         "When the agent asks something",
                     )),
             ),
+        )
+        .subcommand(
+            sub("eval", t("Avaliações", "Evaluations"))
+                .subcommand_required(true)
+                .subcommand(
+                    sub("run", t("Rodar as tarefas", "Run the tasks"))
+                        .arg(option(
+                            "tasks",
+                            t("PASTA", "DIR"),
+                            t(
+                                "Tarefas (padrão: evals/tasks)",
+                                "Tasks (default: evals/tasks)",
+                            ),
+                        ))
+                        .arg(option(
+                            "task",
+                            "ID",
+                            t(
+                                "Só as que têm isto no nome",
+                                "Only those with this in the name",
+                            ),
+                        ))
+                        .arg(option(
+                            "out",
+                            t("ARQUIVO", "FILE"),
+                            t("Gravar o relatório", "Write the report"),
+                        )),
+                ),
         )
         .subcommand(sub(
             "hw",

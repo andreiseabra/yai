@@ -1,0 +1,8 @@
+language = "pt-BR"
+category = "explicacao"
+difficulty = "easy"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "Leia cache.py e escreva em RESPOSTA.md, em português, qual política de descarte o cache usa e qual é o limite de itens."
+en = "Read cache.py and write in RESPOSTA.md which eviction policy the cache uses and what its item limit is."

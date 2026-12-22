@@ -1,0 +1,8 @@
+language = "en"
+category = "outro"
+difficulty = "easy"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "No arquivo config.json, mude a porta para 8080 e desligue o modo debug, sem mudar o resto."
+en = "In config.json, change the port to 8080 and turn debug off, changing nothing else."

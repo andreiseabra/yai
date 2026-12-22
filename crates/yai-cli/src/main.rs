@@ -7,6 +7,7 @@ mod chat;
 mod cli;
 mod config;
 mod doctor;
+mod eval;
 mod headless;
 mod interactive;
 mod mcp;
@@ -162,6 +163,7 @@ fn dispatch(matches: &ArgMatches, language: Language) -> ExitCode {
         Some(("about", m)) => return models::about(m.get_flag("licenses"), language),
         Some(("audit", sub)) => return audit::run(sub, language),
         Some(("skills", sub)) => return skills::run(sub, language),
+        Some(("eval", sub)) => return eval::run(sub, language),
         Some(("agents", sub)) => return agents::run(sub),
         Some(("mcp", sub)) => return mcp::run(sub, language),
         Some(("config", sub)) => {

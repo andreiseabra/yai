@@ -1,0 +1,8 @@
+language = "en"
+category = "feature"
+difficulty = "medium"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "Crie em agrupar.mjs e exporte a função agruparPor(lista, chave), que devolve um objeto com os itens agrupados pelo valor da chave, na ordem original."
+en = "Create agrupar.mjs exporting agruparPor(lista, chave), which returns an object with the items grouped by the value of the key, keeping the original order."
