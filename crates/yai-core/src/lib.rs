@@ -2,15 +2,20 @@
 
 mod client;
 mod local;
+pub mod permissions;
 
 use std::collections::HashMap;
+use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use futures_channel::mpsc;
+use futures_channel::{mpsc, oneshot};
 use futures_util::StreamExt;
 use tokio::task::AbortHandle;
 use yai_inference::{ChatChunk, ChatRequest, FinishReason, InferenceBackend};
-use yai_protocol::{Event, Message, Role, SessionId, SessionOpts, Usage, UserInput};
+use yai_protocol::{
+    ApprovalId, ApprovalRequest, Decision, Event, Message, Role, SessionId, SessionOpts, ToolCall,
+    Usage, UserInput,
+};
 
 pub use client::{CoreClient, InProcess};
 pub use local::{LocalModel, LocalOptions, pick_model};
@@ -51,6 +56,9 @@ struct Session {
     before_turn: usize,
     /// Answer received so far, kept if the turn is interrupted.
     partial: String,
+    /// Questions waiting for the user.
+    approvals: HashMap<ApprovalId, oneshot::Sender<Decision>>,
+    asked: u64,
 }
 
 impl Session {
@@ -183,6 +191,8 @@ impl Core {
 
     fn interrupt(&self, id: &SessionId) -> Result<(), CoreError> {
         let task = self.inner.with(id, |session| {
+            // Whoever is waiting for an answer gets a refusal.
+            session.approvals.clear();
             let (_, task) = session.turn.take()?;
             if session.partial.is_empty() {
                 session.rewind();
@@ -196,6 +206,46 @@ impl Core {
         if let Some(task) = task {
             task.abort();
         }
+        Ok(())
+    }
+
+    /// Asks the user about a tool call. The future ends with the answer; an
+    /// interrupted or closed session answers no.
+    pub fn request_approval(
+        &self,
+        id: &SessionId,
+        call: ToolCall,
+        summary: String,
+        allow_always_pattern: Option<String>,
+    ) -> Result<impl Future<Output = Decision> + Send + use<>, CoreError> {
+        let answer = self.inner.with(id, |session| {
+            let (sender, receiver) = oneshot::channel();
+            session.asked += 1;
+            let request = ApprovalRequest {
+                id: ApprovalId(session.asked.to_string()),
+                call,
+                summary,
+                allow_always_pattern,
+            };
+            session.approvals.insert(request.id.clone(), sender);
+            session.emit(Event::ApprovalNeeded { request });
+            receiver
+        })?;
+        Ok(async move { answer.await.unwrap_or(Decision::Deny { instruction: None }) })
+    }
+
+    fn respond_approval(
+        &self,
+        id: &SessionId,
+        request: &ApprovalId,
+        decision: Decision,
+    ) -> Result<(), CoreError> {
+        let waiting = self
+            .inner
+            .with(id, |session| session.approvals.remove(request))?
+            .ok_or(CoreError::NoSuchApproval)?;
+        // Nobody may be waiting any more; the answer is then moot.
+        let _ = waiting.send(decision);
         Ok(())
     }
 

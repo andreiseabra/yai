@@ -42,12 +42,11 @@ impl CoreClient for InProcess {
 
     async fn respond_approval(
         &self,
-        _id: SessionId,
-        _request: ApprovalId,
-        _decision: Decision,
+        id: SessionId,
+        request: ApprovalId,
+        decision: Decision,
     ) -> Result<(), CoreError> {
-        // Nothing asks for approval until there are tools.
-        Err(CoreError::NoSuchApproval)
+        self.0.respond_approval(&id, &request, decision)
     }
 
     async fn interrupt(&self, id: SessionId) -> Result<(), CoreError> {

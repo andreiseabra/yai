@@ -1953,11 +1953,14 @@ dependencies = [
  "async-trait",
  "futures-channel",
  "futures-util",
+ "globset",
+ "serde_json",
  "thiserror 2.0.21",
  "tokio",
  "yai-inference",
  "yai-protocol",
  "yai-runtime",
+ "yai-tools",
 ]
 
 [[package]]

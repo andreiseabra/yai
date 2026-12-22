@@ -262,3 +262,24 @@ fn a_link_does_not_unprotect_settings_or_git() {
         assert!(out.contains("protected"), "{path}: {out}");
     }
 }
+
+#[test]
+fn denied_files_are_neither_read_nor_searched() {
+    let case = Case::new("denied");
+    fs::write(case.root.join(".env"), "PASSWORD=top secret\n").expect("write");
+    let ws = case.ws.clone().deny_reading(|path| path == ".env");
+    let call = |tool: &str, args: Value| match run(&ws, tool, &args) {
+        Ok(out) => out,
+        Err(error) => format!("ERROR: {error}"),
+    };
+    assert!(
+        call("read_file", json!({"path": "src/../.env"})).contains("denied by a permission rule")
+    );
+    assert_eq!(
+        call("grep", json!({"pattern": "secret"})),
+        "No matches for `secret`."
+    );
+    assert!(!call("grep", json!({"pattern": "secret", "path": ".env"})).contains("PASSWORD"));
+    assert!(!call("glob", json!({"pattern": ".env"})).starts_with(".env"));
+    assert!(!call("list_dir", json!({"path": "."})).contains(".env"));
+}

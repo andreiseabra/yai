@@ -135,10 +135,12 @@ pub(crate) fn list_dir(workspace: &Workspace, args: ListDir) -> Result<String, T
     // The walk skips what it cannot open, which would look like an empty folder.
     std::fs::read_dir(&start).map_err(|e| ToolError(format!("could not read {name}: {e}")))?;
     let depth = args.depth.unwrap_or(1).clamp(1, MAX_DEPTH);
-    let mut entries = walk(&workspace.root, &start, Some(depth)).map(|entry| {
-        let slash = if entry.path().is_dir() { "/" } else { "" };
-        format!("{}{slash}", workspace.display(entry.path()))
-    });
+    let mut entries = walk(&workspace.root, &start, Some(depth))
+        .filter(|e| !workspace.is_denied(e.path()))
+        .map(|entry| {
+            let slash = if entry.path().is_dir() { "/" } else { "" };
+            format!("{}{slash}", workspace.display(entry.path()))
+        });
     let mut out: Vec<String> = entries.by_ref().take(MAX_ENTRIES).collect();
     let more = entries.count();
     if out.is_empty() {
@@ -156,6 +158,7 @@ pub(crate) fn glob(workspace: &Workspace, args: Glob) -> Result<String, ToolErro
     let glob = matcher(args.pattern.trim_start_matches("./"))?;
     let mut found = walk(&workspace.root, &workspace.root, None)
         .filter(is_file)
+        .filter(|entry| !workspace.is_denied(entry.path()))
         .map(|entry| workspace.display(entry.path()))
         .filter(|path| matches(&glob, path));
     let mut out: Vec<String> = found.by_ref().take(MAX_ENTRIES).collect();
@@ -208,6 +211,9 @@ pub(crate) fn grep(workspace: &Workspace, args: Grep) -> Result<String, ToolErro
     let mut skipped = Vec::new();
     for file in files {
         let shown = workspace.display(&file);
+        if workspace.is_denied(&file) {
+            continue;
+        }
         if glob.as_ref().is_some_and(|glob| !matches(glob, &shown)) {
             continue;
         }

@@ -9,6 +9,8 @@ mod read;
 mod search;
 mod syntax;
 
+pub use confine::{is_private_path, is_protected_path};
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -18,8 +20,11 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use yai_protocol::{PermissionRule, ToolDefinition};
 
+/// Says whether a path, relative to the workspace and with `/`, may not be read.
+type Denied = Arc<dyn Fn(&str) -> bool + Send + Sync>;
+
 /// The directory the tools work in, for one session. Clones share what was read.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Workspace {
     root: PathBuf,
     /// Hash of each file as the model last saw it, by canonical path.
@@ -30,6 +35,8 @@ pub struct Workspace {
     jobs: Arc<Mutex<Vec<command::Job>>>,
     /// Output files still referred to, removed after the jobs are stopped.
     logs: Arc<Mutex<Vec<command::Log>>>,
+    /// Files the permission rules forbid reading.
+    denied: Option<Denied>,
 }
 
 impl Workspace {
@@ -42,7 +49,20 @@ impl Workspace {
             writing: Arc::default(),
             jobs: Arc::default(),
             logs: Arc::default(),
+            denied: None,
         }
+    }
+
+    /// Keeps the file tools away from what the rules forbid reading.
+    pub fn deny_reading(mut self, denied: impl Fn(&str) -> bool + Send + Sync + 'static) -> Self {
+        self.denied = Some(Arc::new(denied));
+        self
+    }
+
+    fn is_denied(&self, path: &Path) -> bool {
+        self.denied
+            .as_ref()
+            .is_some_and(|denied| denied(&self.display(path)))
     }
 
     /// Records that the model knows the content now in `path`.

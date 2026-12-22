@@ -125,6 +125,16 @@ fn leaves_machine(_: &Path, _: &Path, _: usize) -> bool {
     false
 }
 
+/// Whether `path` holds keys, passwords or browsing data.
+pub fn is_private_path(path: &Path) -> bool {
+    home().is_some_and(|home| is_private(path, &home))
+}
+
+/// Whether `relative`, inside a workspace, is `.git` or Yai's settings or hooks.
+pub fn is_protected_path(relative: &Path) -> bool {
+    is_protected(relative)
+}
+
 /// Windows shells and prefix comparisons do not take the `\\?\` form.
 pub(crate) fn plain(path: PathBuf) -> PathBuf {
     match path.to_str().and_then(|p| p.strip_prefix(r"\\?\")) {
@@ -220,6 +230,11 @@ impl Workspace {
         // A colon names a hidden stream of a file on Windows.
         if cfg!(windows) && relative.to_string_lossy().contains(':') {
             return Err(outside());
+        }
+        if access == Access::Read && self.is_denied(&real) {
+            return Err(ToolError(format!(
+                "reading {path} is denied by a permission rule"
+            )));
         }
         // By the name asked for, by where it leads and by what links there.
         if access == Access::Write
