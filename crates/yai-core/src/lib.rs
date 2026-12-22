@@ -266,6 +266,12 @@ impl Core {
             return Err(CoreError::Busy);
         }
         session.before_turn = session.history.len();
+        if let Some(project) = &session.project
+            && session.history.is_empty()
+        {
+            let prompt = project.system_prompt(&input.text);
+            session.history.push(message(Role::System, prompt));
+        }
         session.history.push(message(Role::User, input.text));
         let project = session.project.clone();
         let inner = self.inner.clone();

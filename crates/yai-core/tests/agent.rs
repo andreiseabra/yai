@@ -143,9 +143,18 @@ async fn interrupting_during_a_tool_keeps_the_history_usable() {
     until(&mut events, |e| matches!(e, Event::Result { .. })).await;
     let messages = &backend.requests()[1].messages;
     let roles: Vec<Role> = messages.iter().map(|m| m.role).collect();
-    assert_eq!(roles, [Role::User, Role::Assistant, Role::Tool, Role::User]);
+    assert_eq!(
+        roles,
+        [
+            Role::System,
+            Role::User,
+            Role::Assistant,
+            Role::Tool,
+            Role::User
+        ]
+    );
     assert!(
-        messages[2].content.contains("interrupted"),
+        messages[3].content.contains("interrupted"),
         "{}",
         messages[2].content
     );
@@ -163,4 +172,40 @@ async fn broken_settings_stop_the_session_from_starting() {
         .await
         .expect_err("error");
     assert!(error.to_string().contains("settings.json"), "{error}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_prompt_is_sent_once_in_the_language_of_the_first_message() {
+    let (root, home) = project("prompt");
+    fs::write(root.join("Cargo.toml"), "[package]").expect("write");
+    let backend = Arc::new(FakeBackend::new(vec![says("one"), says("two")]));
+    let client = InProcess(Core::new(backend.clone()).with_home(home));
+    let id = client.start_session(opts(&root)).await.expect("session");
+    let mut events = client.events(id.clone());
+    for text in ["Fix the failing test", "agora em português, por favor"] {
+        client
+            .send(id.clone(), UserInput { text: text.into() })
+            .await
+            .expect("send");
+        until(&mut events, |e| matches!(e, Event::Result { .. })).await;
+    }
+    let requests = backend.requests();
+    let first = &requests[0].messages[0];
+    assert_eq!(first.role, Role::System);
+    assert!(
+        first.content.contains("answer in English"),
+        "{}",
+        first.content
+    );
+    assert!(first.content.contains("cargo test"));
+    // Append-only: the same prompt, and no second one.
+    assert_eq!(requests[1].messages[0], *first);
+    assert_eq!(
+        requests[1]
+            .messages
+            .iter()
+            .filter(|m| m.role == Role::System)
+            .count(),
+        1
+    );
 }

@@ -20,6 +20,7 @@ thiserror = "2.0.21"
 tokio = { version = "1.55.0", features = ["rt", "sync"] }
 tracing = "0.1.45"
 yai-agent = { version = "0.1.0", path = "../yai-agent" }
+yai-context = { version = "0.1.0", path = "../yai-context" }
 yai-inference = { version = "0.1.0", path = "../yai-inference" }
 yai-protocol = { version = "0.1.0", path = "../yai-protocol" }
 yai-runtime = { version = "0.1.0", path = "../yai-runtime" }

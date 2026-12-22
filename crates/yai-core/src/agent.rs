@@ -6,7 +6,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use async_trait::async_trait;
 use yai_agent::{Host, Limits};
 use yai_protocol::{
-    Decision, Event, Message, PermissionMode, PermissionRule, SessionOpts, ToolCall, Usage,
+    Decision, Event, Language, Message, PermissionMode, PermissionRule, SessionOpts, ToolCall,
+    Usage,
 };
 use yai_tools::Workspace;
 
@@ -17,6 +18,8 @@ use crate::{Core, CoreError, TurnGuard};
 pub(crate) struct Project {
     workspace: Workspace,
     mode: PermissionMode,
+    language: Language,
+    root: PathBuf,
     permissions: Arc<Mutex<Permissions>>,
 }
 
@@ -39,14 +42,24 @@ impl Project {
             .map_err(|error| CoreError::Project(error.to_string()))?;
         let permissions = Arc::new(Mutex::new(permissions));
         let rules = permissions.clone();
-        let workspace = Workspace::new(root)
+        let workspace = Workspace::new(root.clone())
             .checkpoints_in(home.to_owned())
             .deny_reading(move |path| lock(&rules).denies_read(path));
         Ok(Self {
             workspace,
             mode: opts.mode,
+            language: opts.language,
+            root,
             permissions,
         })
+    }
+}
+
+impl Project {
+    /// Sent once, before the first message, in the language that message uses.
+    pub(crate) fn system_prompt(&self, first_message: &str) -> String {
+        let language = yai_context::detect_language(first_message, self.language);
+        yai_context::system_prompt(&self.root, language)
     }
 }
 

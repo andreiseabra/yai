@@ -1956,6 +1956,10 @@ dependencies = [
 [[package]]
 name = "yai-context"
 version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "yai-protocol",
+]
 
 [[package]]
 name = "yai-core"
@@ -1970,6 +1974,7 @@ dependencies = [
  "tokio",
  "tracing",
  "yai-agent",
+ "yai-context",
  "yai-inference",
  "yai-protocol",
  "yai-runtime",
