@@ -1,6 +1,8 @@
 /target/
 node_modules/
 dist/
+# The distribution scripts at the root are source.
+!/dist/
 *.gguf
 *.log
 .env

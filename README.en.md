@@ -42,6 +42,10 @@ Rust core, CLI and server; [llama.cpp](https://github.com/ggml-org/llama.cpp) fo
 
 See the [roadmap](docs/plano/08-roadmap.md).
 
+## Install
+
+Coming soon: no version is published yet. The install scripts, `yai update` and the release pipeline are ready (see [`dist/README.md`](dist/README.md), in Portuguese). For now, build from source.
+
 ## What works today
 
 Yai in the terminal: an agent with tools and permissions on a local model. You need [Rust](https://rustup.rs) and a C compiler.

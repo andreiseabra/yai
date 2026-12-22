@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 getrandom = "0.4.4"
+minisign-verify = "0.3.2"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 rustls = { version = "0.23.49", default-features = false, features = ["ring", "std"] }
 serde = { version = "1.0.230", features = ["derive"] }
@@ -21,3 +22,9 @@ thiserror = "2.0.21"
 toml = "1.2.3"
 tracing = "0.1.45"
 ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
+
+[dev-dependencies]
+minisign = "0.11.0"
+
+[target.'cfg(windows)'.dependencies]
+self-replace = "1.5.1"

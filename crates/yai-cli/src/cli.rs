@@ -261,6 +261,17 @@ pub fn command(language: Language) -> Command {
             ),
         )
         .subcommand(sub("doctor", t("Diagnóstico", "Diagnosis")))
+        .subcommand(
+            sub("update", t("Atualizar a Yai", "Update Yai")).arg(
+                Arg::new("check")
+                    .long("check")
+                    .action(ArgAction::SetTrue)
+                    .help(t(
+                        "Só ver se há versão nova",
+                        "Only look for a newer version",
+                    )),
+            ),
+        )
         .subcommand(sub(
             "acp",
             t("Servidor para editores (ACP)", "Server for editors (ACP)"),

@@ -9,6 +9,7 @@ mod headless;
 mod interactive;
 mod models;
 mod server;
+mod update;
 
 use std::process::ExitCode;
 
@@ -165,6 +166,8 @@ fn dispatch(matches: &ArgMatches, language: Language) -> ExitCode {
                 );
             }
         }
+        // Also the way out of a broken configuration.
+        Some(("update", sub)) => return update::run(sub.get_flag("check"), language),
         _ => {}
     }
     let config = match loaded {

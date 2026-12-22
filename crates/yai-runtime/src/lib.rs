@@ -5,3 +5,4 @@ pub mod llama;
 pub mod profiles;
 pub mod sidecar;
 pub mod store;
+pub mod update;

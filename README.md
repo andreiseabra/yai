@@ -49,6 +49,10 @@ Na interface, cada modelo tem um nome da fauna brasileira (Beija-flor, Tucano, C
 
 Detalhes e dependências em [`docs/plano/08-roadmap.md`](docs/plano/08-roadmap.md).
 
+## Instalar
+
+Em breve: ainda não há uma versão publicada. Os scripts de instalação, o `yai update` e o pipeline de release já estão prontos (ver [`dist/README.md`](dist/README.md)). Por enquanto, compile do código.
+
 ## Preparar o ambiente
 
 Você precisa do [Rust](https://rustup.rs) (a versão certa é instalada pelo `rust-toolchain.toml`) e de um compilador C (Xcode Command Line Tools no macOS, `build-essential` no Linux, Build Tools do Visual Studio no Windows). Para verificar licenças, [`cargo-deny`](https://github.com/EmbarkStudios/cargo-deny).
