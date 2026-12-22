@@ -649,10 +649,11 @@ impl App {
                     "manual" => PermissionMode::Manual,
                     "edicoes" | "edições" | "edits" => PermissionMode::AcceptEdits,
                     "planejar" | "plan" => PermissionMode::Plan,
+                    "automatico" | "automático" | "auto" => PermissionMode::Auto,
                     _ => {
                         let how = self.text(
-                            "Use /modo manual, edicoes ou planejar (ou Shift+Tab).",
-                            "Use /mode manual, edits or plan (or Shift+Tab).",
+                            "Use /modo manual, edicoes, planejar ou automatico (ou Shift+Tab).",
+                            "Use /mode manual, edits, plan or auto (or Shift+Tab).",
                         );
                         self.note(how);
                         return Action::None;
@@ -770,10 +771,10 @@ impl App {
         self.leaving = false;
         let escaped = std::mem::take(&mut self.escaped);
         if key.code == KeyCode::BackTab {
-            // Automatic joins the cycle when its reviewer exists.
             let next = match self.mode {
                 PermissionMode::Manual => PermissionMode::AcceptEdits,
                 PermissionMode::AcceptEdits => PermissionMode::Plan,
+                PermissionMode::Plan => PermissionMode::Auto,
                 _ => PermissionMode::Manual,
             };
             self.set_mode(next);

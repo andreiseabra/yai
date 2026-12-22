@@ -8,6 +8,7 @@ mod input;
 mod local;
 mod map;
 pub mod permissions;
+pub mod policy;
 mod reviewer;
 mod sessions;
 mod suggest;
@@ -52,6 +53,8 @@ pub enum CoreError {
     InvalidAnswer(String),
     #[error(transparent)]
     Session(#[from] SessionError),
+    #[error("full access is turned off by the policy of this machine")]
+    FullAccessDisabled,
     #[error("invalid permission rule: {0}")]
     Rule(String),
     #[error("could not open the project: {0}")]
@@ -682,6 +685,7 @@ impl Core {
 
     /// The mode of the calls not yet decided.
     fn set_mode(&self, id: &SessionId, mode: PermissionMode) -> Result<(), CoreError> {
+        allowed(mode)?;
         self.inner.with(id, |session| {
             if let Some(project) = &session.project {
                 project.set_mode(mode);
@@ -887,6 +891,14 @@ async fn stream_answer(guard: &TurnGuard) -> Result<(Usage, bool), String> {
         }
     }
     Ok(done)
+}
+
+/// The machine's policy comes before any mode the user asks for.
+fn allowed(mode: PermissionMode) -> Result<(), CoreError> {
+    if mode == PermissionMode::FullAccess && policy::full_access_disabled() {
+        return Err(CoreError::FullAccessDisabled);
+    }
+    Ok(())
 }
 
 #[cfg(test)]

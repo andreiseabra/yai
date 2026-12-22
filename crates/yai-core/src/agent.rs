@@ -45,6 +45,7 @@ impl Project {
             )));
         }
         let home = home.ok_or_else(|| CoreError::Project("there is no home directory".into()))?;
+        crate::allowed(opts.mode)?;
         let permissions = Permissions::load(&root, home)
             .map_err(|error| CoreError::Project(error.to_string()))?;
         let mut permissions =

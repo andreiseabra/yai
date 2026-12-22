@@ -6,6 +6,10 @@ Este documento cresce com a Etapa 04. O desenho completo está em `docs/plano/10
 
 As regras `allow` de `.yai/settings.json` e `.yai/settings.local.json` só valem depois do seu OK, dado na abertura da interface. Regra nova pergunta de novo. As aprovações ficam em `~/.yai/trusted.json`. `deny` e `ask` do projeto valem sempre.
 
+## Acesso total e política do computador
+
+O Acesso total aparece com uma faixa vermelha. Um administrador pode desativá-lo com `{"disableFullAccess": true}` em `/etc/yai/policy.json` (Linux), `/Library/Application Support/Yai/policy.json` (macOS) ou `%ProgramData%\Yai\policy.json` (Windows). Um arquivo de política que não pode ser lido também desativa.
+
 ## Modo Automático
 
 Edições dentro do projeto rodam sozinhas. Um comando só roda sozinho se o revisor o reconhece como trabalho do dia a dia (compilar, testar, formatar, `git status/diff/add/commit`, instalar o que o projeto já declara) **e** ele roda isolado também da rede; todo o resto pergunta. O revisor é uma lista fixa de regras: ele ainda não consulta o modelo nos casos duvidosos. No Linux e no Windows, onde a rede ainda não é contida, os comandos sempre perguntam.

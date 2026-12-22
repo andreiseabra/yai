@@ -2,7 +2,7 @@
 
 use ratatui::backend::Backend;
 use ratatui::layout::{Position, Rect};
-use ratatui::style::Style;
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Paragraph, Widget};
 use ratatui::{Frame, Terminal};
@@ -241,7 +241,9 @@ fn task_lines(app: &App) -> Vec<Line<'static>> {
 fn status_line(app: &App) -> Line<'static> {
     let (before, mode, after) = app.status();
     let style = match app.mode {
-        PermissionMode::FullAccess | PermissionMode::Auto => theme::danger(),
+        // A red band, not just red text: nothing holds anything back here.
+        PermissionMode::FullAccess => theme::danger().add_modifier(Modifier::REVERSED),
+        PermissionMode::Auto => theme::danger(),
         PermissionMode::AcceptEdits => theme::added(),
         PermissionMode::Plan => theme::accent(),
         _ => theme::strong(),

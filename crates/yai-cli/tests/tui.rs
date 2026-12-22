@@ -678,6 +678,7 @@ fn shift_tab_changes_the_mode_shown_in_the_status_bar() {
     for (mode, name) in [
         (PermissionMode::AcceptEdits, "Aceitar edições"),
         (PermissionMode::Plan, "Planejar"),
+        (PermissionMode::Auto, "Automático"),
         (PermissionMode::Manual, "Manual"),
     ] {
         assert_eq!(
