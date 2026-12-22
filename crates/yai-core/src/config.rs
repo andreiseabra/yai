@@ -4,6 +4,7 @@
 use std::fs;
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::Path;
+use yai_runtime::profiles::Tiers;
 
 use serde::Deserialize;
 use yai_protocol::{Language, PermissionMode};
@@ -44,6 +45,8 @@ pub struct Config {
     pub language: Option<Language>,
     pub permission_mode: Option<PermissionMode>,
     pub suggestions: Suggestions,
+    /// `[tiers]`: which model does each kind of work.
+    pub tiers: Tiers,
 }
 
 /// `[ui.suggestions]` of `15-interacao-guiada.md` §2.4.
@@ -76,6 +79,8 @@ struct File {
     permission_mode: Option<String>,
     #[serde(default)]
     ui: Ui,
+    #[serde(default)]
+    tiers: Tiers,
 }
 
 pub fn parse_language(text: &str) -> Option<Language> {
@@ -124,6 +129,7 @@ fn values(origin: &str, file: File) -> Result<Config, ConfigError> {
             .transpose()?,
         model: file.model,
         profile: file.profile,
+        tiers: file.tiers,
         suggestions: Suggestions {
             enabled: file.ui.suggestions.enabled,
             tab_enter: match file.ui.suggestions.accept.as_deref() {
@@ -244,6 +250,7 @@ impl Config {
         Self {
             model: self.model.or(below.model),
             profile: self.profile.or(below.profile),
+            tiers: self.tiers.over(below.tiers),
             language: self.language.or(below.language),
             permission_mode: self.permission_mode.or(below.permission_mode),
             suggestions: Suggestions {

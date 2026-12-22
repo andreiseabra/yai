@@ -225,7 +225,18 @@ pub fn command(language: Language) -> Command {
         .subcommand(
             sub("models", t("Gerenciar modelos", "Manage models"))
                 .subcommand_required(true)
-                .subcommand(sub("list", t("Listar", "List")))
+                .subcommand(
+                    sub("list", t("Listar", "List")).arg(
+                        Arg::new("real")
+                            .long("real")
+                            .action(ArgAction::SetTrue)
+                            .help(t("Mostra os nomes reais", "Shows the real names")),
+                    ),
+                )
+                .subcommand(sub(
+                    "tiers",
+                    t("Modelo de cada camada", "The model of each tier"),
+                ))
                 .subcommand(
                     sub("pull", t("Baixar", "Download")).arg(required("id", t("Modelo", "Model"))),
                 )
@@ -261,6 +272,14 @@ pub fn command(language: Language) -> Command {
             ),
         )
         .subcommand(sub("doctor", t("Diagnóstico", "Diagnosis")))
+        .subcommand(
+            sub("about", t("Sobre a Yai", "About Yai")).arg(
+                Arg::new("licenses")
+                    .long("licenses")
+                    .action(ArgAction::SetTrue)
+                    .help(t("Licenças e créditos", "Licenses and credits")),
+            ),
+        )
         .subcommand(
             sub("update", t("Atualizar a Yai", "Update Yai")).arg(
                 Arg::new("check")

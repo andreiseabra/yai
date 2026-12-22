@@ -46,6 +46,37 @@ pub struct Model {
     pub license_checked: String,
 }
 
+/// Which model does each kind of work (`17-modelos-em-camadas.md`), by real id.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tiers {
+    /// Background work and subagents.
+    pub fast: Option<String>,
+    /// The main agent.
+    pub standard: Option<String>,
+    /// Hard reasoning, on demand.
+    pub deep: Option<String>,
+}
+
+impl Tiers {
+    /// `self` over `below`, one tier at a time.
+    pub fn over(self, below: Self) -> Self {
+        Self {
+            fast: self.fast.or(below.fast),
+            standard: self.standard.or(below.standard),
+            deep: self.deep.or(below.deep),
+        }
+    }
+}
+
+/// The three tiers with nothing left to choose.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Resolved {
+    pub fast: String,
+    pub standard: String,
+    pub deep: String,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Profile {
@@ -65,6 +96,23 @@ pub struct Profile {
     /// 0 never does.
     #[serde(default = "compact_at")]
     pub compact_at: f64,
+    /// Where one model is all that fits, every tier is that one.
+    #[serde(default)]
+    pub tiers: Tiers,
+}
+
+impl Profile {
+    /// What the user chose over what the profile says; an unsaid tier is the
+    /// standard one, and an unsaid standard is the profile's model.
+    pub fn resolve(&self, user: &Tiers) -> Resolved {
+        let tiers = user.clone().over(self.tiers.clone());
+        let standard = tiers.standard.unwrap_or_else(|| self.llm.model.clone());
+        Resolved {
+            fast: tiers.fast.unwrap_or_else(|| standard.clone()),
+            deep: tiers.deep.unwrap_or_else(|| standard.clone()),
+            standard,
+        }
+    }
 }
 
 fn compact_at() -> f64 {
@@ -179,11 +227,18 @@ impl Catalog {
             return Err(CatalogError::NoFallback);
         }
         for profile in &catalog.profiles {
-            if catalog.model(&profile.llm.model).is_none() {
-                return Err(CatalogError::UnknownModel {
-                    profile: profile.id.clone(),
-                    model: profile.llm.model.clone(),
-                });
+            let Resolved {
+                fast,
+                standard,
+                deep,
+            } = profile.resolve(&Tiers::default());
+            for model in [&profile.llm.model, &fast, &standard, &deep] {
+                if catalog.model(model).is_none() {
+                    return Err(CatalogError::UnknownModel {
+                        profile: profile.id.clone(),
+                        model: model.clone(),
+                    });
+                }
             }
         }
         Ok(catalog)
@@ -362,5 +417,37 @@ mod tests {
             Catalog::parse(&no_fallback),
             Err(CatalogError::NoFallback)
         ));
+    }
+}
+
+#[cfg(test)]
+mod tier_tests {
+    use super::*;
+
+    #[test]
+    fn what_is_not_said_is_the_standard_model_and_the_user_wins() {
+        let catalog = Catalog::builtin().expect("catalog");
+        let of = |id: &str| {
+            catalog
+                .profiles
+                .iter()
+                .find(|p| p.id == id)
+                .expect("profile")
+        };
+        let small = of("P0").resolve(&Tiers::default());
+        assert_eq!(
+            [&small.fast, &small.deep],
+            [&small.standard, &small.standard]
+        );
+        assert_eq!(of("P1").resolve(&Tiers::default()).fast, "Qwen3.5-4B");
+
+        let user = Tiers {
+            standard: Some("Qwen3.5-4B".into()),
+            ..Tiers::default()
+        };
+        let chosen = of("P1").resolve(&user);
+        assert_eq!(chosen.standard, "Qwen3.5-4B");
+        // The deep tier follows the standard one when nobody names it.
+        assert_eq!(chosen.deep, "Qwen3.5-4B");
     }
 }

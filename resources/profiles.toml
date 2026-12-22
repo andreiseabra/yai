@@ -71,6 +71,7 @@ spec = { type = "ngram-mod", draft_max = 64 }
 [[profile]]
 id = "P1"
 when = [{ ram_gb_min = 14 }]
+tiers = { fast = "Qwen3.5-4B" }
 [profile.llm]
 model = "Qwen3.5-9B"
 repo = "unsloth/Qwen3.5-9B-GGUF"
@@ -87,6 +88,7 @@ spec = { type = "ngram-mod", draft_max = 64 }
 [[profile]]
 id = "P2"
 when = [{ ram_gb_min = 28, vram_gb_min = 7.5, unified = false }]
+tiers = { fast = "Qwen3.5-9B" }
 [profile.llm]
 model = "Qwen4-35B-A3B"
 repo = "ggml-org/Qwen4-35B-A3B-GGUF"
@@ -107,6 +109,7 @@ n_cpu_moe = "auto"
 [[profile]]
 id = "P3"
 when = [{ vram_gb_min = 22, unified = false }, { ram_gb_min = 30, unified = true }]
+tiers = { fast = "Qwen3.5-9B" }
 [profile.llm]
 model = "Qwen3.6-27B"
 repo = "ggml-org/Qwen3.6-27B-GGUF"

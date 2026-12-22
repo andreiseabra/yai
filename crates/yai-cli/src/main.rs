@@ -154,6 +154,7 @@ fn dispatch(matches: &ArgMatches, language: Language) -> ExitCode {
         Some(("doctor", _)) => {
             return doctor::run(&folder, loaded.map_err(|e| e.to_string()), language);
         }
+        Some(("about", m)) => return models::about(m.get_flag("licenses"), language),
         Some(("config", sub)) => {
             if let Some(("set", m)) = sub.subcommand() {
                 let text = |name: &str| m.get_one::<String>(name).cloned().unwrap_or_default();
@@ -181,7 +182,11 @@ fn dispatch(matches: &ArgMatches, language: Language) -> ExitCode {
     match matches.subcommand() {
         Some(("hw", _)) => hw(),
         Some(("models", sub)) => match sub.subcommand() {
-            Some(("list", _)) => models::run(&["list"]),
+            Some(("list", m)) => match m.get_flag("real") {
+                true => models::run(&["list", "--real"]),
+                false => models::run(&["list"]),
+            },
+            Some(("tiers", _)) => models::tiers(&config.tiers, language),
             Some((command @ ("pull" | "rm"), m)) => models::run(&[command, &text(m, "id")]),
             Some(("import", m)) => models::run(&["import", &text(m, "file")]),
             Some(("bench", m)) => bench::run(
