@@ -85,11 +85,11 @@ pub fn run(matches: &ArgMatches, language: Language) -> ExitCode {
         },
         _ => {
             let folder = std::env::current_dir().unwrap_or_default();
-            let found = Skills::discover(&folders(&home, &folder));
+            let found = Skills::discover(&folders(&home, &folder)).with_builtins();
             if found.is_empty() {
                 println!("{}", t("Nenhuma skill.", "No skills."));
             } else {
-                println!("{}", found.list());
+                println!("{}", found.list_in(pt));
             }
             for problem in found.problems() {
                 eprintln!("{}", printable(problem));

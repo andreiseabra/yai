@@ -29,6 +29,30 @@ const VISITED: usize = 1_000;
 /// Most of one file given to the model.
 const GIVEN: usize = 40_000;
 
+macro_rules! builtin {
+    ($name:literal) => {
+        (
+            $name,
+            include_str!(concat!(
+                "../../../resources/skills/",
+                $name,
+                "/SKILL.pt-BR.md"
+            )),
+            include_str!(concat!("../../../resources/skills/", $name, "/SKILL.en.md")),
+        )
+    };
+}
+
+/// The skills that come inside Yai, in Portuguese and English.
+const BUILTIN: [(&str, &str, &str); 6] = [
+    builtin!("arquitetura-de-software"),
+    builtin!("criar-servidor-mcp"),
+    builtin!("criar-skill"),
+    builtin!("plano-de-implementacao"),
+    builtin!("revisao-de-codigo"),
+    builtin!("testes"),
+];
+
 #[derive(Debug, thiserror::Error)]
 pub enum SkillError {
     #[error("there is no skill `{0}`")]
@@ -45,6 +69,8 @@ pub struct Skill {
     pub dir: PathBuf,
     /// It came with the project, not from the user.
     pub of_project: bool,
+    /// The `SKILL.md` in Portuguese and English of one that comes inside Yai.
+    builtin: Option<(&'static str, &'static str)>,
 }
 
 #[derive(Deserialize)]
@@ -146,6 +172,14 @@ pub(crate) fn valid_name(name: &str) -> bool {
 }
 
 /// `folder` is the name the folder must have, when it is already in place.
+/// The description of a built-in `SKILL.md`.
+fn described(text: &str) -> String {
+    split(text)
+        .and_then(|(front, _)| serde_yaml_ng::from_str::<Front>(front).ok())
+        .map(|front| front.description)
+        .unwrap_or_default()
+}
+
 fn parse(dir: &Path, folder: Option<&str>) -> Result<(Skill, bool), String> {
     let text = text_of(&dir.join("SKILL.md")).ok_or("SKILL.md cannot be read or is too large")?;
     let (front, _) = split(&text).ok_or("SKILL.md has no frontmatter between `---` lines")?;
@@ -172,6 +206,7 @@ fn parse(dir: &Path, folder: Option<&str>) -> Result<(Skill, bool), String> {
         description,
         dir: dir.to_owned(),
         of_project: false,
+        builtin: None,
     };
     Ok((skill, long))
 }
@@ -292,6 +327,21 @@ impl Skills {
         found
     }
 
+    /// Adds the skills that come inside Yai. One of the user's or the project's
+    /// with the same name stays in its place.
+    pub fn with_builtins(mut self) -> Self {
+        for (name, portuguese, english) in BUILTIN {
+            self.skills.entry(name.to_owned()).or_insert_with(|| Skill {
+                name: name.to_owned(),
+                description: described(portuguese),
+                dir: PathBuf::new(),
+                of_project: false,
+                builtin: Some((portuguese, english)),
+            });
+        }
+        self
+    }
+
     pub fn is_empty(&self) -> bool {
         self.skills.is_empty()
     }
@@ -306,10 +356,19 @@ impl Skills {
 
     /// One line per skill, for the system prompt.
     pub fn list(&self) -> String {
+        self.list_in(true)
+    }
+
+    /// The same, with the built-in ones in Portuguese or English.
+    pub fn list_in(&self, portuguese: bool) -> String {
         let mut list = String::new();
         for skill in self.skills.values() {
             let from = if skill.of_project { " (project)" } else { "" };
-            let line = format!("- {}{from}: {}", skill.name, skill.description);
+            let description = match skill.builtin {
+                Some((_, english)) if !portuguese => described(english),
+                _ => skill.description.clone(),
+            };
+            let line = format!("- {}{from}: {description}", skill.name);
             if list.len() + line.len() > LISTED {
                 list.push_str("\n[more skills not listed]");
                 break;
@@ -334,10 +393,29 @@ impl Skills {
         file: Option<&str>,
         denied: impl Fn(&Path) -> bool,
     ) -> Result<String, SkillError> {
+        self.activate_in(name, file, true, denied)
+    }
+
+    /// `activate_unless`, with the built-in ones in Portuguese or English.
+    pub fn activate_in(
+        &self,
+        name: &str,
+        file: Option<&str>,
+        portuguese: bool,
+        denied: impl Fn(&Path) -> bool,
+    ) -> Result<String, SkillError> {
         let skill = self
             .skills
             .get(name)
             .ok_or_else(|| SkillError::Unknown(name.to_owned()))?;
+        if let Some((pt, en)) = skill.builtin {
+            if let Some(file) = file {
+                return Err(SkillError::File(file.to_owned()));
+            }
+            let text = if portuguese { pt } else { en };
+            let body = split(text).map_or(text, |(_, body)| body);
+            return Ok(format!("Skill `{name}`\n\n{}\n", body.trim()));
+        }
         if let Some(file) = file {
             let refused = || SkillError::File(file.to_owned());
             // Links and `..` are followed before looking where it ends.

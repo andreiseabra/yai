@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use async_trait::async_trait;
 use futures_channel::oneshot;
@@ -36,6 +36,8 @@ pub(crate) struct Project {
     session: String,
     /// Read once: the list is part of the start of every request.
     skills: Skills,
+    /// The language of the list the model was given.
+    skills_language: OnceLock<Language>,
 }
 
 fn lock(permissions: &Mutex<Permissions>) -> MutexGuard<'_, Permissions> {
@@ -80,7 +82,7 @@ impl Project {
             .checkpoints_in(home.to_owned())
             .deny_reading(move |path| lock(&rules).denies_read(path));
         workspace.set_sandbox(isolate(opts.mode));
-        let skills = Skills::discover(&yai_ext::skills::folders(home, &root));
+        let skills = Skills::discover(&yai_ext::skills::folders(home, &root)).with_builtins();
         for problem in skills.problems() {
             tracing::warn!("skill {problem}");
         }
@@ -95,6 +97,7 @@ impl Project {
             home: home.to_owned(),
             session: String::new(),
             skills,
+            skills_language: OnceLock::new(),
         })
     }
 }
@@ -141,13 +144,15 @@ impl Project {
         }
         let heading = match language {
             Language::PtBr => {
-                "Skills (quando a tarefa casar com a descrição, leia com `skill` antes de fazer):"
+                "Skills: antes da primeira ação, veja se o pedido casa com uma delas. Se casar, sua primeira chamada é `skill` com esse nome, mesmo que a tarefa pareça simples."
             }
             Language::En => {
-                "Skills (when the task matches the description, read it with `skill` first):"
+                "Skills: before your first action, check whether the request matches one. If it does, your first call is `skill` with that name, even if the task looks simple."
             }
         };
-        format!("{prompt}\n\n{heading}\n{}", self.skills.list())
+        let language = *self.skills_language.get_or_init(|| language);
+        let list = self.skills.list_in(language == Language::PtBr);
+        format!("{prompt}\n\n{heading}\n{list}")
     }
 
     /// The same list for every request of the session, as the cache needs.
@@ -331,9 +336,17 @@ impl Host for SessionHost<'_> {
     fn skill(&self, name: &str, file: Option<&str>) -> Result<String, String> {
         self.project
             .skills
-            .activate_unless(name, file, |path| {
-                lock(&self.project.permissions).restricts_reading(path)
-            })
+            .activate_in(
+                name,
+                file,
+                *self
+                    .project
+                    .skills_language
+                    .get()
+                    .unwrap_or(&self.project.language)
+                    == Language::PtBr,
+                |path| lock(&self.project.permissions).restricts_reading(path),
+            )
             .map_err(|error| error.to_string())
     }
 

@@ -167,3 +167,36 @@ fn hostile_skills_are_bounded() {
         text.len()
     );
 }
+
+#[test]
+fn the_built_in_skills_come_in_both_languages_and_give_way_to_the_users() {
+    let names = [
+        "arquitetura-de-software",
+        "criar-servidor-mcp",
+        "criar-skill",
+        "plano-de-implementacao",
+        "revisao-de-codigo",
+        "testes",
+    ];
+    let user = folder("builtin");
+    skill(
+        &user,
+        "testes",
+        "name: testes\ndescription: meus",
+        "MINHAS\n",
+    );
+    let found = Skills::discover(&[(user, None)]).with_builtins();
+    assert_eq!(found.names(), names);
+    assert!(found.problems().is_empty(), "{:?}", found.problems());
+    let text = found.activate("testes", None).expect("own");
+    assert!(text.contains("MINHAS"), "{text}");
+    for (portuguese, heading) in [(true, "# Revisão de código"), (false, "# Code review")] {
+        let text = found
+            .activate_in("revisao-de-codigo", None, portuguese, |_| false)
+            .expect("built in");
+        assert!(text.contains(heading), "{text}");
+    }
+    assert!(found.list_in(false).contains("Reviews code"));
+    assert!(found.list_in(true).contains("Revisa código"));
+    assert!(found.activate("revisao-de-codigo", Some("x")).is_err());
+}
