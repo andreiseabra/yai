@@ -2,6 +2,7 @@
 
 mod chat;
 mod cli;
+mod headless;
 mod models;
 mod server;
 
@@ -101,7 +102,8 @@ fn dispatch(matches: &ArgMatches, language: Language) -> ExitCode {
         .last()
         .unwrap_or(matches);
     for name in cli::NOT_YET {
-        if deepest.value_source(name) == Some(ValueSource::CommandLine) {
+        let followed = matches.subcommand_name() == Some("exec") && headless::follows(name);
+        if !followed && deepest.value_source(name) == Some(ValueSource::CommandLine) {
             return soon(&format!("--{name}"), language);
         }
     }
@@ -112,8 +114,10 @@ fn dispatch(matches: &ArgMatches, language: Language) -> ExitCode {
         eprintln!("yai {name}: o pedido não pode vir antes do comando");
         return ExitCode::from(2);
     }
-    if deepest.value_source("model") == Some(ValueSource::CommandLine) && name != Some("chat") {
-        eprintln!("--model só vale para `yai chat` por enquanto");
+    if deepest.value_source("model") == Some(ValueSource::CommandLine)
+        && !matches!(name, Some("chat" | "exec"))
+    {
+        eprintln!("--model só vale para `yai chat` e `yai exec` por enquanto");
         return ExitCode::from(2);
     }
     let flags = Config {
@@ -137,6 +141,7 @@ fn dispatch(matches: &ArgMatches, language: Language) -> ExitCode {
             Some(("import", m)) => models::run(&["import", &text(m, "file")]),
             _ => soon("yai models bench", language),
         },
+        Some(("exec", sub)) => headless::run(sub, deepest, &config, language),
         Some(("chat", sub)) => chat::run(config.model.as_deref(), &text(sub, "text")),
         Some(("server", sub)) => match sub.subcommand() {
             Some(("start", m)) => server::run(&["start", &text(m, "id")]),

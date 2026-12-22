@@ -10,7 +10,7 @@ import type { Usage } from "./Usage";
 /**
  * What a session emits while it runs; one JSON object per line in `stream-json`.
  */
-export type Event = { "type": "token", text: string, } | { "type": "tool_call", call: ToolCall, } | { "type": "tool_result", result: ToolResult, } | { "type": "approval_needed", request: ApprovalRequest, } | { "type": "question_requested", request: QuestionRequest, } | { "type": "question_answered", question_id: QuestionId, 
+export type Event = { "type": "token", text: string, } | { "type": "tool_call", call: ToolCall, } | { "type": "tool_result", result: ToolResult, } | { "type": "approval_needed", request: ApprovalRequest, } | { "type": "permission_denied", call: ToolCall, } | { "type": "question_requested", request: QuestionRequest, } | { "type": "question_answered", question_id: QuestionId, 
 /**
  * By the id of each question.
  */

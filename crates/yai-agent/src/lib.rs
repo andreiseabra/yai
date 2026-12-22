@@ -196,7 +196,10 @@ async fn execute<H: Host>(
     match permission {
         PermissionRule::Allow => {}
         PermissionRule::Deny => {
-            return Err("this call is not allowed by the permission rules".into());
+            host.emit(Event::PermissionDenied { call: call.clone() });
+            return Err(
+                "this call is not allowed by the permission rules; do not try it again".into(),
+            );
         }
         PermissionRule::Ask => {
             if let Decision::Deny { instruction } = host.approve(call).await {

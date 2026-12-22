@@ -3,7 +3,7 @@
 use clap::{Arg, ArgAction, Command};
 use yai_protocol::Language;
 
-/// Global options that exist in the plan and do nothing yet.
+/// Global options that only `exec` follows so far, or nothing yet.
 pub const NOT_YET: [&str; 10] = [
     "profile",
     "permission-mode",
@@ -18,12 +18,7 @@ pub const NOT_YET: [&str; 10] = [
 ];
 
 /// Commands that exist in the plan and do nothing yet.
-const SOON: [(&str, &str, &str); 10] = [
-    (
-        "exec",
-        "Rodar sem interface, para scripts",
-        "Run without an interface, for scripts",
-    ),
+const SOON: [(&str, &str, &str); 9] = [
     ("mcp", "Servidores MCP", "MCP servers"),
     ("skills", "Skills", "Skills"),
     ("agents", "Agentes personalizados", "Custom agents"),
@@ -95,16 +90,22 @@ pub fn command(language: Language) -> Command {
                 yai_core::config::parse_mode(text).ok_or("unknown permission mode")
             }),
         )
-        .arg(option(
-            "allowed-tools",
-            t("LISTA", "LIST"),
-            t("Liberar ferramentas", "Allow tools"),
-        ))
-        .arg(option(
-            "disallowed-tools",
-            t("LISTA", "LIST"),
-            t("Proibir ferramentas", "Forbid tools"),
-        ))
+        .arg(
+            option(
+                "allowed-tools",
+                t("REGRA", "RULE"),
+                t("Liberar (repita)", "Allow (repeat)"),
+            )
+            .action(ArgAction::Append),
+        )
+        .arg(
+            option(
+                "disallowed-tools",
+                t("REGRA", "RULE"),
+                t("Proibir (repita)", "Forbid (repeat)"),
+            )
+            .action(ArgAction::Append),
+        )
         .arg(option(
             "add-dir",
             t("PASTA", "DIR"),
@@ -142,6 +143,62 @@ pub fn command(language: Language) -> Command {
                 t("Continuar uma sessão", "Continue a session"),
             )
             .num_args(0..=1),
+        )
+        .subcommand(
+            sub(
+                "exec",
+                t(
+                    "Rodar sem interface, para scripts",
+                    "Run without an interface, for scripts",
+                ),
+            )
+            .arg(
+                Arg::new("print")
+                    .short('p')
+                    .long("prompt")
+                    .value_name(t("PEDIDO", "REQUEST"))
+                    .allow_hyphen_values(true)
+                    .help(t(
+                        "O pedido; a entrada padrão é anexada",
+                        "The request; standard input is appended",
+                    )),
+            )
+            .arg(
+                Arg::new("output-format")
+                    .long("output-format")
+                    .value_name(t("FORMATO", "FORMAT"))
+                    .value_parser(["text", "json", "stream-json"])
+                    .default_value("text")
+                    .help(t("Saída", "Output")),
+            )
+            .arg(
+                Arg::new("input-format")
+                    .long("input-format")
+                    .value_name(t("FORMATO", "FORMAT"))
+                    .value_parser(["text", "stream-json"])
+                    .default_value("text")
+                    .help(t("Entrada", "Input")),
+            )
+            .arg(
+                Arg::new("json-schema")
+                    .long("json-schema")
+                    .value_name(t("ARQUIVO", "FILE"))
+                    .help(t(
+                        "Formato exigido da resposta",
+                        "Shape the answer must have",
+                    )),
+            )
+            .arg(
+                Arg::new("on-question")
+                    .long("on-question")
+                    .value_name(t("AÇÃO", "ACTION"))
+                    .value_parser(["fail", "first", "skip"])
+                    .default_value("fail")
+                    .help(t(
+                        "Se o agente perguntar algo",
+                        "When the agent asks something",
+                    )),
+            ),
         )
         .subcommand(sub(
             "hw",

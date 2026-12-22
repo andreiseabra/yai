@@ -76,7 +76,7 @@ async fn ask(client: &dyn CoreClient, text: &str) -> Result<(), String> {
     Err("a resposta terminou antes da hora".into())
 }
 
-fn describe(error: CoreError) -> String {
+pub fn describe(error: CoreError) -> String {
     match error {
         // The name may come from a project file: only a known one goes into a
         // command the user is invited to copy.

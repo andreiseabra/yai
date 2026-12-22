@@ -52,8 +52,7 @@ fn help_is_in_portuguese_unless_english_is_asked_for() {
 #[test]
 fn what_is_not_ready_says_so_instead_of_doing_something_else() {
     for args in [
-        &["exec", "-p", "oi"][..],
-        &["acp"],
+        &["acp"][..],
         &["mcp", "list"],
         &["corrija os testes"],
         &["--connect", "http://x", "hw"],
@@ -156,4 +155,21 @@ fn a_config_that_is_not_a_small_file_is_refused() {
     std::fs::remove_file(&path).expect("remove");
     std::fs::write(&path, "#".repeat(100_000)).expect("write");
     assert_eq!(yai_in(&root, &["models", "list"]).status.code(), Some(2));
+}
+
+/// The parser keeps only one side, and a lost `deny` is silent.
+#[test]
+fn rules_split_around_the_command_are_refused() {
+    let args = [
+        "--disallowed-tools",
+        "Shell",
+        "exec",
+        "--disallowed-tools",
+        "Edit",
+        "-p",
+        "oi",
+    ];
+    let output = yai(&args, &[]);
+    assert_eq!(output.status.code(), Some(2), "{}", text(&output.stderr));
+    assert!(text(&output.stderr).contains("--disallowed-tools"));
 }

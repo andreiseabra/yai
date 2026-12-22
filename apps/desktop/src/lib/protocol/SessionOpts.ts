@@ -10,4 +10,12 @@ export type SessionOpts = {
 /**
  * Root directory the agent is confined to.
  */
-workspace: string, mode: PermissionMode, language: Language, on_question: OnQuestion, };
+workspace: string, mode: PermissionMode, language: Language, on_question: OnQuestion, 
+/**
+ * Permission rules of this session, such as `Shell(cargo test *)`.
+ */
+allow: Array<string>, deny: Array<string>, 
+/**
+ * JSON Schema the final answer of each turn must follow.
+ */
+output_schema?: unknown, };

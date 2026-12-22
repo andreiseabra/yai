@@ -10,10 +10,7 @@ use futures_util::StreamExt;
 use serde_json::json;
 use yai_core::{Core, CoreClient, InProcess};
 use yai_inference::{ChatChunk, FakeBackend, FakeReply, FinishReason, InferenceError};
-use yai_protocol::{
-    Event, OnQuestion, PermissionMode, Role, SessionId, SessionOpts, ToolCall, ToolCallId, Usage,
-    UserInput,
-};
+use yai_protocol::{Event, Role, SessionId, SessionOpts, ToolCall, ToolCallId, Usage, UserInput};
 
 fn project(name: &str) -> (PathBuf, PathBuf) {
     let base = std::env::temp_dir().join(format!("yai-resume-{name}-{}", std::process::id()));
@@ -83,7 +80,7 @@ fn finished(event: &Event) -> bool {
 async fn resume(client: &Client, id: &SessionId) -> SessionId {
     for _ in 0..100 {
         match client
-            .resume_session(id.clone(), PermissionMode::default(), OnQuestion::Ask)
+            .resume_session(id.clone(), SessionOpts::default())
             .await
         {
             Ok(id) => return id,
@@ -253,15 +250,14 @@ async fn a_session_cannot_be_open_twice_or_named_by_a_path() {
     // In the same program it is simply the session already open.
     assert_eq!(resume(&one, &id).await, id);
     let other = client(&backend, &home);
-    let mode = PermissionMode::default();
     let error = other
-        .resume_session(id.clone(), mode, OnQuestion::Ask)
+        .resume_session(id.clone(), SessionOpts::default())
         .await
         .expect_err("in use");
     assert!(error.to_string().contains("in use"), "{error}");
     for bad in ["../../x", "", "nope"] {
         let error = other
-            .resume_session(SessionId(bad.into()), mode, OnQuestion::Ask)
+            .resume_session(SessionId(bad.into()), SessionOpts::default())
             .await
             .expect_err("unknown");
         assert!(

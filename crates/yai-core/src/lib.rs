@@ -17,9 +17,8 @@ use futures_util::StreamExt;
 use tokio::task::AbortHandle;
 use yai_inference::{ChatChunk, ChatRequest, FinishReason, InferenceBackend};
 use yai_protocol::{
-    ApprovalId, ApprovalRequest, Decision, Event, Message, OnQuestion, PermissionMode, QuestionId,
-    QuestionRequest, Role, SessionId, SessionOpts, ToolCall, ToolCallId, ToolResult, Usage,
-    UserInput,
+    ApprovalId, ApprovalRequest, Decision, Event, Message, QuestionId, QuestionRequest, Role,
+    SessionId, SessionOpts, ToolCall, ToolCallId, ToolResult, Usage, UserInput,
 };
 
 pub use client::{CoreClient, InProcess};
@@ -40,6 +39,8 @@ pub enum CoreError {
     InvalidAnswer(String),
     #[error(transparent)]
     Session(#[from] SessionError),
+    #[error("invalid permission rule: {0}")]
+    Rule(String),
     #[error("could not open the project: {0}")]
     Project(String),
     #[error("the model failed: {0}")]
@@ -345,12 +346,7 @@ impl Core {
 
     /// Picks up a saved session. The caller chooses the mode: a permissive one
     /// does not come back by itself.
-    fn resume_session(
-        &self,
-        id: SessionId,
-        mode: PermissionMode,
-        on_question: OnQuestion,
-    ) -> Result<SessionId, CoreError> {
+    fn resume_session(&self, id: SessionId, opts: SessionOpts) -> Result<SessionId, CoreError> {
         let _one = self
             .inner
             .resuming
@@ -361,11 +357,11 @@ impl Core {
         }
         let home = self.home()?;
         let (saved, history, transcript) = sessions::Transcript::open(home, &id)?;
+        // The folder and the language are the session's; the rest is the caller's.
         let opts = SessionOpts {
             workspace: saved.workspace,
-            mode,
             language: saved.language,
-            on_question,
+            ..opts
         };
         let mut project = agent::Project::open(&opts, Some(home))?;
         project.as_session(&id);

@@ -5,10 +5,13 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use async_trait::async_trait;
 use futures_channel::oneshot;
+use futures_util::StreamExt;
+use serde_json::Value;
 use yai_agent::{Answers, Host, Limits};
+use yai_inference::{ChatChunk, ChatRequest, FinishReason};
 use yai_protocol::{
     Decision, Event, Language, Message, OnQuestion, PermissionMode, PermissionRule, Question,
-    QuestionRequest, SessionId, SessionOpts, ToolCall, Usage,
+    QuestionRequest, Role, SessionId, SessionOpts, ToolCall, Usage,
 };
 use yai_tools::Workspace;
 
@@ -19,6 +22,7 @@ use crate::{Core, CoreError, Pending, Reply, TurnGuard};
 pub(crate) struct Project {
     workspace: Workspace,
     mode: PermissionMode,
+    output_schema: Option<Value>,
     on_question: OnQuestion,
     language: Language,
     root: PathBuf,
@@ -43,6 +47,17 @@ impl Project {
         // Not trusted until there is a dialog to ask: the project cannot allow itself.
         let permissions = Permissions::load(&root, home, false)
             .map_err(|error| CoreError::Project(error.to_string()))?;
+        let mut permissions = permissions;
+        for (action, rules) in [
+            (PermissionRule::Deny, &opts.deny),
+            (PermissionRule::Allow, &opts.allow),
+        ] {
+            for rule in rules {
+                permissions
+                    .add(action, rule)
+                    .map_err(|error| CoreError::Rule(error.to_string()))?;
+            }
+        }
         let permissions = Arc::new(Mutex::new(permissions));
         let rules = permissions.clone();
         let workspace = Workspace::new(root.clone())
@@ -51,6 +66,7 @@ impl Project {
         Ok(Self {
             workspace,
             mode: opts.mode,
+            output_schema: opts.output_schema.clone(),
             // These modes do not stop for the user.
             on_question: match opts.mode {
                 PermissionMode::Auto | PermissionMode::DontAsk
@@ -226,5 +242,60 @@ pub(crate) async fn run(guard: &TurnGuard, project: &Project) -> Result<(Usage, 
     )
     .await
     .map_err(|error| error.to_string())?;
-    Ok((outcome.usage, outcome.truncated))
+    let Some(schema) = &project.output_schema else {
+        return Ok((outcome.usage, outcome.truncated));
+    };
+    structured(guard, &host, schema, outcome).await
+}
+
+/// A second request, without tools, that only puts the answer in the schema's
+/// shape. The session changes only when it succeeds, so a failure or an
+/// interrupt leaves the answer as it was.
+async fn structured(
+    guard: &TurnGuard,
+    host: &SessionHost<'_>,
+    schema: &Value,
+    outcome: yai_agent::Outcome,
+) -> Result<(Usage, bool), String> {
+    let message = |role, content: String| Message {
+        role,
+        content,
+        tool_calls: Vec::new(),
+        tool_call_id: None,
+    };
+    let mut messages = host.messages();
+    messages.push(message(Role::Assistant, outcome.text));
+    messages.push(message(
+        Role::User,
+        "Give that answer again as JSON following the required schema, and nothing else.".into(),
+    ));
+    let request = ChatRequest {
+        messages,
+        response_schema: Some(schema.clone()),
+        ..ChatRequest::default()
+    };
+    let (mut usage, mut truncated) = (outcome.usage, outcome.truncated);
+    let Ok(mut stream) = guard.inner.backend.chat(request).await else {
+        return Ok((usage, truncated));
+    };
+    // Kept, not shown: the caller reads it from the result.
+    let mut json = String::new();
+    while let Some(chunk) = stream.next().await {
+        match chunk {
+            Ok(ChatChunk::Token(text)) => json.push_str(&text),
+            Ok(ChatChunk::Done {
+                finish,
+                usage: used,
+            }) => {
+                truncated = finish == FinishReason::Length;
+                usage.input += used.input;
+                usage.output += used.output;
+                usage.reasoning += used.reasoning;
+                host.while_running(|session| session.partial = std::mem::take(&mut json));
+            }
+            Ok(ChatChunk::Reasoning(_) | ChatChunk::ToolCall(_)) => {}
+            Err(_) => break,
+        }
+    }
+    Ok((usage, truncated))
 }

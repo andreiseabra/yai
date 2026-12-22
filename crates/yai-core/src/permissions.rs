@@ -61,7 +61,17 @@ impl Rule {
             Some((name, rest)) => (name, Some(rest.strip_suffix(')').ok_or_else(invalid)?)),
             None => (text, None),
         };
-        if name.is_empty() || spec.is_some_and(str::is_empty) {
+        // `a),Shell(b` is a list given as one rule: it would match nothing.
+        let closes_early = |spec: &str| {
+            spec.chars()
+                .try_fold(0u32, |open, c| match c {
+                    '(' => Some(open + 1),
+                    ')' => open.checked_sub(1),
+                    _ => Some(open),
+                })
+                .is_none()
+        };
+        if name.is_empty() || spec.is_some_and(str::is_empty) || spec.is_some_and(closes_early) {
             return Err(invalid());
         }
         let target = match name {

@@ -260,6 +260,15 @@ pub struct SessionOpts {
     pub language: Language,
     #[serde(default)]
     pub on_question: OnQuestion,
+    /// Permission rules of this session, such as `Shell(cargo test *)`.
+    #[serde(default)]
+    pub allow: Vec<String>,
+    #[serde(default)]
+    pub deny: Vec<String>,
+    /// JSON Schema the final answer of each turn must follow.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "unknown")]
+    pub output_schema: Option<Value>,
 }
 
 /// What the user sends to start a turn.
@@ -285,6 +294,10 @@ pub enum Event {
     },
     ApprovalNeeded {
         request: ApprovalRequest,
+    },
+    /// A rule or the mode refused a call without asking anyone.
+    PermissionDenied {
+        call: ToolCall,
     },
     QuestionRequested {
         request: QuestionRequest,

@@ -167,6 +167,12 @@ pub(crate) fn chat_body(model: &str, request: &ChatRequest) -> Value {
         // llama-server allows only one call per answer unless told otherwise.
         body["parallel_tool_calls"] = json!(true);
     }
+    if let Some(schema) = &request.response_schema {
+        body["response_format"] = json!({
+            "type": "json_schema",
+            "json_schema": { "name": "answer", "strict": true, "schema": schema },
+        });
+    }
     if let Some(max_tokens) = request.max_tokens {
         body["max_tokens"] = json!(max_tokens);
     }

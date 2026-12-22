@@ -12,8 +12,8 @@ use serde_json::{Value, json};
 use yai_core::{Core, CoreClient, InProcess};
 use yai_inference::{ChatChunk, FakeBackend, FinishReason};
 use yai_protocol::{
-    Answer, Event, OnQuestion, PermissionMode, QuestionRequest, Role, SessionId, SessionOpts,
-    ToolCall, ToolCallId, Usage, UserInput,
+    Answer, Event, OnQuestion, QuestionRequest, Role, SessionId, SessionOpts, ToolCall, ToolCallId,
+    Usage, UserInput,
 };
 
 fn project(name: &str) -> (PathBuf, PathBuf) {
@@ -300,7 +300,7 @@ fn a_pending_question_survives_reopening_the_session() {
         let backend = Arc::new(FakeBackend::new(vec![says("feito")]));
         let client = InProcess(Core::new(backend.clone()).with_home(home.clone()));
         client
-            .resume_session(id.clone(), PermissionMode::default(), OnQuestion::Ask)
+            .resume_session(id.clone(), SessionOpts::default())
             .await
             .expect("resume");
         // Whoever connects now sees it again.
@@ -346,7 +346,7 @@ fn a_new_message_drops_a_question_left_from_before() {
         let backend = Arc::new(FakeBackend::new(vec![says("ok")]));
         let client = InProcess(Core::new(backend.clone()).with_home(home.clone()));
         client
-            .resume_session(id.clone(), PermissionMode::default(), OnQuestion::Ask)
+            .resume_session(id.clone(), SessionOpts::default())
             .await
             .expect("resume");
         let mut events = client.events(id.clone());
@@ -387,9 +387,8 @@ fn a_new_message_drops_a_question_left_from_before() {
 /// Opens the saved session again, as after restarting the program.
 async fn reopen(backend: &Arc<FakeBackend>, home: &std::path::Path, id: &SessionId) -> InProcess {
     let client = InProcess(Core::new(backend.clone()).with_home(home.to_owned()));
-    let mode = PermissionMode::default();
     client
-        .resume_session(id.clone(), mode, OnQuestion::Ask)
+        .resume_session(id.clone(), SessionOpts::default())
         .await
         .expect("resume");
     client

@@ -6,8 +6,7 @@ use async_trait::async_trait;
 use futures_util::StreamExt;
 use futures_util::stream::BoxStream;
 use yai_protocol::{
-    Answer, ApprovalId, Decision, Event, OnQuestion, PermissionMode, QuestionId, Session,
-    SessionId, SessionOpts, UserInput,
+    Answer, ApprovalId, Decision, Event, QuestionId, Session, SessionId, SessionOpts, UserInput,
 };
 
 use crate::{Core, CoreError};
@@ -15,12 +14,11 @@ use crate::{Core, CoreError};
 #[async_trait]
 pub trait CoreClient: Send + Sync {
     async fn start_session(&self, opts: SessionOpts) -> Result<SessionId, CoreError>;
-    /// Picks up a saved session, with the mode and question policy to use now.
+    /// Picks up a saved session, with the mode, policy and rules to use now.
     async fn resume_session(
         &self,
         id: SessionId,
-        mode: PermissionMode,
-        on_question: OnQuestion,
+        opts: SessionOpts,
     ) -> Result<SessionId, CoreError>;
     /// Saved sessions, the most recently used first.
     async fn sessions(&self) -> Result<Vec<Session>, CoreError>;
@@ -56,10 +54,9 @@ impl CoreClient for InProcess {
     async fn resume_session(
         &self,
         id: SessionId,
-        mode: PermissionMode,
-        on_question: OnQuestion,
+        opts: SessionOpts,
     ) -> Result<SessionId, CoreError> {
-        self.0.resume_session(id, mode, on_question)
+        self.0.resume_session(id, opts)
     }
 
     async fn sessions(&self) -> Result<Vec<Session>, CoreError> {
