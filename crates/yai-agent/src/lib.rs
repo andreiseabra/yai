@@ -34,6 +34,10 @@ pub trait Host: Send + Sync {
     fn push(&self, message: Message);
     fn emit(&self, event: Event);
     fn decide(&self, call: &ToolCall) -> PermissionRule;
+    /// The instructions of a skill, or one of its files.
+    fn skill(&self, _name: &str, _file: Option<&str>) -> Result<String, String> {
+        Err("there are no skills".into())
+    }
     /// Asks the user about a call that needs their answer.
     async fn approve(&self, call: &ToolCall) -> Decision;
     /// Puts questions to the user. `None` when there is nobody to answer,
@@ -122,6 +126,32 @@ pub fn tools() -> Vec<ToolDefinition> {
     tools
 }
 
+/// Offered only when the session has skills.
+pub fn skill_definition() -> ToolDefinition {
+    ToolDefinition {
+        name: "skill".into(),
+        description: "Read a skill's instructions before a task its description matches. With `file`, read one of the files it comes with.".into(),
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "name": { "type": "string", "description": "The skill's name." },
+                "file": { "type": "string", "description": "A file of the skill, as its instructions list it." },
+            },
+            "required": ["name"],
+            "additionalProperties": false,
+        }),
+        default_permission: PermissionRule::Allow,
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SkillCall {
+    name: String,
+    #[serde(default)]
+    file: Option<String>,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct TodoList {
@@ -196,7 +226,7 @@ async fn execute<H: Host>(
         return todo_write(&call.arguments);
     }
     // Nothing to ask about: running it only says what does exist.
-    let known = tools().iter().any(|tool| tool.name == call.name);
+    let known = call.name == "skill" || tools().iter().any(|tool| tool.name == call.name);
     let permission = if known {
         host.decide(call)
     } else {
@@ -223,6 +253,11 @@ async fn execute<H: Host>(
     }
     if host.interrupted() {
         return Err("interrupted by the user".into());
+    }
+    if call.name == "skill" {
+        let asked = SkillCall::deserialize(&call.arguments)
+            .map_err(|e| format!("invalid arguments: {e}"))?;
+        return host.skill(&asked.name, asked.file.as_deref());
     }
     let (workspace, name, args) = (workspace.clone(), call.name.clone(), call.arguments.clone());
     tokio::task::spawn_blocking(move || yai_tools::run(&workspace, &name, &args))

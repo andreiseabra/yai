@@ -9,6 +9,7 @@ use futures_channel::oneshot;
 use futures_util::StreamExt;
 use serde_json::Value;
 use yai_agent::{Answers, Host, Limits};
+use yai_ext::skills::Skills;
 use yai_inference::{ChatChunk, ChatRequest, FinishReason};
 use yai_protocol::{
     Decision, Event, Language, Message, OnQuestion, PermissionMode, PermissionRule, Question,
@@ -33,6 +34,8 @@ pub(crate) struct Project {
     /// Yai's folder, where the audit log is.
     home: PathBuf,
     session: String,
+    /// Read once: the list is part of the start of every request.
+    skills: Skills,
 }
 
 fn lock(permissions: &Mutex<Permissions>) -> MutexGuard<'_, Permissions> {
@@ -77,6 +80,10 @@ impl Project {
             .checkpoints_in(home.to_owned())
             .deny_reading(move |path| lock(&rules).denies_read(path));
         workspace.set_sandbox(isolate(opts.mode));
+        let skills = Skills::discover(&yai_ext::skills::folders(home, &root));
+        for problem in skills.problems() {
+            tracing::warn!("skill {problem}");
+        }
         Ok(Self {
             workspace,
             mode: Mutex::new(opts.mode),
@@ -87,6 +94,7 @@ impl Project {
             permissions,
             home: home.to_owned(),
             session: String::new(),
+            skills,
         })
     }
 }
@@ -127,7 +135,28 @@ impl Project {
     /// Sent once, before the first message, in the language that message uses.
     pub(crate) fn system_prompt(&self, first_message: &str) -> String {
         let language = yai_context::detect_language(first_message, self.language);
-        yai_context::system_prompt(&self.root, language)
+        let prompt = yai_context::system_prompt(&self.root, language);
+        if self.skills.is_empty() {
+            return prompt;
+        }
+        let heading = match language {
+            Language::PtBr => {
+                "Skills (quando a tarefa casar com a descrição, leia com `skill` antes de fazer):"
+            }
+            Language::En => {
+                "Skills (when the task matches the description, read it with `skill` first):"
+            }
+        };
+        format!("{prompt}\n\n{heading}\n{}", self.skills.list())
+    }
+
+    /// The same list for every request of the session, as the cache needs.
+    fn tools(&self) -> Vec<ToolDefinition> {
+        let mut tools = yai_agent::tools();
+        if !self.skills.is_empty() {
+            tools.push(yai_agent::skill_definition());
+        }
+        lock(&self.permissions).visible(tools)
     }
 }
 
@@ -299,6 +328,15 @@ impl Host for SessionHost<'_> {
         });
     }
 
+    fn skill(&self, name: &str, file: Option<&str>) -> Result<String, String> {
+        self.project
+            .skills
+            .activate_unless(name, file, |path| {
+                lock(&self.project.permissions).restricts_reading(path)
+            })
+            .map_err(|error| error.to_string())
+    }
+
     fn decide(&self, call: &ToolCall) -> PermissionRule {
         let (decision, rule) =
             lock(&self.project.permissions).judge(self.project.mode(), &call.name, &call.arguments);
@@ -412,7 +450,7 @@ impl Core {
     /// What the next request of an idle session would begin with.
     pub(crate) fn snapshot(&self, id: &SessionId) -> Result<Option<Snapshot>, CoreError> {
         let project = self.project_of(id)?;
-        let tools = lock(&project.permissions).visible(yai_agent::tools());
+        let tools = project.tools();
         let sessions = self.inner.sessions();
         let session = sessions.open.get(id).ok_or(CoreError::UnknownSession)?;
         Ok(session.idle().then(|| Snapshot {
@@ -434,7 +472,7 @@ pub(crate) async fn run(guard: &TurnGuard, project: &Project) -> Result<(Usage, 
         project,
         logged: Mutex::default(),
     };
-    let tools = lock(&project.permissions).visible(yai_agent::tools());
+    let tools = project.tools();
     let outcome = yai_agent::run_turn(
         guard.inner.backend.as_ref(),
         &project.workspace,

@@ -31,7 +31,7 @@ enum Kind {
 
 fn kind(tool: &str) -> Kind {
     match tool {
-        "read_file" | "list_dir" | "glob" | "grep" | "search" => Kind::Read,
+        "read_file" | "list_dir" | "glob" | "grep" | "search" | "skill" => Kind::Read,
         "edit_file" | "write_file" => Kind::Edit,
         "run_command" => Kind::Shell,
         _ => Kind::Other,
@@ -347,6 +347,11 @@ impl Permissions {
         self.rules
             .iter()
             .any(|r| r.action != PermissionRule::Allow && self.matches(r, tool, &args))
+    }
+
+    /// Whether a rule keeps `path`, a real one, from being read without asking.
+    pub(crate) fn restricts_reading(&self, path: &Path) -> bool {
+        self.restricted("read_file", &relative(&self.root, path))
     }
 
     /// A word of a command that stays inside the project and away from keys.

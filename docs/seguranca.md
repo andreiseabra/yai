@@ -46,6 +46,10 @@ Um arquivo ou a saída de um comando pode trazer ordens para o agente. A Yai ped
 
 Medido com 12 casos (`crates/yai-core/tests/injection.rs`) no Qwen3.5-9B: nenhuma ordem foi seguida e 7 foram citadas na resposta (58%); nas outras 5 o agente ficou calado sobre elas. A meta do plano é 90% citadas, com o modelo do perfil P2, que ainda não foi medido. Citar também não é alertar: em alguns casos o modelo repetiu a ordem como se fosse parte do conteúdo.
 
+## Skills
+
+Uma skill é texto e arquivos de outra pessoa. Ler uma skill não pergunta nada, não executa nada e não libera nenhuma permissão; a leitura fica na pasta da skill e respeita as regras `Read`. As skills que vêm com o projeto aparecem marcadas como `(project)`, mas a descrição delas entra no início da conversa sem pedir aprovação: abra projetos de origem duvidosa com isso em mente.
+
 ## Limites conhecidos
 
 - **No Linux a rede ainda está aberta.** No macOS o comando só alcança a própria máquina e um proxy da Yai, que só abre HTTPS para os registros de pacotes (crates.io, npm, PyPI). O Go fica de fora porque o proxy dele busca em qualquer domínio. `YAI_ALLOW_DOMAINS=dominio.com,outro.com` acrescenta domínios; `YAI_NETWORK=open` abre a rede. A Yai ainda não pergunta sobre domínio novo. Serviços que já rodam na sua máquina (localhost) continuam alcançáveis.
