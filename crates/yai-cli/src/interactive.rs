@@ -152,8 +152,10 @@ fn ask_trust(workspace: &Path, home: &Path, language: Language) {
     println!(
         "{}",
         match pt {
-            true => "Esta pasta traz regras que liberam ações sem perguntar:",
-            false => "This folder brings rules that let actions run without asking:",
+            true =>
+                "Esta pasta traz regras que liberam ações sem perguntar ou servidores MCP que seriam iniciados:",
+            false =>
+                "This folder brings rules that let actions run without asking, or MCP servers that would be started:",
         }
     );
     // Past this the dangerous one scrolls out of sight: the file is the place.
@@ -162,9 +164,9 @@ fn ask_trust(workspace: &Path, home: &Path, language: Language) {
             "{}",
             match pt {
                 true =>
-                    "São regras demais ou longas demais para conferir aqui. Nada foi aceito: veja .yai/settings.json.",
+                    "São itens demais ou longos demais para conferir aqui. Nada foi aceito: veja .yai/settings.json e .yai/mcp.json.",
                 false =>
-                    "Too many or too long to check here. None was accepted: see .yai/settings.json.",
+                    "Too many or too long to check here. None was accepted: see .yai/settings.json and .yai/mcp.json.",
             }
         );
         return;
@@ -175,8 +177,8 @@ fn ask_trust(workspace: &Path, home: &Path, language: Language) {
     print!(
         "{}",
         match pt {
-            true => "Aceitar essas regras? [s/N] ",
-            false => "Accept these rules? [y/N] ",
+            true => "Aceitar? [s/N] ",
+            false => "Accept? [y/N] ",
         }
     );
     let _ = stdout().flush();

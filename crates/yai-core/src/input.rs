@@ -222,6 +222,19 @@ impl Core {
         Ok(self.project_of(id)?.agents())
     }
 
+    /// Connects the session's MCP servers, once, before anything is sent.
+    pub async fn connect_mcp(&self, id: &SessionId) -> Result<(), CoreError> {
+        // A session without a project has no servers; the send says the rest.
+        if let Ok(project) = self.project_of(id) {
+            project.connect_mcp().await;
+        }
+        Ok(())
+    }
+
+    pub async fn mcp(&self, id: &SessionId) -> Result<String, CoreError> {
+        Ok(self.project_of(id)?.connect_mcp().await.status())
+    }
+
     /// What `YAI.md` holds; empty if there is none.
     pub fn memory(&self, id: &SessionId) -> Result<String, CoreError> {
         let path = self.memory_file(id)?;

@@ -33,6 +33,9 @@ fn one(command: &str) -> bool {
     if runs("yai") && has(&["skills"]) && has(&["add", "remove", "new"]) {
         return true;
     }
+    if runs("yai") && has(&["mcp"]) && has(&["add", "remove"]) {
+        return true;
+    }
     if runs("cargo") && has(&["install", "publish", "yank"]) {
         return true;
     }

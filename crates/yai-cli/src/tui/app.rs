@@ -733,6 +733,7 @@ impl App {
             Some(
                 core @ (Command::Memory
                 | Command::Agents
+                | Command::Mcp
                 | Command::Clear
                 | Command::Undo
                 | Command::Context

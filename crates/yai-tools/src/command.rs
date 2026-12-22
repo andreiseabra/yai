@@ -311,6 +311,14 @@ fn collect(
 
 /// Variables that usually hold a credential; the command does not need ours.
 /// `SSH_AUTH_SOCK` stays: it is a socket, and `git push` needs it.
+/// Our variables without the ones that look like credentials, for programs
+/// that are not ours.
+pub fn environment() -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
+    std::env::vars_os()
+        .filter(|(name, value)| !is_secret(&name.to_string_lossy(), &value.to_string_lossy()))
+        .collect()
+}
+
 fn is_secret(name: &str, value: &str) -> bool {
     let name = name.to_ascii_uppercase();
     if name == "SSH_AUTH_SOCK" || name.starts_with("GIT_AUTHOR_") {

@@ -11,6 +11,7 @@ publish = false
 workspace = true
 
 [dependencies]
+yai-mcp = { path = "../yai-mcp" }
 async-trait = "0.1.92"
 futures-channel = "0.3.34"
 futures-util = "0.3.34"

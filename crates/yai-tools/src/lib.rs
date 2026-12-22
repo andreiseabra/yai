@@ -14,6 +14,7 @@ mod search;
 mod syntax;
 
 pub use checkpoint::Checkpoint;
+pub use command::environment;
 pub use confine::{is_private_path, is_protected_path};
 
 use std::collections::HashMap;

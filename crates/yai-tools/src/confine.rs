@@ -19,6 +19,7 @@ pub(crate) const PRIVATE: &[&str] = &[
     ".password-store",
     ".yai/credentials",
     ".yai/trusted.json",
+    ".yai/mcp.json",
     ".yai/checkpoints",
     ".yai/audit.db",
     ".yai/audit.db-journal",
@@ -80,7 +81,7 @@ fn is_protected(relative: &Path) -> bool {
     parts.contains(&".git")
         || parts.windows(2).any(|pair| {
             pair[0] == ".yai"
-                && (matches!(pair[1], "hooks" | "skills" | "agents")
+                && (matches!(pair[1], "hooks" | "skills" | "agents" | "mcp.json")
                     || (pair[1].starts_with("settings") && pair[1].ends_with(".json")))
         })
 }

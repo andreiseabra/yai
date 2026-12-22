@@ -9,6 +9,7 @@ mod guarded;
 mod input;
 mod local;
 mod map;
+mod mcp;
 pub mod permissions;
 pub mod policy;
 mod reviewer;

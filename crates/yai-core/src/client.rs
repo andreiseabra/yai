@@ -61,6 +61,8 @@ pub trait CoreClient: Send + Sync {
     async fn memory(&self, id: SessionId) -> Result<String, CoreError>;
     /// The custom agents of the session, one per line.
     async fn agents(&self, id: SessionId) -> Result<String, CoreError>;
+    /// The MCP servers connected, one per line.
+    async fn mcp(&self, id: SessionId) -> Result<String, CoreError>;
     async fn remember(&self, id: SessionId, text: String) -> Result<(), CoreError>;
     /// The user's messages that can be gone back to.
     async fn turns(&self, id: SessionId) -> Result<Vec<PastTurn>, CoreError>;
@@ -93,6 +95,7 @@ impl CoreClient for InProcess {
     }
 
     async fn send(&self, id: SessionId, input: UserInput) -> Result<(), CoreError> {
+        self.0.connect_mcp(&id).await?;
         self.0.send(id, input)
     }
 
@@ -153,6 +156,10 @@ impl CoreClient for InProcess {
 
     async fn agents(&self, id: SessionId) -> Result<String, CoreError> {
         self.0.agents(&id)
+    }
+
+    async fn mcp(&self, id: SessionId) -> Result<String, CoreError> {
+        self.0.mcp(&id).await
     }
 
     async fn remember(&self, id: SessionId, text: String) -> Result<(), CoreError> {

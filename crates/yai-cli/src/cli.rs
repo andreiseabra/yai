@@ -18,8 +18,7 @@ pub const NOT_YET: [&str; 10] = [
 ];
 
 /// Commands that exist in the plan and do nothing yet.
-const SOON: [(&str, &str, &str); 4] = [
-    ("mcp", "Servidores MCP", "MCP servers"),
+const SOON: [(&str, &str, &str); 3] = [
     (
         "serve",
         "API para o app, o celular e acesso remoto",
@@ -276,6 +275,53 @@ pub fn command(language: Language) -> Command {
                 .subcommand(
                     sub("new", t("Criar um agente", "Create an agent"))
                         .arg(required("name", t("Nome", "Name"))),
+                ),
+        )
+        .subcommand(
+            sub("mcp", t("Servidores MCP", "MCP servers"))
+                .subcommand(sub("list", t("Listar", "List")))
+                .subcommand(
+                    sub("add", t("Adicionar um servidor", "Add a server"))
+                        .arg(required("name", t("Nome", "Name")))
+                        .arg(option("url", "URL", t("Endereço HTTP", "HTTP address")))
+                        .arg(
+                            option(
+                                "env",
+                                "VAR=VALUE",
+                                t("Variável nome=valor", "Variable name=value"),
+                            )
+                            .action(ArgAction::Append),
+                        )
+                        .arg(
+                            option(
+                                "header",
+                                "NAME=VALUE",
+                                t("Cabeçalho nome=valor", "Header name=value"),
+                            )
+                            .action(ArgAction::Append),
+                        )
+                        .arg(
+                            Arg::new("project")
+                                .long("project")
+                                .action(ArgAction::SetTrue)
+                                .help(t("Gravar no projeto", "Write to the project")),
+                        )
+                        .arg(
+                            Arg::new("command")
+                                .num_args(1..)
+                                .last(true)
+                                .help(t("Programa e argumentos", "Program and arguments")),
+                        ),
+                )
+                .subcommand(
+                    sub("remove", t("Remover um servidor", "Remove a server"))
+                        .arg(required("name", t("Nome", "Name")))
+                        .arg(
+                            Arg::new("project")
+                                .long("project")
+                                .action(ArgAction::SetTrue)
+                                .help(t("Do projeto", "The project's")),
+                        ),
                 ),
         )
         .subcommand(

@@ -11,6 +11,8 @@ use serde_json::Value;
 use yai_agent::{Answers, Host, Limits};
 use yai_ext::agents::{Agent, Agents, Permission};
 use yai_ext::skills::Skills;
+
+use crate::mcp::{Mcp, Servers};
 use yai_inference::{ChatChunk, ChatRequest, FinishReason};
 use yai_protocol::{
     Decision, Event, Language, Message, OnQuestion, PermissionMode, PermissionRule, Question,
@@ -39,6 +41,9 @@ pub(crate) struct Project {
     skills: Skills,
     /// Custom agents, for `task`.
     agents: Agents,
+    /// The servers to speak MCP with, and the connections once made.
+    mcp_servers: Servers,
+    mcp: tokio::sync::OnceCell<Mcp>,
     /// The language of the list the model was given.
     skills_language: OnceLock<Language>,
 }
@@ -93,6 +98,7 @@ impl Project {
         for problem in agents.problems() {
             tracing::warn!("agent {problem}");
         }
+        let mcp_servers = crate::mcp::configured(&root, home);
         Ok(Self {
             workspace,
             mode: Mutex::new(opts.mode),
@@ -105,6 +111,8 @@ impl Project {
             session: String::new(),
             skills,
             agents,
+            mcp_servers,
+            mcp: tokio::sync::OnceCell::new(),
             skills_language: OnceLock::new(),
         })
     }
@@ -155,6 +163,17 @@ impl Project {
             };
             prompt = format!("{prompt}\n\n{heading}\n{}", self.agents.list());
         }
+        if let Some(listing) = self.mcp.get().and_then(Mcp::listing) {
+            let heading = match language {
+                Language::PtBr => {
+                    "Ferramentas MCP (veja os argumentos com `tool_search`, chame com `mcp_call`):"
+                }
+                Language::En => {
+                    "MCP tools (see their arguments with `tool_search`, call with `mcp_call`):"
+                }
+            };
+            prompt = format!("{prompt}\n\n{heading}\n{listing}");
+        }
         if self.skills.is_empty() {
             return prompt;
         }
@@ -181,8 +200,34 @@ impl Project {
         if !self.skills.is_empty() {
             tools.push(yai_agent::skill_definition());
         }
+        if let Some(mcp) = self.mcp.get() {
+            tools.extend(mcp.definitions());
+        }
         lock(&self.permissions).visible(tools)
     }
+
+    /// Once per session, before the first request.
+    pub(crate) async fn connect_mcp(&self) -> &Mcp {
+        self.mcp
+            .get_or_init(|| Mcp::connect(self.mcp_servers.clone()))
+            .await
+    }
+}
+
+fn is_external(project: &Project, name: &str) -> bool {
+    project
+        .mcp
+        .get()
+        .is_some_and(|mcp| name == "tool_search" || mcp.has(name))
+}
+
+async fn external(project: &Project, call: &ToolCall) -> Result<String, String> {
+    let mcp = project.connect_mcp().await;
+    if call.name == "tool_search" {
+        let query = call.arguments["query"].as_str().unwrap_or_default();
+        return Ok(mcp.search(query));
+    }
+    mcp.call(&call.name, &call.arguments).await
 }
 
 /// One line for the approval card, without anything that could drive a terminal.
@@ -190,6 +235,13 @@ fn summary(call: &ToolCall) -> String {
     let subject = ["cmd", "path", "pattern", "query", "agent", "prompt"]
         .iter()
         .find_map(|key| call.arguments.get(key)?.as_str());
+    // What is about to be sent to another program is shown whole, or as much
+    // as fits.
+    let sent = call
+        .name
+        .starts_with("mcp__")
+        .then(|| call.arguments.to_string());
+    let subject = sent.as_deref().or(subject);
     let line = match subject {
         Some(subject) => format!("{}: {subject}", call.name),
         None => call.name.clone(),
@@ -229,6 +281,14 @@ impl SessionHost<'_> {
             .iter()
             .find_map(|key| call.arguments.get(key)?.as_str())
             .unwrap_or_default();
+        let sent = call.name.starts_with("mcp__").then(|| {
+            call.arguments
+                .to_string()
+                .chars()
+                .take(500)
+                .collect::<String>()
+        });
+        let subject = sent.as_deref().unwrap_or(subject);
         // The same command does something else in another folder.
         let mut subject = subject.to_owned();
         if call.name == "run_command" {
@@ -377,6 +437,14 @@ impl Host for SessionHost<'_> {
 
     async fn task(&self, agent: Option<&str>, prompt: &str) -> Result<String, String> {
         subagent::run(self, agent, prompt).await
+    }
+
+    fn is_external(&self, name: &str) -> bool {
+        is_external(self.project, name)
+    }
+
+    async fn external(&self, call: &ToolCall) -> Result<String, String> {
+        external(self.project, call).await
     }
 
     fn skill(&self, name: &str, file: Option<&str>) -> Result<String, String> {
@@ -679,7 +747,13 @@ mod subagent {
         fn decide(&self, call: &ToolCall) -> PermissionRule {
             let call = &marked(call);
             let own = self.asks_for(&call.name);
-            if !self.allowed.contains(&call.name) || own == Some(Permission::Deny) {
+            let listed = self.allowed.contains(&call.name)
+                || call.name.starts_with("mcp__")
+                    && self
+                        .agent
+                        .and_then(|a| a.tools.as_ref())
+                        .is_some_and(|tools| tools.contains(&call.name));
+            if !listed || own == Some(Permission::Deny) {
                 self.parent.log(call, false, "not a tool of this agent");
                 return PermissionRule::Deny;
             }
@@ -715,6 +789,14 @@ mod subagent {
             self.parent.skill(name, file)
         }
 
+        fn is_external(&self, name: &str) -> bool {
+            self.parent.is_external(name)
+        }
+
+        async fn external(&self, call: &ToolCall) -> Result<String, String> {
+            self.parent.external(call).await
+        }
+
         fn interrupted(&self) -> bool {
             self.parent.interrupted()
         }
@@ -740,12 +822,14 @@ mod subagent {
             .map_or(READ_ONLY.to_vec(), |tools| {
                 tools.iter().map(String::as_str).collect()
             });
+        let uses_mcp = wanted.iter().any(|name| name.starts_with("mcp__"));
         let tools: Vec<_> = project
             .tools()
             .into_iter()
             .filter(|tool| {
                 !matches!(tool.name.as_str(), "task" | "ask_user")
-                    && wanted.contains(&tool.name.as_str())
+                    && (wanted.contains(&tool.name.as_str())
+                        || uses_mcp && matches!(tool.name.as_str(), "tool_search" | "mcp_call"))
             })
             .collect();
         let language = yai_context::detect_language(prompt, project.language);

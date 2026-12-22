@@ -31,7 +31,8 @@ enum Kind {
 
 fn kind(tool: &str) -> Kind {
     match tool {
-        "read_file" | "list_dir" | "glob" | "grep" | "search" | "skill" | "task" => Kind::Read,
+        "read_file" | "list_dir" | "glob" | "grep" | "search" | "skill" | "task"
+        | "tool_search" => Kind::Read,
         "edit_file" | "write_file" => Kind::Edit,
         "run_command" => Kind::Shell,
         _ => Kind::Other,
@@ -120,7 +121,17 @@ impl Rule {
         match &self.target {
             Target::Kind(target) => *target == kind(tool),
             // `Task(name)` is about the subagents.
-            Target::Tool(name) => name == tool || (name == "Task" && tool == "task"),
+            Target::Tool(name) => {
+                name == tool
+                    || (name == "Task" && tool == "task")
+                    // `mcp__server` and `Mcp(…)` are about MCP's tools.
+                    || (name == "Mcp" && tool.starts_with("mcp__"))
+                    || (name.starts_with("mcp__")
+                        && (name.contains('*') && command_matches(name, tool)
+                            // `mcp__server` alone is all of its tools.
+                            || name.matches("__").count() == 1
+                                && tool.strip_prefix(name.as_str()).is_some_and(|r| r.starts_with("__"))))
+            }
         }
     }
 }
@@ -447,6 +458,14 @@ impl Permissions {
             } else {
                 paths.iter().all(|p| exact.is_match(p))
             };
+        }
+        if let Some(called) = tool.strip_prefix("mcp__") {
+            // `server` or `server__tool`.
+            return command_matches(spec, called)
+                || !spec.contains("__")
+                    && called
+                        .strip_prefix(spec)
+                        .is_some_and(|r| r.starts_with("__"));
         }
         if tool == "task" {
             return args.get("agent").and_then(Value::as_str) == Some(spec);
@@ -791,7 +810,8 @@ fn approved(root: &Path, user_dir: &Path) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// The `allow` rules the folder brings that the user has not accepted.
+/// The `allow` rules and MCP servers the folder brings that the user has not
+/// accepted.
 pub fn pending(workspace: &Path, user_dir: &Path) -> Result<Vec<String>, PermissionError> {
     let project = workspace.join(".yai");
     // The user's own folder, seen as a project, is already theirs.
@@ -810,6 +830,15 @@ pub fn pending(workspace: &Path, user_dir: &Path) -> Result<Vec<String>, Permiss
             if !approved.contains(&rule) && !waiting.contains(&rule) {
                 waiting.push(rule);
             }
+        }
+    }
+    // Its MCP servers are programs that would start by themselves.
+    // A broken file starts nothing, and must not hide the rules above.
+    let servers = yai_mcp::read(&project.join("mcp.json")).unwrap_or_default();
+    for (name, server) in &servers {
+        let asked = crate::mcp::approval(name, server);
+        if !approved.contains(&asked) {
+            waiting.push(asked);
         }
     }
     Ok(waiting)
@@ -881,5 +910,32 @@ mod plan_mode_tests {
         assert_eq!(decide(plan, "write_file", written), PermissionRule::Allow);
         let ls = json!({"cmd": "ls"});
         assert_eq!(decide(plan, "run_command", ls), PermissionRule::Allow);
+    }
+}
+
+#[cfg(test)]
+mod mcp_rule_tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn mcp_rules_take_wildcards_and_a_tool_rule_covers_only_it() {
+        let base = std::env::temp_dir().join(format!("yai-mcp-rules-{}", std::process::id()));
+        let (root, home) = (base.join("project"), base.join("yai"));
+        std::fs::create_dir_all(&root).expect("dir");
+        std::fs::create_dir_all(&home).expect("dir");
+        std::fs::write(
+            home.join("settings.json"),
+            r#"{"permissions":{"deny":["Mcp(a__*)","mcp__b__*","Mcp(c)"],"allow":["mcp__d__get"]}}"#,
+        )
+        .expect("write");
+        let rules = Permissions::load(&root, &home).expect("rules");
+        let decide = |tool: &str| rules.decide(PermissionMode::Manual, tool, &json!({}));
+        for denied in ["mcp__a__x", "mcp__b__x", "mcp__c__x"] {
+            assert_eq!(decide(denied), PermissionRule::Deny, "{denied}");
+        }
+        assert_eq!(decide("mcp__d__get"), PermissionRule::Allow);
+        assert_eq!(decide("mcp__d__get__delete"), PermissionRule::Ask);
     }
 }

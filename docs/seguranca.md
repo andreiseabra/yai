@@ -56,6 +56,12 @@ Uma skill é texto e arquivos de outra pessoa. Ler uma skill não pergunta nada,
 
 A ferramenta `task` abre uma conversa nova com menos ferramentas. Vale o mesmo modo, as mesmas regras, aprovações e registro da conversa principal; um agente personalizado só consegue tirar permissões, nunca acrescentar. Sem um agente, o subagente só lê.
 
+## Servidores MCP
+
+Os de um projeto (`.yai/mcp.json`) só iniciam depois que você os aceita, e qualquer mudança pergunta de novo. Eles recebem o ambiente sem as variáveis que parecem chaves (mais o que o `mcp.json` declarar); os seus iniciam na pasta da Yai, não no projeto. Toda chamada pede aprovação, salvo regra sua, e o que o servidor responde é tratado como dado.
+
+Limites: o servidor roda fora do sandbox, e a aprovação vale para a configuração, não para o conteúdo dos arquivos que ela executa. Se o projeto mudar o script, ele roda sem nova pergunta.
+
 ## Limites conhecidos
 
 - **No Linux a rede ainda está aberta.** No macOS o comando só alcança a própria máquina e um proxy da Yai, que só abre HTTPS para os registros de pacotes (crates.io, npm, PyPI). O Go fica de fora porque o proxy dele busca em qualquer domínio. `YAI_ALLOW_DOMAINS=dominio.com,outro.com` acrescenta domínios; `YAI_NETWORK=open` abre a rede. A Yai ainda não pergunta sobre domínio novo. Serviços que já rodam na sua máquina (localhost) continuam alcançáveis.

@@ -115,7 +115,7 @@ fn parse(path: &Path) -> Result<Agent, String> {
         .iter()
         .flatten()
         .chain(front.permissions.keys())
-        .find(|tool| !TOOLS.contains(&tool.as_str()));
+        .find(|tool| !TOOLS.contains(&tool.as_str()) && !tool.starts_with("mcp__"));
     if let Some(tool) = unknown {
         return Err(format!("there is no tool `{}`", visible(tool)));
     }

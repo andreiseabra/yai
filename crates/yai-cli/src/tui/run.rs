@@ -183,6 +183,14 @@ pub async fn run(
                     Ok(list) => app.note(&list),
                     Err(error) => app.note(&error.to_string()),
                 },
+                Action::Command(Command::Mcp) => match client.mcp(id.clone()).await {
+                    Ok(list) if list.is_empty() => app.note(match language {
+                        Language::PtBr => "Nenhum servidor MCP. Adicione com `yai mcp add`.",
+                        Language::En => "No MCP servers. Add one with `yai mcp add`.",
+                    }),
+                    Ok(list) => app.note(&list),
+                    Err(error) => app.note(&error.to_string()),
+                },
                 Action::Command(Command::Clear) => {
                     let mut opts = again.clone();
                     opts.mode = app.mode;

@@ -34,6 +34,14 @@ pub trait Host: Send + Sync {
     fn push(&self, message: Message);
     fn emit(&self, event: Event);
     fn decide(&self, call: &ToolCall) -> PermissionRule;
+    /// Tools that come from outside, as MCP's.
+    async fn external(&self, _call: &ToolCall) -> Result<String, String> {
+        Err("there are no such tools here".into())
+    }
+    /// Whether a call is one of them.
+    fn is_external(&self, _name: &str) -> bool {
+        false
+    }
     /// Runs a subagent and gives back its answer.
     async fn task(&self, _agent: Option<&str>, _prompt: &str) -> Result<String, String> {
         Err("there are no subagents here".into())
@@ -150,6 +158,13 @@ fn task_definition() -> ToolDefinition {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct McpCall {
+    name: String,
+    arguments: Value,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct TaskCall {
     prompt: String,
     #[serde(default)]
@@ -255,8 +270,28 @@ async fn execute<H: Host>(
     if call.name == "todo_write" {
         return todo_write(&call.arguments);
     }
+    // A tool looked up is called by name through this; what is judged, asked
+    // about and written down is the tool itself.
+    let inner;
+    let call = if call.name == "mcp_call" {
+        let asked =
+            McpCall::deserialize(&call.arguments).map_err(|e| format!("invalid arguments: {e}"))?;
+        if !host.is_external(&asked.name) || asked.name == "tool_search" {
+            return Err("there is no such MCP tool; look it up with tool_search".into());
+        }
+        inner = ToolCall {
+            id: call.id.clone(),
+            name: asked.name,
+            arguments: asked.arguments,
+        };
+        &inner
+    } else {
+        call
+    };
+    let external = host.is_external(&call.name);
     // Nothing to ask about: running it only says what does exist.
-    let known = call.name == "skill" || tools().iter().any(|tool| tool.name == call.name);
+    let known =
+        external || call.name == "skill" || tools().iter().any(|tool| tool.name == call.name);
     let permission = if known {
         host.decide(call)
     } else {
@@ -283,6 +318,9 @@ async fn execute<H: Host>(
     }
     if host.interrupted() {
         return Err("interrupted by the user".into());
+    }
+    if external {
+        return host.external(call).await;
     }
     if call.name == "task" {
         let asked = TaskCall::deserialize(&call.arguments)

@@ -195,6 +195,7 @@ fn own_files(root: &Path) -> Vec<PathBuf> {
         "agents",
         "settings.json",
         "settings.local.json",
+        "mcp.json",
     ]
     .iter()
     .map(|name| root.join(".yai").join(name))

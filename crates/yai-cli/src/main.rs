@@ -9,6 +9,7 @@ mod config;
 mod doctor;
 mod headless;
 mod interactive;
+mod mcp;
 mod models;
 mod server;
 mod skills;
@@ -161,6 +162,7 @@ fn dispatch(matches: &ArgMatches, language: Language) -> ExitCode {
         Some(("audit", sub)) => return audit::run(sub, language),
         Some(("skills", sub)) => return skills::run(sub, language),
         Some(("agents", sub)) => return agents::run(sub),
+        Some(("mcp", sub)) => return mcp::run(sub, language),
         Some(("config", sub)) => {
             if let Some(("set", m)) = sub.subcommand() {
                 let text = |name: &str| m.get_one::<String>(name).cloned().unwrap_or_default();

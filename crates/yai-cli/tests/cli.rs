@@ -53,7 +53,6 @@ fn help_is_in_portuguese_unless_english_is_asked_for() {
 fn what_is_not_ready_says_so_instead_of_doing_something_else() {
     for args in [
         &["serve"][..],
-        &["mcp", "list"],
         &["--connect", "http://x", "hw"],
         &["--permission-mode", "plan", "hw"],
     ] {
@@ -385,6 +384,43 @@ fn agents_are_created_and_listed() {
     assert!(text(&yai(&["agents"], &envs).stdout).contains("- revisor:"));
     assert_eq!(
         yai(&["agents", "new", "revisor"], &envs).status.code(),
+        Some(1)
+    );
+}
+
+#[test]
+fn mcp_servers_are_added_listed_and_removed() {
+    let home = std::env::temp_dir().join(format!("yai-cli-mcp-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    let envs = [("YAI_HOME", home.to_str().expect("path"))];
+    let add = [
+        "mcp",
+        "add",
+        "files",
+        "--env",
+        "TOKEN=abc",
+        "--",
+        "npx",
+        "-y",
+        "server",
+    ];
+    assert_eq!(yai(&add, &envs).status.code(), Some(0));
+    let url = ["mcp", "add", "web", "--url", "https://example.com/mcp"];
+    assert_eq!(yai(&url, &envs).status.code(), Some(0));
+    let listed = text(&yai(&["mcp", "list"], &envs).stdout);
+    assert!(listed.contains("- files: npx -y server"), "{listed}");
+    assert!(
+        listed.contains("- web: https://example.com/mcp"),
+        "{listed}"
+    );
+    // Secrets are not printed.
+    assert!(!listed.contains("abc"));
+    assert_eq!(
+        yai(&["mcp", "remove", "files"], &envs).status.code(),
+        Some(0)
+    );
+    assert_eq!(
+        yai(&["mcp", "remove", "files"], &envs).status.code(),
         Some(1)
     );
 }

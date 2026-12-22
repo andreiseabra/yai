@@ -9,3 +9,29 @@ publish = false
 
 [lints]
 workspace = true
+
+[dependencies]
+futures-util = "0.3.34"
+http = "1"
+http-body-util = "0.1.5"
+# Not the reqwest transport of `rmcp`: it brings Unicode-3.0 crates.
+hyper = { version = "1.13.1", default-features = false, features = ["client", "http1"] }
+hyper-rustls = { version = "0.27.11", default-features = false, features = ["http1", "ring", "tls12", "rustls-platform-verifier"] }
+hyper-util = { version = "0.1.22", default-features = false, features = ["client", "client-legacy", "http1", "tokio"] }
+# 3.11 and later depend on a Unicode-3.0 crate.
+rmcp = { version = "~3.10", default-features = false, features = [
+    "client",
+    "transport-child-process",
+    "transport-streamable-http-client",
+] }
+process-wrap = { version = "10", features = ["tokio1", "process-group", "job-object"] }
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sse-stream = "0.2"
+tokio = { version = "1.55.0", features = ["process", "time"] }
+
+[dev-dependencies]
+# 3.11 and later depend on a Unicode-3.0 crate.
+rmcp = { version = "~3.10", default-features = false, features = ["client", "server"] }
+tokio = { version = "1.55.0", features = ["io-util", "macros", "net", "rt-multi-thread"] }

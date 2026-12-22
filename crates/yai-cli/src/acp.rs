@@ -239,6 +239,8 @@ impl Server {
                 if self.cancelled().contains(&id.0) {
                     return Ok(PromptResponse::new(StopReason::Cancelled));
                 }
+                // An unknown session is reported by the send.
+                let _ = self.client.0.connect_mcp(&id).await;
                 self.client
                     .0
                     .send_attached(id.clone(), UserInput { text }, &attached)
