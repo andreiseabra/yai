@@ -4,6 +4,7 @@ mod agent;
 mod client;
 mod compact;
 pub mod config;
+mod guarded;
 mod input;
 mod local;
 mod map;

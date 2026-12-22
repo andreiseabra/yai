@@ -489,3 +489,51 @@ fn leaving_the_sandbox_is_always_asked_whatever_the_rules_say() {
     check(&p, Manual, out("rm -rf x"), Deny);
     assert_eq!(p.pattern_for("run_command", &out("docker ps").1), None);
 }
+
+#[test]
+fn some_actions_are_asked_even_with_a_rule_that_allows_them() {
+    let p = rules(&[(Allow, "Shell"), (Deny, "Shell(sudo reboot)")]);
+    for cmd in [
+        "git push --force",
+        "git push -f origin main",
+        "git push origin +main",
+        "git push origin --delete old",
+        "git push origin :old",
+        "git -C . push --force-with-lease",
+        "FOO=1 git push --force",
+        "cargo build && git push -fu origin x",
+        "git filter-branch --all",
+        "sudo apt install x",
+        "brew install wget",
+        "apt-get install -y x",
+        "npm install -g typescript",
+        "cargo install ripgrep",
+        "cargo publish",
+        "npm publish",
+        "rm -rf /",
+        "rm -rf ~",
+        "rm -r .",
+        "rm -rf ../other",
+        "bash -c 'git push --force'",
+    ] {
+        for mode in [Manual, AcceptEdits, Auto] {
+            check(&p, mode, shell(cmd), Ask);
+        }
+        check(&p, DontAsk, shell(cmd), Deny);
+        // Full access runs it; the audit log marks it (task 04.10).
+        check(&p, FullAccess, shell(cmd), Allow);
+    }
+    for cmd in [
+        "git push origin main",
+        "rm -rf target",
+        "npm install",
+        "git commit -m force",
+    ] {
+        check(&p, Manual, shell(cmd), Allow);
+    }
+    check(&p, Manual, shell("sudo reboot"), Deny);
+    assert_eq!(
+        p.pattern_for("run_command", &json!({"cmd": "git push --force"})),
+        None
+    );
+}

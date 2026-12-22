@@ -6,6 +6,10 @@ Este documento cresce com a Etapa 04. O desenho completo está em `docs/plano/10
 
 As regras `allow` de `.yai/settings.json` e `.yai/settings.local.json` só valem depois do seu OK, dado na abertura da interface. Regra nova pergunta de novo. As aprovações ficam em `~/.yai/trusted.json`. `deny` e `ask` do projeto valem sempre.
 
+## Sempre confirmados
+
+Mesmo com uma regra `allow` ou no modo Automático, a Yai pergunta antes de: `git push` forçado ou que apaga branch, reescrita de histórico, instalar no sistema (`sudo`, `brew`, `apt`, `-g`, `cargo install`), publicar pacote e apagar a raiz do projeto ou algo fora dele. É uma proteção contra engano pelo texto do comando; quem segura de verdade é o isolamento.
+
 ## Acesso total e política do computador
 
 O Acesso total aparece com uma faixa vermelha. Um administrador pode desativá-lo com `{"disableFullAccess": true}` em `/etc/yai/policy.json` (Linux), `/Library/Application Support/Yai/policy.json` (macOS) ou `%ProgramData%\Yai\policy.json` (Windows). Um arquivo de política que não pode ser lido também desativa.

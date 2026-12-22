@@ -516,6 +516,17 @@ impl Permissions {
                 };
             }
         }
+        let guarded = kind(tool) == Kind::Shell
+            && args
+                .get("cmd")
+                .and_then(Value::as_str)
+                .is_some_and(crate::guarded::must_confirm);
+        if guarded && mode != PermissionMode::FullAccess {
+            return match mode {
+                PermissionMode::DontAsk | PermissionMode::Plan => PermissionRule::Deny,
+                _ => PermissionRule::Ask,
+            };
+        }
         // Outside the sandbox nothing holds the command back: no rule or mode
         // short of full access lets it run without the user seeing it.
         if outside_sandbox(args) && mode != PermissionMode::FullAccess {
@@ -595,7 +606,11 @@ impl Permissions {
     pub fn pattern_for(&self, tool: &str, args: &Value) -> Option<String> {
         // The rule would not say whether the command stays running, and none
         // is ever remembered for leaving the sandbox.
-        if args.get("background") == Some(&Value::Bool(true)) || outside_sandbox(args) {
+        let guarded = args
+            .get("cmd")
+            .and_then(Value::as_str)
+            .is_some_and(crate::guarded::must_confirm);
+        if args.get("background") == Some(&Value::Bool(true)) || outside_sandbox(args) || guarded {
             return None;
         }
         match kind(tool) {
