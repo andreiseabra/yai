@@ -1,0 +1,288 @@
+//! Commands and global options (`docs/plano/12-cli.md` §3), in the user's language.
+
+use clap::{Arg, ArgAction, Command};
+use yai_protocol::Language;
+
+/// Global options that exist in the plan and do nothing yet.
+pub const NOT_YET: [&str; 10] = [
+    "profile",
+    "permission-mode",
+    "allowed-tools",
+    "disallowed-tools",
+    "add-dir",
+    "connect",
+    "bare",
+    "verbose",
+    "continue",
+    "resume",
+];
+
+/// Commands that exist in the plan and do nothing yet.
+const SOON: [(&str, &str, &str); 10] = [
+    (
+        "exec",
+        "Rodar sem interface, para scripts",
+        "Run without an interface, for scripts",
+    ),
+    ("mcp", "Servidores MCP", "MCP servers"),
+    ("skills", "Skills", "Skills"),
+    ("agents", "Agentes personalizados", "Custom agents"),
+    (
+        "acp",
+        "Servidor para editores (ACP)",
+        "Server for editors (ACP)",
+    ),
+    (
+        "serve",
+        "API para o app, o celular e acesso remoto",
+        "API for the app, the phone and remote use",
+    ),
+    ("pair", "Parear o celular", "Pair a phone"),
+    ("eval", "Avaliações", "Evaluations"),
+    (
+        "config",
+        "Ver e mudar a configuração",
+        "Read and change settings",
+    ),
+    ("doctor", "Diagnóstico", "Diagnosis"),
+];
+
+pub fn command(language: Language) -> Command {
+    let t = move |pt: &'static str, en: &'static str| match language {
+        Language::PtBr => pt,
+        Language::En => en,
+    };
+    let flag = |name: &'static str, help| {
+        Arg::new(name)
+            .long(name)
+            .global(true)
+            .action(ArgAction::SetTrue)
+            .help(help)
+    };
+    let option = |name: &'static str, value: &'static str, help| {
+        Arg::new(name)
+            .long(name)
+            .global(true)
+            .value_name(value)
+            .help(help)
+    };
+    let required = |name: &'static str, help| Arg::new(name).required(true).help(help);
+    let sub = |name: &'static str, about| Command::new(name).about(about);
+
+    let mut root = Command::new("yai")
+        .about(t(
+            "Yai: agente de código local, no seu computador.",
+            "Yai: a local coding agent, on your computer.",
+        ))
+        .version(env!("CARGO_PKG_VERSION"))
+        .arg(Arg::new("prompt").help(t("Primeiro pedido", "First request")))
+        .arg(option("model", "ID", t("Modelo a usar", "Model to use")))
+        .arg(option(
+            "profile",
+            "ID",
+            t("Perfil de hardware", "Hardware profile"),
+        ))
+        .arg(
+            option(
+                "permission-mode",
+                t("MODO", "MODE"),
+                t(
+                    "plan, manual, acceptEdits, auto, dontAsk ou fullAccess",
+                    "plan, manual, acceptEdits, auto, dontAsk or fullAccess",
+                ),
+            )
+            .value_parser(|text: &str| {
+                yai_core::config::parse_mode(text).ok_or("unknown permission mode")
+            }),
+        )
+        .arg(option(
+            "allowed-tools",
+            t("LISTA", "LIST"),
+            t("Liberar ferramentas", "Allow tools"),
+        ))
+        .arg(option(
+            "disallowed-tools",
+            t("LISTA", "LIST"),
+            t("Proibir ferramentas", "Forbid tools"),
+        ))
+        .arg(option(
+            "add-dir",
+            t("PASTA", "DIR"),
+            t("Outra pasta de trabalho", "Another work folder"),
+        ))
+        .arg(option(
+            "connect",
+            "URL",
+            t("Usar um yai-server já rodando", "Use a running yai-server"),
+        ))
+        .arg(
+            option("lang", t("IDIOMA", "LANG"), t("pt-BR ou en", "pt-BR or en")).value_parser(
+                |text: &str| yai_core::config::parse_language(text).ok_or("expected pt-BR or en"),
+            ),
+        )
+        .arg(flag(
+            "bare",
+            t(
+                "Sem extensões nem memória do projeto",
+                "No extensions or project memory",
+            ),
+        ))
+        .arg(flag("verbose", t("Mais detalhes", "More detail")))
+        .arg(
+            flag(
+                "continue",
+                t("Continuar a última sessão", "Continue the last session"),
+            )
+            .short('c'),
+        )
+        .arg(
+            option(
+                "resume",
+                "ID",
+                t("Continuar uma sessão", "Continue a session"),
+            )
+            .num_args(0..=1),
+        )
+        .subcommand(sub(
+            "hw",
+            t("Hardware e perfil escolhido", "Hardware and chosen profile"),
+        ))
+        .subcommand(
+            sub(
+                "chat",
+                t(
+                    "Uma pergunta ao modelo (provisório)",
+                    "One question to the model (provisional)",
+                ),
+            )
+            .arg(required("text", t("A pergunta", "The question"))),
+        )
+        .subcommand(
+            sub(
+                "server",
+                t("llama-server (provisório)", "llama-server (provisional)"),
+            )
+            .subcommand_required(true)
+            .subcommand(sub("install", t("Baixar", "Download")))
+            .subcommand(
+                sub("start", t("Rodar um modelo", "Run a model"))
+                    .arg(required("id", t("Modelo", "Model"))),
+            ),
+        )
+        .subcommand(
+            sub("models", t("Gerenciar modelos", "Manage models"))
+                .subcommand_required(true)
+                .subcommand(sub("list", t("Listar", "List")))
+                .subcommand(
+                    sub("pull", t("Baixar", "Download")).arg(required("id", t("Modelo", "Model"))),
+                )
+                .subcommand(
+                    sub("import", t("Usar um arquivo GGUF", "Use a GGUF file"))
+                        .arg(required("file", t("Arquivo", "File"))),
+                )
+                .subcommand(
+                    sub("rm", t("Apagar", "Delete")).arg(required("id", t("Modelo", "Model"))),
+                )
+                .subcommand(sub(
+                    "bench",
+                    t("Medir velocidade (em breve)", "Measure speed (coming soon)"),
+                )),
+        );
+    for (name, pt, en) in SOON {
+        // Takes anything, so that the answer is "coming soon" and not a usage error.
+        let rest = Arg::new("rest")
+            .num_args(0..)
+            .trailing_var_arg(true)
+            .allow_hyphen_values(true)
+            .hide(true);
+        let soon = t("(em breve)", "(coming soon)");
+        root = root.subcommand(
+            Command::new(name)
+                .about(format!("{} {soon}", t(pt, en)))
+                .arg(rest),
+        );
+    }
+    root = root
+        .disable_help_flag(true)
+        .disable_version_flag(true)
+        .disable_help_subcommand(true)
+        .arg(
+            Arg::new("help")
+                .short('h')
+                .long("help")
+                .global(true)
+                .action(ArgAction::Help)
+                .help(t("Mostrar a ajuda", "Show help")),
+        )
+        .arg(
+            Arg::new("version")
+                .short('V')
+                .long("version")
+                .action(ArgAction::Version)
+                .help(t("Mostrar a versão", "Show the version")),
+        );
+    headings(root, "yai", language)
+}
+
+/// Clap writes its headings in English only: give each command its own.
+fn headings(command: Command, path: &str, language: Language) -> Command {
+    let [usage, commands, arguments, options, placeholder, one] = match language {
+        Language::PtBr => [
+            "Uso",
+            "Comandos",
+            "Argumentos",
+            "Opções",
+            "[OPÇÕES]",
+            "COMANDO",
+        ],
+        Language::En => [
+            "Usage",
+            "Commands",
+            "Arguments",
+            "Options",
+            "[OPTIONS]",
+            "COMMAND",
+        ],
+    };
+    let mut line = format!("{path} {placeholder}");
+    let mut template = "{about}\n\n".to_owned();
+    let has_commands = command.get_subcommands().next().is_some();
+    let positionals: Vec<_> = command
+        .get_positionals()
+        .filter(|a| !a.is_hide_set())
+        .map(|a| {
+            let name = a.get_id().as_str().to_uppercase();
+            if a.is_required_set() {
+                format!("<{name}>")
+            } else {
+                format!("[{name}]")
+            }
+        })
+        .collect();
+    for name in &positionals {
+        line = format!("{line} {name}");
+    }
+    if has_commands {
+        line = format!("{line} [{one}]");
+        template.push_str(&format!(
+            "{usage}: {{usage}}\n\n{commands}:\n{{subcommands}}\n\n"
+        ));
+    } else {
+        template.push_str(&format!("{usage}: {{usage}}\n\n"));
+    }
+    if !positionals.is_empty() {
+        template.push_str(&format!("{arguments}:\n{{positionals}}\n\n"));
+    }
+    template.push_str(&format!("{options}:\n{{options}}"));
+
+    let names: Vec<String> = command
+        .get_subcommands()
+        .map(|c| c.get_name().to_owned())
+        .collect();
+    let mut command = command.help_template(template).override_usage(line);
+    for name in names {
+        let path = format!("{path} {name}");
+        command = command.mut_subcommand(name, |c| headings(c, &path, language));
+    }
+    command
+}

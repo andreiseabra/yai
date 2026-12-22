@@ -1,0 +1,88 @@
+use std::fs;
+use std::path::PathBuf;
+
+use yai_core::config::Config;
+use yai_protocol::{Language, PermissionMode};
+
+fn folders(name: &str, user: &str, project: &str) -> (PathBuf, PathBuf) {
+    let base = std::env::temp_dir().join(format!("yai-config-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let (home, root) = (base.join("home"), base.join("project"));
+    fs::create_dir_all(&home).expect("dir");
+    fs::create_dir_all(root.join(".yai")).expect("dir");
+    fs::write(home.join("config.toml"), user).expect("write");
+    fs::write(root.join(".yai/config.toml"), project).expect("write");
+    (home, root)
+}
+
+#[test]
+fn flags_beat_the_environment_which_beats_the_project_and_then_the_user() {
+    let (home, root) = folders(
+        "order",
+        "model = \"user\"\nprofile = \"user\"\nlanguage = \"en\"\npermission_mode = \"accept_edits\"",
+        "model = \"project\"\nprofile = \"project\"",
+    );
+    let env = |name: &str| (name == "YAI_MODEL").then(|| "env".to_owned());
+    let config = Config::load(Some(&home), &root, env, Config::default()).expect("load");
+    assert_eq!(config.model.as_deref(), Some("env"));
+    assert_eq!(config.profile.as_deref(), Some("project"));
+    assert_eq!(config.language, Some(Language::En));
+    assert_eq!(config.permission_mode, Some(PermissionMode::AcceptEdits));
+
+    let flags = Config {
+        model: Some("flag".into()),
+        language: Some(Language::PtBr),
+        ..Config::default()
+    };
+    let config = Config::load(Some(&home), &root, env, flags).expect("load");
+    assert_eq!(config.model.as_deref(), Some("flag"));
+    assert_eq!(config.language, Some(Language::PtBr));
+}
+
+/// A cloned repository must not be able to loosen what the agent may do.
+#[test]
+fn the_project_can_only_make_the_mode_stricter() {
+    for (mode, expected) in [
+        ("full_access", PermissionMode::Manual),
+        ("auto", PermissionMode::Manual),
+        ("accept_edits", PermissionMode::Manual),
+        ("plan", PermissionMode::Plan),
+    ] {
+        let project = format!("permission_mode = \"{mode}\"");
+        let (home, root) = folders(mode, "permission_mode = \"manual\"", &project);
+        let config = Config::load(Some(&home), &root, |_| None, Config::default()).expect("load");
+        assert_eq!(config.permission_mode, Some(expected), "{mode}");
+    }
+    let (home, root) = folders(
+        "strict",
+        "permission_mode = \"plan\"",
+        "permission_mode = \"manual\"",
+    );
+    let config = Config::load(Some(&home), &root, |_| None, Config::default()).expect("load");
+    assert_eq!(config.permission_mode, Some(PermissionMode::Plan));
+}
+
+#[test]
+fn missing_files_are_fine_and_broken_ones_say_which() {
+    let (home, root) = folders("missing", "", "");
+    fs::remove_file(home.join("config.toml")).expect("remove");
+    assert_eq!(
+        Config::load(Some(&home), &root, |_| None, Config::default()).expect("load"),
+        Config::default()
+    );
+    for bad in [
+        "model = ",
+        "language = \"fr\"",
+        "permission_mode = \"yolo\"",
+    ] {
+        fs::write(home.join("config.toml"), bad).expect("write");
+        let error = Config::load(Some(&home), &root, |_| None, Config::default())
+            .expect_err(bad)
+            .to_string();
+        assert!(error.contains("config.toml"), "{error}");
+    }
+    fs::write(home.join("config.toml"), "").expect("write");
+    let env = |name: &str| (name == "YAI_LANG").then(|| "fr".to_owned());
+    let error = Config::load(Some(&home), &root, env, Config::default()).expect_err("env");
+    assert!(error.to_string().contains("YAI_LANG"), "{error}");
+}

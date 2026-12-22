@@ -1,11 +1,16 @@
-//! `yai` command line interface. Provisional: the real CLI arrives in stage 02.
+//! `yai` command line interface (`docs/plano/12-cli.md`).
 
 mod chat;
+mod cli;
 mod models;
 mod server;
 
 use std::process::ExitCode;
 
+use clap::ArgMatches;
+use clap::parser::ValueSource;
+use yai_core::config::Config;
+use yai_protocol::Language;
 use yai_runtime::hardware::{GIB, Hardware};
 use yai_runtime::profiles::Catalog;
 
@@ -41,26 +46,116 @@ fn main() -> ExitCode {
     if raw.next().is_some_and(|first| first == "__guard") {
         return server::guard(raw.collect());
     }
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        ["hw"] => match yai_runtime::hardware::detect() {
-            Ok(hardware) => {
-                println!("{hardware}");
-                print_profile(&hardware)
-            }
-            Err(error) => {
-                eprintln!("não foi possível ler o hardware: {error}");
-                ExitCode::from(3)
-            }
+    let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    let language = language_hint(&args);
+    let matches = match cli::command(language).try_get_matches_from(args) {
+        Ok(matches) => matches,
+        Err(error) => {
+            // Help and version also come this way, with exit code 0.
+            let _ = error.print();
+            return ExitCode::from(u8::try_from(error.exit_code()).unwrap_or(2));
+        }
+    };
+    dispatch(&matches, language)
+}
+
+/// The language of the help, needed before the arguments can be read.
+fn language_hint(args: &[std::ffi::OsString]) -> Language {
+    let mut args = args.iter().filter_map(|a| a.to_str());
+    let mut flag = None;
+    // What follows `--` is text, not an option.
+    while let Some(arg) = args.next().filter(|arg| *arg != "--") {
+        if arg == "--lang" {
+            flag = args.next();
+        } else if let Some(value) = arg.strip_prefix("--lang=") {
+            flag = Some(value);
+        }
+    }
+    let flags = Config {
+        language: flag.and_then(yai_core::config::parse_language),
+        ..Config::default()
+    };
+    // A broken file is reported later; the help still has to come out.
+    let folder = std::env::current_dir().unwrap_or_default();
+    Config::load(models::home().as_deref(), &folder, env, flags)
+        .ok()
+        .and_then(|config| config.language)
+        .unwrap_or_default()
+}
+
+fn env(name: &str) -> Option<String> {
+    std::env::var(name).ok()
+}
+
+fn soon(what: &str, language: Language) -> ExitCode {
+    match language {
+        Language::PtBr => eprintln!("{what}: ainda não disponível (em breve)."),
+        Language::En => eprintln!("{what}: not available yet (coming soon)."),
+    }
+    ExitCode::from(2)
+}
+
+fn dispatch(matches: &ArgMatches, language: Language) -> ExitCode {
+    // An option that is ignored would look like it worked.
+    let deepest = std::iter::successors(Some(matches), |m| m.subcommand().map(|(_, s)| s))
+        .last()
+        .unwrap_or(matches);
+    for name in cli::NOT_YET {
+        if deepest.value_source(name) == Some(ValueSource::CommandLine) {
+            return soon(&format!("--{name}"), language);
+        }
+    }
+    let name = matches.subcommand_name();
+    if let Some(name) = name
+        && matches.get_one::<String>("prompt").is_some()
+    {
+        eprintln!("yai {name}: o pedido não pode vir antes do comando");
+        return ExitCode::from(2);
+    }
+    if deepest.value_source("model") == Some(ValueSource::CommandLine) && name != Some("chat") {
+        eprintln!("--model só vale para `yai chat` por enquanto");
+        return ExitCode::from(2);
+    }
+    let flags = Config {
+        model: deepest.get_one::<String>("model").cloned(),
+        ..Config::default()
+    };
+    let folder = std::env::current_dir().unwrap_or_default();
+    let config = match Config::load(models::home().as_deref(), &folder, env, flags) {
+        Ok(config) => config,
+        Err(error) => {
+            eprintln!("{error}");
+            return ExitCode::from(2);
+        }
+    };
+    let text = |m: &ArgMatches, name: &str| m.get_one::<String>(name).cloned().unwrap_or_default();
+    match matches.subcommand() {
+        Some(("hw", _)) => hw(),
+        Some(("models", sub)) => match sub.subcommand() {
+            Some(("list", _)) => models::run(&["list"]),
+            Some((command @ ("pull" | "rm"), m)) => models::run(&[command, &text(m, "id")]),
+            Some(("import", m)) => models::run(&["import", &text(m, "file")]),
+            _ => soon("yai models bench", language),
         },
-        ["models", ref rest @ ..] => models::run(rest),
-        ["chat", ref rest @ ..] => chat::run(rest),
-        ["server", ref rest @ ..] => server::run(rest),
-        _ => {
-            eprintln!(
-                "uso: yai hw | yai chat \"pergunta\" | yai server <install|start> | yai models <list|pull|import|rm>"
-            );
-            ExitCode::from(2)
+        Some(("chat", sub)) => chat::run(config.model.as_deref(), &text(sub, "text")),
+        Some(("server", sub)) => match sub.subcommand() {
+            Some(("start", m)) => server::run(&["start", &text(m, "id")]),
+            _ => server::run(&["install"]),
+        },
+        Some((name, _)) => soon(&format!("yai {name}"), language),
+        None => soon("yai (TUI)", language),
+    }
+}
+
+fn hw() -> ExitCode {
+    match yai_runtime::hardware::detect() {
+        Ok(hardware) => {
+            println!("{hardware}");
+            print_profile(&hardware)
+        }
+        Err(error) => {
+            eprintln!("não foi possível ler o hardware: {error}");
+            ExitCode::from(3)
         }
     }
 }

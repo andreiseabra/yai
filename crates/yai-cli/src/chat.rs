@@ -6,20 +6,11 @@ use std::process::ExitCode;
 use futures_util::StreamExt;
 use yai_core::{Core, CoreClient, CoreError, InProcess, LocalOptions};
 use yai_protocol::{Event, SessionOpts, UserInput};
+use yai_runtime::profiles::Catalog;
 
 use crate::models;
 
-const USAGE: &str = "uso: yai chat [--model <id>] \"pergunta\"";
-
-pub fn run(args: &[&str]) -> ExitCode {
-    let (model, text) = match args {
-        [text] if !text.starts_with('-') => (None, *text),
-        ["--model", model, text] => (Some(*model), *text),
-        _ => {
-            eprintln!("{USAGE}");
-            return ExitCode::from(2);
-        }
-    };
+pub fn run(model: Option<&str>, text: &str) -> ExitCode {
     match chat(model, text) {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
@@ -87,9 +78,14 @@ async fn ask(client: &dyn CoreClient, text: &str) -> Result<(), String> {
 
 fn describe(error: CoreError) -> String {
     match error {
-        CoreError::NoModel { suggested } => format!(
-            "nenhum modelo instalado com esse nome. Baixe o desta máquina: yai models pull {suggested}"
-        ),
+        // The name may come from a project file: only a known one goes into a
+        // command the user is invited to copy.
+        CoreError::NoModel { suggested }
+            if Catalog::builtin().is_ok_and(|catalog| catalog.model(&suggested).is_some()) =>
+        {
+            format!("modelo não instalado. Baixe: yai models pull {suggested}")
+        }
+        CoreError::NoModel { .. } => "modelo desconhecido; veja `yai models list`".into(),
         CoreError::NoServer => "llama-server não encontrado; rode `yai server install`".into(),
         CoreError::Server(error) => format!("o llama-server não subiu: {error}"),
         CoreError::Store(error) => models::describe(error),

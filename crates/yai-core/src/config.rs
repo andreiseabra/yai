@@ -1,0 +1,176 @@
+//! `config.toml` of the user and of the project, `YAI_*` and flags
+//! (`docs/plano/12-cli.md` §7).
+
+use std::fs;
+use std::io::{self, ErrorKind, Read};
+use std::path::Path;
+
+use serde::Deserialize;
+use yai_protocol::{Language, PermissionMode};
+
+#[derive(Debug, thiserror::Error)]
+pub enum ConfigError {
+    #[error("{}: {}", printable(.origin), printable(.reason))]
+    Invalid { origin: String, reason: String },
+}
+
+/// Errors quote the files, and a project's file is not ours.
+fn printable(text: &str) -> String {
+    text.replace(char::is_control, "?")
+}
+
+const MAX_BYTES: u64 = 64 * 1024;
+
+/// A link could lead to a device that never ends.
+fn contents(path: &Path) -> io::Result<String> {
+    if !fs::metadata(path)?.is_file() {
+        return Err(io::Error::other("not a regular file"));
+    }
+    let mut text = String::new();
+    fs::File::open(path)?
+        .take(MAX_BYTES + 1)
+        .read_to_string(&mut text)?;
+    if text.len() as u64 > MAX_BYTES {
+        return Err(io::Error::other("the file is too large"));
+    }
+    Ok(text)
+}
+
+/// What the sources set; `None` leaves the program's default.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Config {
+    pub model: Option<String>,
+    pub profile: Option<String>,
+    pub language: Option<Language>,
+    pub permission_mode: Option<PermissionMode>,
+}
+
+#[derive(Default, Deserialize)]
+struct File {
+    model: Option<String>,
+    profile: Option<String>,
+    language: Option<String>,
+    permission_mode: Option<String>,
+}
+
+pub fn parse_language(text: &str) -> Option<Language> {
+    match text {
+        "pt-BR" | "pt" => Some(Language::PtBr),
+        "en" => Some(Language::En),
+        _ => None,
+    }
+}
+
+/// Accepts the names of `12-cli.md` (`acceptEdits`) and of the protocol.
+pub fn parse_mode(text: &str) -> Option<PermissionMode> {
+    Some(match text {
+        "plan" => PermissionMode::Plan,
+        "manual" | "default" => PermissionMode::Manual,
+        "acceptEdits" | "accept_edits" => PermissionMode::AcceptEdits,
+        "auto" => PermissionMode::Auto,
+        "dontAsk" | "dont_ask" => PermissionMode::DontAsk,
+        "fullAccess" | "full_access" | "bypassPermissions" => PermissionMode::FullAccess,
+        _ => return None,
+    })
+}
+
+/// Higher lets the agent do less by itself.
+fn strictness(mode: PermissionMode) -> u8 {
+    match mode {
+        PermissionMode::Plan | PermissionMode::DontAsk => 2,
+        PermissionMode::Manual => 1,
+        _ => 0,
+    }
+}
+
+fn values(origin: &str, file: File) -> Result<Config, ConfigError> {
+    let invalid = |what: &str, value: &str| ConfigError::Invalid {
+        origin: origin.to_owned(),
+        reason: format!("unknown {what} `{value}`"),
+    };
+    Ok(Config {
+        language: file
+            .language
+            .map(|v| parse_language(&v).ok_or_else(|| invalid("language", &v)))
+            .transpose()?,
+        permission_mode: file
+            .permission_mode
+            .map(|v| parse_mode(&v).ok_or_else(|| invalid("permission mode", &v)))
+            .transpose()?,
+        model: file.model,
+        profile: file.profile,
+    })
+}
+
+fn read(path: &Path) -> Result<Config, ConfigError> {
+    let origin = path.display().to_string();
+    let invalid = |reason: String| ConfigError::Invalid {
+        origin: origin.clone(),
+        reason,
+    };
+    let text = match contents(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Config::default()),
+        Err(error) => return Err(invalid(error.to_string())),
+    };
+    // Only the message: the full error quotes the file.
+    let file = toml::from_str(&text).map_err(|e| invalid(e.message().to_owned()))?;
+    values(&origin, file)
+}
+
+impl Config {
+    /// `self` where it says something, `below` elsewhere.
+    fn over(self, below: Self) -> Self {
+        Self {
+            model: self.model.or(below.model),
+            profile: self.profile.or(below.profile),
+            language: self.language.or(below.language),
+            permission_mode: self.permission_mode.or(below.permission_mode),
+        }
+    }
+
+    /// Flags over `YAI_*` over the project's file over the user's. The project
+    /// comes from a repository, so it can only make the mode stricter.
+    pub fn load(
+        home: Option<&Path>,
+        project: &Path,
+        env: impl Fn(&str) -> Option<String>,
+        flags: Self,
+    ) -> Result<Self, ConfigError> {
+        let user = match home {
+            Some(home) => read(&home.join("config.toml"))?,
+            None => Self::default(),
+        };
+        let mut shared = read(&project.join(".yai").join("config.toml"))?;
+        let inherited = user.permission_mode.unwrap_or_default();
+        shared.permission_mode = shared
+            .permission_mode
+            .filter(|&mode| strictness(mode) > strictness(inherited));
+
+        let set = |name: &str| env(name).filter(|value| !value.is_empty());
+        let mut environment = Self {
+            model: set("YAI_MODEL"),
+            profile: set("YAI_PROFILE"),
+            ..Self::default()
+        };
+        for (name, value) in [
+            ("YAI_LANG", set("YAI_LANG")),
+            ("YAI_PERMISSION_MODE", set("YAI_PERMISSION_MODE")),
+        ] {
+            let Some(value) = value else { continue };
+            let file = if name == "YAI_LANG" {
+                File {
+                    language: Some(value),
+                    ..File::default()
+                }
+            } else {
+                File {
+                    permission_mode: Some(value),
+                    ..File::default()
+                }
+            };
+            environment = values(name, file)?.over(environment);
+        }
+        Ok(flags.over(environment).over(shared).over(user))
+    }
+}

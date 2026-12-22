@@ -2,6 +2,7 @@
 
 mod agent;
 mod client;
+pub mod config;
 mod local;
 pub mod permissions;
 mod sessions;

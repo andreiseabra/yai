@@ -15,6 +15,7 @@ name = "yai"
 path = "src/main.rs"
 
 [dependencies]
+clap = { version = "4.6.10", default-features = false, features = ["std", "help", "usage", "error-context", "suggestions"] }
 futures-util = "0.3.34"
 tokio = { version = "1.55.0", features = ["rt"] }
 yai-core = { version = "0.1.0", path = "../yai-core" }
