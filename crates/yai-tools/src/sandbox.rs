@@ -112,6 +112,11 @@ const NETWORK: &str = "(deny network*)\n\
     (allow network-outbound (remote ip \"localhost:*\"))\n";
 
 /// `None` where there is no way to isolate here.
+/// Whether commands can be isolated on this system.
+pub fn available() -> bool {
+    cfg!(target_os = "macos") || (cfg!(target_os = "linux") && bubblewrap().is_some())
+}
+
 pub(crate) fn wrapper(root: &Path, home: Option<&Path>, yai: Option<&Path>) -> Option<Wrapper> {
     if cfg!(target_os = "macos") {
         // `YAI_NETWORK=open` leaves the network as it is.

@@ -475,3 +475,12 @@ fn a_projects_server_is_not_tested_without_being_accepted() {
     assert_eq!(output.status.code(), Some(1));
     assert!(!base.join("p/ran").exists());
 }
+
+#[test]
+fn the_evaluation_takes_the_model_to_run() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_yai"))
+        .args(["eval", "run", "--model", "any", "--tasks", "no-such-folder"])
+        .output()
+        .expect("yai");
+    assert_eq!(output.status.code(), Some(1));
+}

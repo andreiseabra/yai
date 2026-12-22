@@ -1,5 +1,5 @@
 set -e
-! grep -rnw "calc" --include="*.py" .
+if grep -rnw "calc" --include="*.py" .; then exit 1; fi
 cat > yai_hidden_test.py <<'EOF'
 import unittest
 from formas import area_do_circulo

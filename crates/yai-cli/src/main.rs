@@ -137,7 +137,7 @@ fn dispatch(matches: &ArgMatches, language: Language) -> ExitCode {
         return ExitCode::from(2);
     }
     if deepest.value_source("model") == Some(ValueSource::CommandLine)
-        && !matches!(name, None | Some("acp" | "chat" | "exec"))
+        && !matches!(name, None | Some("acp" | "chat" | "eval" | "exec"))
     {
         eprintln!("--model não vale para `yai {}`", name.unwrap_or_default());
         return ExitCode::from(2);

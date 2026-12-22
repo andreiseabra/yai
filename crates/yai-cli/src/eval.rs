@@ -46,6 +46,7 @@ pub fn run(matches: &ArgMatches, language: Language) -> ExitCode {
         yai,
         model: m.get_one::<String>("model").cloned(),
         language: asked,
+        home: crate::models::home(),
     };
     let outcomes: Vec<_> = tasks
         .iter()
@@ -65,6 +66,10 @@ pub fn run(matches: &ArgMatches, language: Language) -> ExitCode {
                 return fail(format!("{path}: {error}"));
             }
         }
+    }
+    // Nothing ran: a failure of the setup, not of the model.
+    if outcomes.iter().all(|outcome| !outcome.finished) {
+        return ExitCode::from(1);
     }
     ExitCode::SUCCESS
 }

@@ -4,5 +4,5 @@ difficulty = "easy"
 timeout_secs = 600
 
 [prompt]
-pt-BR = "O total do carrinho em carrinho.mjs sai errado quando um item tem quantidade maior que 1. Corrija."
-en = "The cart total in carrinho.mjs is wrong when an item has a quantity above 1. Fix it."
+pt-BR = "O total do carrinho em carrinho.mjs sai errado quando um item tem o campo `quantidade` maior que 1. Corrija."
+en = "The cart total in carrinho.mjs is wrong when an item has its `quantidade` field above 1. Fix it."

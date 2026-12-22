@@ -4,5 +4,5 @@ difficulty = "medium"
 timeout_secs = 600
 
 [prompt]
-pt-BR = "Crie em texto.py a função slug(titulo): minúsculas, sem acentos, com palavras separadas por um único hífen e sem hífen nas pontas."
-en = "Create in texto.py the function slug(titulo): lowercase, without accents, words joined by a single hyphen and no hyphen at the ends."
+pt-BR = "Crie em texto.py a função slug(titulo): minúsculas, sem acentos, com espaços e pontuação separando as palavras, unidas por um único hífen e sem hífen nas pontas."
+en = "Create in texto.py the function slug(titulo): lowercase, without accents, spaces and punctuation separating words, joined by a single hyphen and no hyphen at the ends."
