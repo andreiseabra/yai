@@ -5,6 +5,7 @@
   import { closeTab, type Kind, openTab, type Panel } from "../panel";
   import { clampShare } from "../split";
   import Icon from "./Icon.svelte";
+  import IconButton from "./IconButton.svelte";
   import Menu from "./Menu.svelte";
   import TabBar from "./TabBar.svelte";
 
@@ -13,12 +14,15 @@
     share = $bindable(50),
     lang = "pt-BR",
     content,
+    onclose,
   }: {
     panel: Panel;
     /** Width, in percent of the window. */
     share?: number;
     lang?: Lang;
     content?: Snippet<[Kind]>;
+    /** Given when the panel covers the chat: the way back to it. */
+    onclose?: () => void;
   } = $props();
   const t = $derived(messages[lang]);
   const kinds: Kind[] = ["editor", "browser", "terminal"];
@@ -106,6 +110,10 @@
         items={kinds.map((kind) => ({ value: kind, label: name[kind] }))}
         onselect={open}
       />
+      {#if onclose}
+        <span class="push"></span>
+        <IconButton label={t.backToChat} icon="panel-right" onclick={onclose} />
+      {/if}
     </div>
     {#each panel.tabs as tab (tab.id)}
       <div class="panel-content" hidden={tab.id !== panel.current}>{@render content?.(tab.kind)}</div>

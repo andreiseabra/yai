@@ -225,6 +225,12 @@
         "value": 768,
         "unit": "px"
       }
+    },
+    "chat-min": {
+      "$value": {
+        "value": 360,
+        "unit": "px"
+      }
     }
   },
   "motion": {
