@@ -20,13 +20,14 @@ pub fn markdown(model: &str, outcomes: &[Outcome]) -> String {
         cell(model)
     );
     out.push_str(
-        "| Tarefa | Categoria | Idioma | Resolvida | Tempo (s) | Tokens (entrada / saída / raciocínio) | Chamadas (com erro, negadas) | Problema |\n|---|---|---|---|---|---|---|---|\n",
+        "| Tarefa | Categoria | Idioma | Resolvida | Tempo (s) | Tokens (entrada / saída / raciocínio) | Chamadas (com erro, negadas) | Outro idioma (frases) | Problema |\n|---|---|---|---|---|---|---|---|---|\n",
     );
     for o in outcomes {
+        let (other, judged) = crate::language::mixing(&o.answer, &o.language);
         // Writing to a String does not fail.
         let _ = writeln!(
             out,
-            "| {} | {} | {} | {} | {:.0} | {} / {} / {} | {} ({}, {}) | {} |",
+            "| {} | {} | {} | {} | {:.0} | {} / {} / {} | {} ({}, {}) | {other} de {judged} | {} |",
             cell(&o.id),
             cell(&o.category),
             cell(&o.language),
