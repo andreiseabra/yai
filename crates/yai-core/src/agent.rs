@@ -45,8 +45,7 @@ impl Project {
             )));
         }
         let home = home.ok_or_else(|| CoreError::Project("there is no home directory".into()))?;
-        // Not trusted until there is a dialog to ask: the project cannot allow itself.
-        let permissions = Permissions::load(&root, home, false)
+        let permissions = Permissions::load(&root, home)
             .map_err(|error| CoreError::Project(error.to_string()))?;
         let mut permissions = permissions;
         for (action, rules) in [

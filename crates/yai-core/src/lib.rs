@@ -397,8 +397,8 @@ impl Core {
                 model: OnceLock::new(),
                 load_error: OnceLock::new(),
                 home: std::env::var_os("YAI_HOME")
-                    .filter(|value| !value.is_empty())
                     .map(PathBuf::from)
+                    .filter(|folder| folder.is_absolute())
                     .or_else(|| Some(std::env::home_dir()?.join(".yai"))),
             }),
         }

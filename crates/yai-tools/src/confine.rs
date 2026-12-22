@@ -18,6 +18,7 @@ const PRIVATE: &[&str] = &[
     ".gnupg",
     ".password-store",
     ".yai/credentials",
+    ".yai/trusted.json",
     ".yai/checkpoints",
     ".mozilla",
     ".config/google-chrome",
@@ -237,6 +238,10 @@ impl Workspace {
                 "reading {path} is denied by a permission rule"
             )));
         }
+        // Yai's folder may sit inside the project under any name (`YAI_HOME`).
+        if self.is_yai_state(&real, access) {
+            return Err(ToolError(format!("{path} belongs to Yai and is protected")));
+        }
         // By the name asked for, by where it leads and by what links there.
         if access == Access::Write
             && (is_protected(Path::new(path))
@@ -248,6 +253,19 @@ impl Workspace {
             )));
         }
         Ok(real)
+    }
+
+    /// Approvals and settings in Yai's own folder.
+    fn is_yai_state(&self, real: &Path, access: Access) -> bool {
+        let Some(home) = self.home.as_ref().and_then(|home| canonical(home).ok()) else {
+            return false;
+        };
+        let Ok(inside) = real.strip_prefix(&home) else {
+            return false;
+        };
+        let name = inside.to_string_lossy().to_ascii_lowercase();
+        name == "trusted.json"
+            || (access == Access::Write && name.starts_with("settings") && name.ends_with(".json"))
     }
 
     fn is_command_log(&self, path: &Path) -> bool {

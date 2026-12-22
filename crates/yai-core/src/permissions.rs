@@ -242,6 +242,8 @@ fn at_root(args: &Value) -> bool {
 /// The rules of a session.
 #[derive(Debug)]
 pub struct Permissions {
+    /// Where approvals are kept.
+    user_dir: Option<PathBuf>,
     root: PathBuf,
     rules: Vec<Rule>,
 }
@@ -252,19 +254,22 @@ impl Permissions {
         let root = workspace.canonicalize().unwrap_or(workspace);
         Self {
             root,
+            user_dir: None,
             rules: Vec::new(),
         }
     }
 
-    /// Reads the user's, the project's and the local settings. Until the folder
-    /// is `trusted`, the project's `allow` rules are not loaded.
-    pub fn load(workspace: &Path, user_dir: &Path, trusted: bool) -> Result<Self, PermissionError> {
+    /// Reads the user's, the project's and the local settings. An `allow` rule
+    /// that comes with the folder only counts once the user approved it.
+    pub fn load(workspace: &Path, user_dir: &Path) -> Result<Self, PermissionError> {
         let mut permissions = Self::new(workspace.to_owned());
+        permissions.user_dir = Some(user_dir.to_owned());
+        let approved = approved(&permissions.root, user_dir);
         let project = workspace.join(".yai");
-        for (path, allows) in [
+        for (path, own) in [
             (user_dir.join("settings.json"), true),
-            (project.join("settings.json"), trusted),
-            (project.join("settings.local.json"), trusted),
+            (project.join("settings.json"), false),
+            (project.join("settings.local.json"), false),
         ] {
             let settings = read_settings(&path)?;
             if settings.get("permissions").is_some_and(|p| !p.is_object()) {
@@ -278,9 +283,6 @@ impl Permissions {
                 ("ask", PermissionRule::Ask),
                 ("allow", PermissionRule::Allow),
             ] {
-                if action == PermissionRule::Allow && !allows {
-                    continue;
-                }
                 let Some(list) = settings.get("permissions").and_then(|p| p.get(name)) else {
                     continue;
                 };
@@ -290,7 +292,13 @@ impl Permissions {
                     error: io::Error::new(ErrorKind::InvalidData, "rules must be lists of text"),
                 };
                 for rule in list.as_array().ok_or_else(invalid)? {
-                    permissions.add(action, rule.as_str().ok_or_else(invalid)?)?;
+                    let rule = rule.as_str().ok_or_else(invalid)?;
+                    let waiting = action == PermissionRule::Allow
+                        && !own
+                        && !approved.iter().any(|a| a == rule);
+                    if !waiting {
+                        permissions.add(action, rule)?;
+                    }
                 }
             }
         }
@@ -621,6 +629,10 @@ impl Permissions {
         let rule = Rule::parse(PermissionRule::Allow, pattern)?;
         if matches!(rule.target, Target::Kind(Kind::Shell)) {
             self.save(pattern)?;
+            // The user asked for it: it does not have to be approved again.
+            if let Some(user_dir) = &self.user_dir {
+                approve(&self.root, user_dir, &[pattern.to_owned()])?;
+            }
         }
         self.rules.push(rule);
         Ok(())
@@ -657,10 +669,83 @@ impl Permissions {
         fs::create_dir_all(&folder).map_err(failed)?;
         let text = serde_json::to_string_pretty(&settings).map_err(|e| failed(e.into()))?;
         let temporary = folder.join(format!("settings.local.{}.tmp", std::process::id()));
-        fs::write(&temporary, text + "\n")
-            .and_then(|()| fs::rename(&temporary, &path))
-            .map_err(failed)
+        replace(&temporary, &path, &(text + "\n")).map_err(failed)
     }
+}
+
+/// Writes beside the file and moves it over. The temporary must be new: a
+/// repository could plant a link with its name, pointing anywhere.
+fn replace(temporary: &Path, path: &Path, text: &str) -> io::Result<()> {
+    let _ = fs::remove_file(temporary);
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(temporary)?;
+    io::Write::write_all(&mut file, text.as_bytes())?;
+    fs::rename(temporary, path)
+}
+
+/// Kept in the user's folder, never in the project's: by project, the `allow`
+/// rules the user accepted from it.
+const APPROVED: &str = "trusted.json";
+
+fn key(root: &Path) -> String {
+    let root = root.canonicalize().unwrap_or_else(|_| root.to_owned());
+    root.to_string_lossy().into_owned()
+}
+
+fn approved(root: &Path, user_dir: &Path) -> Vec<String> {
+    read_settings(&user_dir.join(APPROVED))
+        .ok()
+        .and_then(|all| serde_json::from_value(all.get(key(root))?.clone()).ok())
+        .unwrap_or_default()
+}
+
+/// The `allow` rules the folder brings that the user has not accepted.
+pub fn pending(workspace: &Path, user_dir: &Path) -> Result<Vec<String>, PermissionError> {
+    let project = workspace.join(".yai");
+    // The user's own folder, seen as a project, is already theirs.
+    if project.canonicalize().ok() == user_dir.canonicalize().ok() {
+        return Ok(Vec::new());
+    }
+    let approved = approved(workspace, user_dir);
+    let mut waiting = Vec::new();
+    for name in ["settings.json", "settings.local.json"] {
+        let settings = read_settings(&project.join(name))?;
+        let list = settings
+            .pointer("/permissions/allow")
+            .and_then(Value::as_array);
+        for rule in list.into_iter().flatten().filter_map(Value::as_str) {
+            let rule = rule.to_owned();
+            if !approved.contains(&rule) && !waiting.contains(&rule) {
+                waiting.push(rule);
+            }
+        }
+    }
+    Ok(waiting)
+}
+
+/// Accepts these rules for this folder from now on.
+pub fn approve(workspace: &Path, user_dir: &Path, rules: &[String]) -> Result<(), PermissionError> {
+    let path = user_dir.join(APPROVED);
+    let failed = |error| PermissionError::File {
+        path: path.clone(),
+        error,
+    };
+    let mut all = read_settings(&path)?;
+    let mut list = approved(workspace, user_dir);
+    for rule in rules {
+        if !list.contains(rule) {
+            list.push(rule.clone());
+        }
+    }
+    all.as_object_mut()
+        .ok_or_else(|| failed(io::Error::new(ErrorKind::InvalidData, "unexpected content")))?
+        .insert(key(workspace), json!(list));
+    fs::create_dir_all(user_dir).map_err(failed)?;
+    let text = serde_json::to_string_pretty(&all).map_err(|e| failed(e.into()))?;
+    let temporary = user_dir.join(format!("{APPROVED}.{}.tmp", std::process::id()));
+    replace(&temporary, &path, &(text + "\n")).map_err(failed)
 }
 
 /// An absent file has no rules; a broken one is an error.

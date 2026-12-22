@@ -15,8 +15,10 @@ const USAGE: &str = "uso: yai models list | pull <id> | import <arquivo.gguf> | 
 
 /// `~/.yai`, or the folder in `YAI_HOME`.
 pub fn home() -> Option<PathBuf> {
+    // A relative folder would be whatever project Yai is started in.
     std::env::var_os("YAI_HOME")
         .map(PathBuf::from)
+        .filter(|folder| folder.is_absolute())
         .or_else(|| std::env::home_dir().map(|home| home.join(".yai")))
 }
 

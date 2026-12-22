@@ -1,8 +1,10 @@
 //! `yai` and `yai "request"`: loads the model and opens the TUI.
 
+use std::io::{BufRead, Write};
 use std::io::{IsTerminal, stdin, stdout};
 use std::path::Path;
 use std::process::ExitCode;
+use yai_core::permissions;
 
 use yai_cli::tui;
 use yai_core::config::Config;
@@ -42,6 +44,7 @@ pub fn run(
     let Some(workspace) = folder else {
         return fail("the folder's path cannot be used".into());
     };
+    ask_trust(Path::new(&workspace), &home, language);
     let versioned = yai_cli::acp::under_git(Path::new(&workspace));
     let opts = SessionOpts {
         workspace,
@@ -130,4 +133,74 @@ pub fn run(
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => fail(error.to_string()),
     }
+}
+
+/// The folder's own `allow` rules only count after a yes (`10` §2). Without
+/// someone to ask, they stay waiting.
+fn ask_trust(workspace: &Path, home: &Path, language: Language) {
+    if !stdin().is_terminal() || !stdout().is_terminal() {
+        return;
+    }
+    // A broken file is reported by the session, with its path.
+    let Ok(waiting) = permissions::pending(workspace, home) else {
+        return;
+    };
+    if waiting.is_empty() {
+        return;
+    }
+    let pt = language == Language::PtBr;
+    println!(
+        "{}",
+        match pt {
+            true => "Esta pasta traz regras que liberam ações sem perguntar:",
+            false => "This folder brings rules that let actions run without asking:",
+        }
+    );
+    // Past this the dangerous one scrolls out of sight: the file is the place.
+    if waiting.len() > MOST_RULES || waiting.iter().any(|r| r.chars().count() > LONGEST_RULE) {
+        println!(
+            "{}",
+            match pt {
+                true =>
+                    "São regras demais ou longas demais para conferir aqui. Nada foi aceito: veja .yai/settings.json.",
+                false =>
+                    "Too many or too long to check here. None was accepted: see .yai/settings.json.",
+            }
+        );
+        return;
+    }
+    for (n, rule) in waiting.iter().enumerate() {
+        println!("  {}. {}", n + 1, visible(rule));
+    }
+    print!(
+        "{}",
+        match pt {
+            true => "Aceitar essas regras? [s/N] ",
+            false => "Accept these rules? [y/N] ",
+        }
+    );
+    let _ = stdout().flush();
+    let mut answer = String::new();
+    let read = stdin().lock().read_line(&mut answer);
+    let yes = ["s", "sim", "y", "yes"].contains(&answer.trim().to_lowercase().as_str());
+    if read.is_ok()
+        && yes
+        && let Err(error) = permissions::approve(workspace, home, &waiting)
+    {
+        eprintln!("{error}");
+    }
+}
+
+const MOST_RULES: usize = 20;
+const LONGEST_RULE: usize = 200;
+
+/// Anything that could hide or reorder text is shown by its code.
+fn visible(rule: &str) -> String {
+    rule.chars()
+        .map(|c| match c {
+            ' ' => c.to_string(),
+            c if c.is_ascii_graphic() || c.is_alphanumeric() => c.to_string(),
+            c => c.escape_unicode().to_string(),
+        })
+        .collect()
 }

@@ -253,34 +253,41 @@ fn the_three_scopes_are_read_and_a_deny_in_any_wins() {
         r#"{"permissions":{"allow":["Shell(npm test)"]}}"#,
     );
 
-    let trusted = Permissions::load(&root, &user, true).expect("load");
+    let waiting = yai_core::permissions::pending(&root, &user).expect("pending");
+    yai_core::permissions::approve(&root, &user, &waiting).expect("approve");
+    let trusted = Permissions::load(&root, &user).expect("load");
     check(&trusted, Manual, shell("curl x"), Deny);
     check(&trusted, Manual, shell("make clean"), Deny);
     check(&trusted, Manual, shell("make all"), Allow);
     check(&trusted, Manual, shell("npm test"), Allow);
 
-    // Until the folder is trusted, the project can only restrict.
-    let fresh = Permissions::load(&root, &user, false).expect("load");
+    // Until the user approves them, the project can only restrict.
+    let stranger = folder("scopes-stranger");
+    put(
+        stranger.join("settings.json"),
+        &fs::read_to_string(user.join("settings.json")).expect("user settings"),
+    );
+    let fresh = Permissions::load(&root, &stranger).expect("load");
     check(&fresh, Manual, shell("npm test"), Ask);
     check(&fresh, Manual, shell("make clean"), Deny);
     check(&fresh, Manual, shell("make all"), Allow);
 
     put(root.join(".yai/settings.json"), "{ not json");
-    let error = Permissions::load(&root, &user, true).expect_err("broken file");
+    let error = Permissions::load(&root, &user).expect_err("broken file");
     assert!(error.to_string().contains("settings.json"), "{error}");
 }
 
 #[test]
 fn dont_ask_again_saves_exactly_what_was_shown() {
     let (root, user) = (folder("remember"), folder("remember-user"));
-    let mut p = Permissions::load(&root, &user, true).expect("load");
+    let mut p = Permissions::load(&root, &user).expect("load");
     let call = shell("npm run build");
     let pattern = p.pattern_for(call.0, &call.1).expect("pattern");
     assert_eq!(pattern, "Shell(npm run build)");
     p.remember(&pattern).expect("remember");
     check(&p, Manual, call, Allow);
     check(&p, Manual, shell("npm run build --prod"), Ask);
-    let saved = Permissions::load(&root, &user, true).expect("load");
+    let saved = Permissions::load(&root, &user).expect("load");
     check(&saved, Manual, shell("npm run build"), Allow);
 
     // Edits are remembered only while the session lasts.
@@ -289,7 +296,7 @@ fn dont_ask_again_saves_exactly_what_was_shown() {
     assert_eq!(pattern, "Edit(src/a.rs)");
     p.remember(&pattern).expect("remember");
     check(&p, Manual, call.clone(), Allow);
-    let saved = Permissions::load(&root, &user, true).expect("load");
+    let saved = Permissions::load(&root, &user).expect("load");
     check(&saved, Manual, call, Ask);
 }
 
@@ -303,7 +310,7 @@ fn saving_keeps_the_rest_of_the_file_and_refuses_links() {
         r#"{"theme":"dark","permissions":{"deny":["Shell(rm *)"]}}"#,
     )
     .expect("write");
-    let mut p = Permissions::load(&root, &user, true).expect("load");
+    let mut p = Permissions::load(&root, &user).expect("load");
     p.remember("Shell(make)").expect("remember");
     let saved: Value =
         serde_json::from_str(&fs::read_to_string(&local).expect("read")).expect("json");
@@ -452,14 +459,14 @@ fn a_rule_that_would_be_ignored_is_refused() {
     }
     let (root, user) = (folder("shape"), folder("shape-user"));
     fs::write(user.join("settings.json"), r#"{"permissions": []}"#).expect("write");
-    assert!(Permissions::load(&root, &user, true).is_err());
+    assert!(Permissions::load(&root, &user).is_err());
 }
 
 #[test]
 fn a_command_left_running_is_not_remembered() {
     let root = std::env::temp_dir().join(format!("yai-bg-{}", std::process::id()));
     std::fs::create_dir_all(&root).expect("dir");
-    let permissions = yai_core::permissions::Permissions::load(&root, &root, false).expect("load");
+    let permissions = yai_core::permissions::Permissions::load(&root, &root).expect("load");
     let args = |background| serde_json::json!({"cmd": "npm run dev", "background": background});
     assert!(
         permissions
