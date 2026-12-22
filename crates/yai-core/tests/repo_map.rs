@@ -59,10 +59,22 @@ async fn only_the_first_message_carries_the_map_and_it_stays() {
     assert_eq!(users[1], "e agora?");
     // The first request already had it: the prefix never changes.
     assert_eq!(requests[0].messages[1].content, users[0]);
-    let saved = fs::read_dir(home.join("sessions")).expect("sessions");
-    let text = saved
-        .map(|file| fs::read_to_string(file.expect("entry").path()).expect("read"))
-        .collect::<String>();
+    // Windows locks the file while the session is open, and the turn may still
+    // be letting go of it.
+    drop(client);
+    let read = || -> std::io::Result<String> {
+        let files = fs::read_dir(home.join("sessions"))?;
+        files.map(|file| fs::read_to_string(file?.path())).collect()
+    };
+    let mut text = read();
+    for _ in 0..100 {
+        if text.is_ok() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        text = read();
+    }
+    let text = text.expect("saved session");
     assert!(text.contains("parse_invoice"), "{text}");
     fs::remove_dir_all(&folder).expect("clean");
 }
