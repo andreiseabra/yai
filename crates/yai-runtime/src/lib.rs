@@ -3,6 +3,7 @@
 pub mod hardware;
 pub mod llama;
 pub mod profiles;
+pub mod residency;
 pub mod sidecar;
 pub mod store;
 pub mod tuning;

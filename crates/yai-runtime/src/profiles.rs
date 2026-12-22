@@ -3,6 +3,7 @@
 use serde::Deserialize;
 
 use crate::hardware::{GIB, Hardware};
+use crate::residency::{self, Residency};
 
 const BUILTIN: &str = include_str!("../../../resources/profiles.toml");
 
@@ -263,6 +264,22 @@ impl Catalog {
         (budget.max(0.0) * GIB as f64) as u64
     }
 
+    /// Whether the fast tier of this choice gets a server of its own here.
+    pub fn residency(&self, hardware: &Hardware, chosen: &Resolved) -> Residency {
+        let mut budget = gib(self.budget_bytes(hardware));
+        // On unified memory the GPU only gets its share of the RAM.
+        if hardware.unified_memory && vram_bytes(hardware) > 0 {
+            budget = budget.min(gib(vram_bytes(hardware)));
+        }
+        // A model nobody can download has no known size: it is not counted on.
+        let size = |id: &str| {
+            self.download(id)
+                .map_or(f64::INFINITY, |(_, llm)| llm.memory_gb)
+        };
+        let fast = (chosen.fast != chosen.standard).then(|| size(&chosen.fast));
+        residency::decide(budget, size(&chosen.standard), fast, 0.0)
+    }
+
     /// A downloadable model and where its files are, by real id.
     pub fn download(&self, id: &str) -> Option<(&Model, &Llm)> {
         let llm = &self.profiles.iter().find(|p| p.llm.model == id)?.llm;
@@ -423,6 +440,7 @@ mod tests {
 #[cfg(test)]
 mod tier_tests {
     use super::*;
+    use crate::hardware::{Backend, Gpu, Vendor};
 
     #[test]
     fn what_is_not_said_is_the_standard_model_and_the_user_wins() {
@@ -449,5 +467,51 @@ mod tier_tests {
         assert_eq!(chosen.standard, "Qwen3.5-4B");
         // The deep tier follows the standard one when nobody names it.
         assert_eq!(chosen.deep, "Qwen3.5-4B");
+    }
+
+    #[test]
+    fn a_second_server_only_where_both_models_fit() {
+        let catalog = Catalog::builtin().expect("catalog");
+        let machine = |ram: u64, vram: Option<u64>, unified: bool| Hardware {
+            cpu: "test".into(),
+            physical_cores: 8,
+            isa: Vec::new(),
+            ram_total_bytes: ram * GIB,
+            ram_available_bytes: ram * GIB,
+            gpus: vram
+                .map(|gb| Gpu {
+                    vendor: Vendor::Nvidia,
+                    name: "gpu".into(),
+                    vram_bytes: Some(gb * GIB),
+                    backend: Backend::Cuda,
+                })
+                .into_iter()
+                .collect(),
+            unified_memory: unified,
+            memory_bandwidth_bytes_per_sec: 1,
+        };
+        let of = |hardware: Hardware| {
+            let profile = catalog.select(&hardware).profile;
+            let chosen = profile.resolve(&Tiers::default());
+            (profile.id.clone(), catalog.residency(&hardware, &chosen))
+        };
+        // P0: one model for everything. P1: the 4B fits beside the 9B in 16 GB
+        // of RAM, but not in the share a Mac's GPU gets of it.
+        let p1 = |residency| ("P1".to_owned(), residency);
+        assert_eq!(
+            of(machine(8, None, false)),
+            ("P0".into(), Residency::Single)
+        );
+        assert_eq!(of(machine(16, None, false)), p1(Residency::Both));
+        assert_eq!(of(machine(16, Some(11), true)), p1(Residency::Shared));
+        // P2 and P3 have room for a small model beside the main one.
+        assert_eq!(
+            of(machine(64, Some(12), false)),
+            ("P2".into(), Residency::Both)
+        );
+        assert_eq!(
+            of(machine(64, Some(24), false)),
+            ("P3".into(), Residency::Both)
+        );
     }
 }
