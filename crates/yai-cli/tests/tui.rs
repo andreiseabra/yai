@@ -11,8 +11,9 @@ use yai_cli::tui::markdown::render;
 use yai_cli::tui::view::{HEIGHT, draw, flush};
 use yai_core::PastTurn;
 use yai_protocol::{
-    ApprovalId, ApprovalRequest, Decision, Event, Language, PermissionMode, ToolCall, ToolCallId,
-    ToolResult, Usage,
+    Answer, ApprovalId, ApprovalRequest, Decision, Event, Language, PermissionMode, Question,
+    QuestionId, QuestionKind, QuestionOption, QuestionRequest, ToolCall, ToolCallId, ToolResult,
+    Usage,
 };
 
 fn key(app: &mut App, code: KeyCode) -> Action {
@@ -934,5 +935,227 @@ fn clearing_or_pasting_closes_the_file_list() {
     assert_eq!(
         key(&mut app, KeyCode::Enter),
         Action::Send("@abc def".into())
+    );
+}
+
+fn options(labels: &[&str]) -> Vec<QuestionOption> {
+    labels
+        .iter()
+        .map(|label| QuestionOption {
+            label: (*label).into(),
+            description: None,
+        })
+        .collect()
+}
+
+fn question(id: &str, header: &str, text: &str, labels: &[&str]) -> Question {
+    Question {
+        id: id.into(),
+        header: header.into(),
+        question: text.into(),
+        kind: QuestionKind::Choice,
+        multi_select: false,
+        options: options(labels),
+        allow_other: true,
+        suggested: None,
+    }
+}
+
+/// An app showing `questions`, past the guard against typed-ahead keys.
+fn asked(questions: Vec<Question>) -> App {
+    let mut app = app();
+    app.guard = std::time::Duration::ZERO;
+    app.event(Event::QuestionRequested {
+        request: QuestionRequest {
+            question_id: QuestionId("p1".into()),
+            questions,
+        },
+    });
+    app.drawn();
+    app.take_finished();
+    app
+}
+
+fn card(app: &App) -> String {
+    let mut terminal = Terminal::new(TestBackend::new(60, HEIGHT)).expect("terminal");
+    terminal.draw(|frame| draw(frame, app)).expect("draw");
+    plain(terminal.backend().buffer())
+        .trim_start_matches('\n')
+        .to_owned()
+}
+
+fn answers(action: Action) -> std::collections::BTreeMap<String, Answer> {
+    match action {
+        Action::Answer(_, answers) => answers,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn dinner() -> Question {
+    question(
+        "q1",
+        "Jantar",
+        "Clima do jantar?",
+        &["Sopa", "Bowl", "Algo novo"],
+    )
+}
+
+fn extras() -> Question {
+    Question {
+        multi_select: true,
+        ..question("q2", "Extras", "O que incluir?", &["Pão", "Salada"])
+    }
+}
+
+#[test]
+fn a_number_answers_a_single_question_at_once() {
+    let mut app = asked(vec![dinner()]);
+    insta::assert_snapshot!("question", card(&app));
+    let said = answers(key(&mut app, KeyCode::Char('2')));
+    assert_eq!(said["q1"].selected, ["Bowl"]);
+}
+
+#[test]
+fn arrows_reach_the_free_line_and_digits_are_text_there() {
+    let mut app = asked(vec![dinner()]);
+    for _ in 0..3 {
+        key(&mut app, KeyCode::Down);
+    }
+    write(&mut app, "2 ovos");
+    insta::assert_snapshot!("question_other", card(&app));
+    let said = answers(key(&mut app, KeyCode::Enter));
+    assert_eq!(said["q1"].other_text.as_deref(), Some("2 ovos"));
+    assert!(said["q1"].selected.is_empty());
+}
+
+#[test]
+fn esc_and_the_skip_row_answer_that_nothing_was_said() {
+    let mut app = asked(vec![dinner()]);
+    assert!(answers(key(&mut app, KeyCode::Esc))["q1"].skipped);
+    let mut app = asked(vec![dinner()]);
+    for _ in 0..9 {
+        key(&mut app, KeyCode::Down);
+    }
+    assert!(answers(key(&mut app, KeyCode::Enter))["q1"].skipped);
+}
+
+#[test]
+fn several_questions_end_in_a_review_that_can_be_changed() {
+    let mut app = asked(vec![dinner(), extras()]);
+    key(&mut app, KeyCode::Char('1'));
+    key(&mut app, KeyCode::Char(' '));
+    key(&mut app, KeyCode::Down);
+    key(&mut app, KeyCode::Char('2'));
+    insta::assert_snapshot!("question_marks", card(&app));
+    assert_eq!(key(&mut app, KeyCode::Enter), Action::None);
+    insta::assert_snapshot!("question_review", card(&app));
+    // Change the first one and come back.
+    key(&mut app, KeyCode::Up);
+    key(&mut app, KeyCode::Up);
+    key(&mut app, KeyCode::Enter);
+    assert_eq!(key(&mut app, KeyCode::Char('3')), Action::None);
+    let said = answers(key(&mut app, KeyCode::Enter));
+    assert_eq!(said["q1"].selected, ["Algo novo"]);
+    assert_eq!(said["q2"].selected, ["Pão", "Salada"]);
+}
+
+#[test]
+fn keys_typed_before_the_card_could_be_read_do_not_answer() {
+    let mut app = asked(vec![dinner()]);
+    app.guard = std::time::Duration::from_secs(60);
+    assert_eq!(key(&mut app, KeyCode::Char('1')), Action::None);
+    app.paste("1\n");
+    assert!(app.question().is_some());
+}
+
+#[test]
+fn the_question_goes_to_the_history_and_leaves_with_its_answer() {
+    let mut app = app();
+    let request = QuestionRequest {
+        question_id: QuestionId("p1".into()),
+        questions: vec![dinner()],
+    };
+    app.event(Event::QuestionRequested { request });
+    let said = format!("{:?}", app.take_finished());
+    assert!(
+        said.contains("Pergunta 1 de 1") && said.contains("3. Algo novo"),
+        "{said}"
+    );
+    app.event(Event::QuestionAnswered {
+        question_id: QuestionId("p1".into()),
+        answers: [(
+            "q1".to_owned(),
+            Answer {
+                selected: vec!["Sopa".into()],
+                ..Answer::default()
+            },
+        )]
+        .into(),
+    });
+    assert!(app.question().is_none());
+    assert!(format!("{:?}", app.take_finished()).contains("Jantar: Sopa"));
+}
+
+#[test]
+fn ctrl_c_interrupts_an_open_question_before_it_quits() {
+    let mut app = app();
+    write(&mut app, "oi");
+    key(&mut app, KeyCode::Enter);
+    app.event(Event::QuestionRequested {
+        request: QuestionRequest {
+            question_id: QuestionId("p1".into()),
+            questions: vec![dinner()],
+        },
+    });
+    let ctrl_c = |app: &mut App| press(app, KeyCode::Char('c'), KeyModifiers::CONTROL);
+    assert_eq!(ctrl_c(&mut app), Action::Interrupt);
+    assert_eq!(ctrl_c(&mut app), Action::Quit);
+}
+
+#[test]
+fn what_is_marked_or_typed_is_kept_when_moving_between_questions() {
+    let mut app = asked(vec![extras(), dinner()]);
+    key(&mut app, KeyCode::Char('1'));
+    key(&mut app, KeyCode::Right);
+    for _ in 0..3 {
+        key(&mut app, KeyCode::Down);
+    }
+    write(&mut app, "pizza");
+    key(&mut app, KeyCode::Right);
+    let said = answers(key(&mut app, KeyCode::Enter));
+    assert_eq!(said["q2"].selected, ["Pão"]);
+    assert_eq!(said["q1"].other_text.as_deref(), Some("pizza"));
+}
+
+#[test]
+fn typed_words_do_not_drag_along_the_option_in_focus() {
+    let mut app = asked(vec![extras()]);
+    key(&mut app, KeyCode::Down);
+    key(&mut app, KeyCode::Down);
+    write(&mut app, "queijo");
+    key(&mut app, KeyCode::Up);
+    let said = answers(key(&mut app, KeyCode::Enter));
+    assert!(said["q2"].selected.is_empty(), "{said:?}");
+}
+
+#[test]
+fn a_chosen_option_stays_marked() {
+    let mut app = asked(vec![dinner(), extras()]);
+    key(&mut app, KeyCode::Char('2'));
+    key(&mut app, KeyCode::Left);
+    assert!(card(&app).contains("2. Bowl ✓"), "{}", card(&app));
+}
+
+#[test]
+fn a_short_screen_says_that_there_is_more_and_keeps_the_hint() {
+    let long = "uma descrição comprida ".repeat(8);
+    let mut asking = dinner();
+    for option in &mut asking.options {
+        option.description = Some(long.clone());
+    }
+    let shown = card(&asked(vec![asking]));
+    assert!(
+        shown.contains("↓ mais") && shown.contains("Esc pular"),
+        "{shown}"
     );
 }

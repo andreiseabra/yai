@@ -208,6 +208,13 @@ pub async fn run(
                         Err(error) => return Err(other(error)),
                     }
                 }
+                Action::Answer(question, answers) => {
+                    // Gone if an interrupt got there first.
+                    match client.respond_question(id.clone(), question, answers).await {
+                        Ok(()) | Err(CoreError::NoSuchQuestion) => {}
+                        Err(error) => app.note(&error.to_string()),
+                    }
+                }
                 Action::Mode(mode) => client.set_mode(id.clone(), mode).await.map_err(other)?,
                 Action::None => {}
             }

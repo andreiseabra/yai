@@ -51,7 +51,7 @@ pub fn run(
             false => PermissionMode::Plan,
         }),
         language,
-        // The question card is task 02.11.
+        // Without the screen there is no card: the agent goes on by itself.
         on_question: OnQuestion::Skip,
         allow: rules.0,
         deny: rules.1,
@@ -116,6 +116,10 @@ pub fn run(
             )
             .await
         } else {
+            let opts = SessionOpts {
+                on_question: OnQuestion::Ask,
+                ..opts
+            };
             tui::run::run(&client, language, first, opts, &status).await
         }
     });

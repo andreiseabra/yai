@@ -12,6 +12,7 @@ use unicode_width::UnicodeWidthStr;
 use super::app::{App, Block, Card};
 use super::commands::Menu;
 use super::markdown::{render, visible};
+use super::question::{Kind, QuestionCard};
 use super::theme;
 use yai_protocol::{Language, PermissionMode};
 
@@ -402,6 +403,49 @@ fn draw_card(frame: &mut Frame, app: &App, card: &Card) {
     frame.render_widget(Paragraph::new(lines), bottom);
 }
 
+/// The agent's question, in the place of the input.
+fn draw_question(frame: &mut Frame, app: &App, card: &QuestionCard) {
+    let area = frame.area();
+    let (rows, focused) = card.lines(app.language);
+    let mut lines: Vec<Line> = Vec::new();
+    // Where the focused row ends, to keep it on screen.
+    let mut end = 0;
+    // Where the hint starts.
+    let mut hint = 0;
+    for (i, row) in rows.iter().enumerate() {
+        let style = match row.kind {
+            Kind::Title => theme::accent().patch(theme::strong()),
+            Kind::Plain => Style::new(),
+            Kind::Focused => theme::accent(),
+            Kind::Hint => theme::muted(),
+        };
+        if row.kind == Kind::Hint {
+            hint = lines.len();
+        }
+        let wrapped = wrap_input(&row.text, area.width, 0).0;
+        lines.extend(wrapped.into_iter().map(|text| Line::styled(text, style)));
+        if i <= focused {
+            end = lines.len();
+        }
+    }
+    // A short terminal keeps the focus in sight and the hint under it, and
+    // says when there is more below.
+    let room = usize::from(area.height.saturating_sub(1));
+    if lines.len() > room {
+        let hint = lines.split_off(hint);
+        let room = room.saturating_sub(hint.len() + 1);
+        let first = end.saturating_sub(room);
+        let below = lines.len() > first + room;
+        let more = app.text("  ↓ mais", "  ↓ more");
+        lines = lines.into_iter().skip(first).take(room).collect();
+        if below {
+            lines.push(Line::styled(more.to_owned(), theme::muted()));
+        }
+        lines.extend(hint);
+    }
+    draw_overlay(frame, app, lines);
+}
+
 pub fn draw(frame: &mut Frame, app: &App) {
     let area = frame.area();
     let row = |y: u16, height: u16| Rect {
@@ -411,6 +455,9 @@ pub fn draw(frame: &mut Frame, app: &App) {
     };
     if let Some(card) = app.card() {
         return draw_card(frame, app, card);
+    }
+    if let Some(card) = app.question() {
+        return draw_question(frame, app, card);
     }
     if let Some(menu @ (Menu::Turns { .. } | Menu::Confirm { .. })) = app.menu() {
         return draw_overlay(frame, app, menu_lines(app, menu, frame.area().width));

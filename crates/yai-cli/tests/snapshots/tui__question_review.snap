@@ -1,0 +1,10 @@
+---
+source: crates/yai-cli/tests/tui.rs
+expression: card(&app)
+---
+Revise as respostas
+  1. Jantar: Sopa
+  2. Extras: Pão, Salada
+› Enviar respostas
+↑↓ navegar · Enter editar ou enviar · Esc voltar
+Manual · pronto

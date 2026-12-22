@@ -6,10 +6,13 @@ use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use yai_core::PastTurn;
-use yai_protocol::{ApprovalId, Decision, Event, Language, PermissionMode, ToolCallId};
+use yai_protocol::{
+    Answer, ApprovalId, Decision, Event, Language, PermissionMode, QuestionId, ToolCallId,
+};
 
 use super::commands::{self, Command, Menu};
 use super::markdown::{printable, visible};
+use super::question::QuestionCard;
 use super::tools::{self, Task};
 
 /// A code block longer than this goes out in pieces.
@@ -22,6 +25,7 @@ pub enum Action {
     Interrupt,
     Quit,
     Decide(ApprovalId, Decision),
+    Answer(QuestionId, std::collections::BTreeMap<String, Answer>),
     Mode(PermissionMode),
     /// The user is mentioning a file: the list is wanted.
     Files,
@@ -115,9 +119,13 @@ pub struct App {
     kept: usize,
     /// Calls without a result yet, by id.
     calls: Vec<(ToolCallId, String)>,
+    /// The calls that are questions to the user.
+    asked: Vec<ToolCallId>,
     pub tasks: Vec<Task>,
     thought: Option<(Instant, String)>,
     cards: VecDeque<Card>,
+    /// The agent's question, open until it is answered or withdrawn.
+    question: Option<QuestionCard>,
     /// Keys typed before the card could be read do not answer it.
     pub guard: Duration,
     pub mode: PermissionMode,
@@ -154,9 +162,11 @@ impl App {
             finished: Vec::new(),
             history: VecDeque::new(),
             kept: 0,
+            asked: Vec::new(),
             calls: Vec::new(),
             tasks: Vec::new(),
             thought: None,
+            question: None,
             cards: VecDeque::new(),
             guard: Duration::from_millis(600),
             mode: PermissionMode::default(),
@@ -190,6 +200,10 @@ impl App {
 
     pub fn card(&self) -> Option<&Card> {
         self.cards.front()
+    }
+
+    pub fn question(&self) -> Option<&QuestionCard> {
+        self.question.as_ref()
     }
 
     /// Model, mode, share of the window, speed and server.
@@ -226,6 +240,12 @@ impl App {
 
     /// The screen was drawn: the card can be read from now on.
     pub fn drawn(&mut self) {
+        if let Some(card) = &mut self.question
+            && !card.drawn
+        {
+            card.drawn = true;
+            card.since = Instant::now();
+        }
         if let Some(card) = self.cards.front_mut()
             && !card.drawn
         {
@@ -314,6 +334,10 @@ impl App {
             if let Some(all) = &mut card.refusing {
                 all.push_str(&printable(text).replace('\n', " "));
             }
+            return;
+        }
+        if let Some(card) = &mut self.question {
+            card.type_text(&printable(text));
             return;
         }
         // The list was about what was there before; typing rebuilds it.
@@ -593,6 +617,10 @@ impl App {
                 return Action::Quit;
             }
             self.leaving = true;
+            // With a question open, Esc skips it: this is what stops the turn.
+            if self.question.is_some() && self.busy {
+                return Action::Interrupt;
+            }
             self.menu = None;
             self.mention = None;
             self.files = None;
@@ -614,6 +642,19 @@ impl App {
         }
         if !self.cards.is_empty() && !control {
             return self.card_key(key);
+        }
+        if let Some(card) = &mut self.question
+            && !control
+        {
+            // Whoever is still typing has not read it: the wait starts over.
+            if card.since.elapsed() < self.guard {
+                card.since = Instant::now();
+                return Action::None;
+            }
+            return match card.key(key.code, key.modifiers) {
+                Some(answers) => Action::Answer(card.id.clone(), answers),
+                None => Action::None,
+            };
         }
         if control && key.code == KeyCode::Char('r') {
             if !self.history.is_empty() {
@@ -746,8 +787,36 @@ impl App {
                 {
                     self.tasks = tasks;
                 }
+                // The question and its answer are shown as such.
+                if call.name == "ask_user" {
+                    self.asked.push(call.id.clone());
+                }
                 let summary = tools::summary(&call, self.language);
                 self.calls.push((call.id, summary));
+            }
+            Event::QuestionRequested { request } => {
+                self.end_text();
+                let card = QuestionCard::new(request.question_id, request.questions);
+                let asked = card.transcript(self.language);
+                self.push(Block::Note(asked));
+                self.question = Some(card);
+            }
+            Event::QuestionAnswered {
+                question_id,
+                answers,
+            } => {
+                if let Some(card) = self.question.take_if(|c| c.id == question_id) {
+                    let said = card.summary(&answers, self.language);
+                    self.push(Block::You(said));
+                }
+            }
+            Event::QuestionCancelled { question_id } => {
+                drop(self.question.take_if(|c| c.id == question_id));
+            }
+            Event::ToolResult { result }
+                if !result.is_error && self.asked.contains(&result.call_id) =>
+            {
+                self.calls.retain(|(id, _)| *id != result.call_id);
             }
             Event::ToolResult { result } => {
                 let found = self.calls.iter().position(|(id, _)| *id == result.call_id);
@@ -823,7 +892,6 @@ impl App {
                 self.end_turn();
                 self.push(Block::Note(format!("✗ {}", printable(&message))));
             }
-            _ => {}
         }
         Action::None
     }
@@ -835,7 +903,9 @@ impl App {
         }
         self.end_text();
         self.calls.clear();
+        self.asked.clear();
         self.cards.clear();
+        self.question = None;
     }
 
     /// Moves whole blocks out of the open text, so it stays small.
@@ -927,6 +997,13 @@ impl App {
             card.since = Instant::now();
             if let (Some(text), KeyCode::Char(c)) = (&mut card.refusing, key.code) {
                 text.push_str(&printable(c.encode_utf8(&mut [0; 4])));
+            }
+            return Action::None;
+        }
+        if let Some(card) = &mut self.question {
+            card.since = Instant::now();
+            if let KeyCode::Char(c) = key.code {
+                card.type_text(&printable(c.encode_utf8(&mut [0; 4])));
             }
             return Action::None;
         }

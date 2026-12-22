@@ -1,0 +1,11 @@
+---
+source: crates/yai-cli/tests/tui.rs
+expression: card(&app)
+---
+[Extras] O que incluir?  ‹ 2 de 2 ›
+  [x] 1. Pão
+› [x] 2. Salada
+  ✎ Outro…
+  Pular
+Espaço marcar · Enter ok · Esc pular · Ctrl+C interrompe
+Manual · pronto

@@ -1,0 +1,12 @@
+---
+source: crates/yai-cli/tests/tui.rs
+expression: card(&app)
+---
+[Jantar] Clima do jantar?
+  1. Sopa
+  2. Bowl
+  3. Algo novo
+› ✎ Outro: 2 ovos
+  Pular
+↑↓ navegar · Enter ok · Esc pular · Ctrl+C interrompe
+Manual · pronto

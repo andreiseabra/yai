@@ -6,6 +6,7 @@ pub mod commands;
 pub mod markdown;
 pub mod palette;
 pub mod plain;
+pub mod question;
 pub mod run;
 pub mod theme;
 pub mod tools;
