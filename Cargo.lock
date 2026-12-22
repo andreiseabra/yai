@@ -3939,6 +3939,7 @@ dependencies = [
  "futures-util",
  "fuzzy-matcher",
  "insta",
+ "portable-pty",
  "pulldown-cmark",
  "ratatui",
  "serde",

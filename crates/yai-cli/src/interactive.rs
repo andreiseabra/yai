@@ -57,36 +57,48 @@ pub fn run(
         deny: rules.1,
         output_schema: None,
     };
-    eprintln!(
-        "{}",
-        match language {
-            Language::PtBr => "Carregando o modelo…",
-            Language::En => "Loading the model…",
-        }
-    );
-    let core = match Core::local(LocalOptions {
-        home,
-        model: config.model.clone(),
-        guard: vec![guard.into(), "__guard".into()],
-    }) {
-        Ok(core) => core,
-        Err(error) => return fail(crate::chat::describe(error)),
-    };
     // A screen redrawn in place needs a terminal that can do it.
     let dumb = std::env::var_os("TERM").is_some_and(|term| term == "dumb");
     let plain = plain || dumb || !stdin().is_terminal() || !stdout().is_terminal();
-    let model = core.model().cloned();
-    let entry = model.as_ref().and_then(|model| {
-        let catalog = Catalog::builtin().ok()?;
-        catalog.model(&model.id).map(|m| m.display_name.clone())
-    });
-    let ready = || model.as_ref().is_none_or(|model| model.url().is_some());
-    let status = tui::run::Status {
-        name: entry
-            .or_else(|| model.as_ref().map(|model| model.id.clone()))
-            .unwrap_or_default(),
-        window: model.as_ref().map(|model| model.context),
-        ready: &ready,
+    // The interface opens first. With nothing to load, the load itself says why.
+    let later = !plain && yai_core::has_model(&home, config.model.as_deref());
+    let options = LocalOptions {
+        home,
+        model: config.model.clone(),
+        guard: vec![guard.into(), "__guard".into()],
+    };
+    let core = if later {
+        Core::local_in_background(options, crate::chat::describe)
+    } else {
+        eprintln!(
+            "{}",
+            match language {
+                Language::PtBr => "Carregando o modelo…",
+                Language::En => "Loading the model…",
+            }
+        );
+        match Core::local(options) {
+            Ok(core) => core,
+            Err(error) => return fail(crate::chat::describe(error)),
+        }
+    };
+    let watched = core.clone();
+    let status = move || {
+        let model = watched.model();
+        let name = model.map(|model| {
+            let entry = Catalog::builtin()
+                .ok()
+                .and_then(|catalog| catalog.model(&model.id).map(|m| m.display_name.clone()));
+            entry.unwrap_or_else(|| model.id.clone())
+        });
+        let failed = watched.load_error();
+        tui::run::Status {
+            name: name.unwrap_or_default(),
+            window: model.map(|model| model.context),
+            ready: model.is_some_and(|model| model.url().is_some()),
+            loading: model.is_none() && failed.is_none(),
+            failed: failed.map(str::to_owned),
+        }
     };
     let client = InProcess(core);
     let result = runtime.block_on(async {
@@ -104,7 +116,7 @@ pub fn run(
             )
             .await
         } else {
-            tui::run::run(&client, language, first, opts, status).await
+            tui::run::run(&client, language, first, opts, &status).await
         }
     });
     match result {

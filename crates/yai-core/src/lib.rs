@@ -11,7 +11,7 @@ mod sessions;
 use std::collections::HashMap;
 use std::future::Future;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use futures_channel::{mpsc, oneshot};
 use futures_util::StreamExt;
@@ -26,7 +26,7 @@ use yai_protocol::{
 
 pub use client::{CoreClient, InProcess};
 pub use input::{Attachment, Existing, PastTurn};
-pub use local::{LocalModel, LocalOptions, pick_model};
+pub use local::{LocalModel, LocalOptions, has_model, pick_model};
 pub use sessions::SessionError;
 pub use yai_inference::ChatChunk;
 
@@ -282,7 +282,9 @@ struct Inner {
     /// One resume at a time, so a second one finds the first.
     resuming: Mutex<()>,
     /// Keeps the local server running for as long as the core exists.
-    model: Option<LocalModel>,
+    model: OnceLock<LocalModel>,
+    /// Why a background load gave up.
+    load_error: OnceLock<String>,
     /// Yai's own folder: user settings and checkpoints.
     home: Option<PathBuf>,
 }
@@ -307,16 +309,17 @@ impl Inner {
 
 impl Core {
     pub fn new(backend: Arc<dyn InferenceBackend>) -> Self {
-        Self::build(backend, None)
+        Self::build(backend)
     }
 
-    fn build(backend: Arc<dyn InferenceBackend>, model: Option<LocalModel>) -> Self {
+    fn build(backend: Arc<dyn InferenceBackend>) -> Self {
         Self {
             inner: Arc::new(Inner {
                 backend,
                 sessions: Mutex::default(),
                 resuming: Mutex::default(),
-                model,
+                model: OnceLock::new(),
+                load_error: OnceLock::new(),
                 home: std::env::var_os("YAI_HOME")
                     .filter(|value| !value.is_empty())
                     .map(PathBuf::from)
@@ -335,7 +338,19 @@ impl Core {
 
     /// The local model in use, when the core started one.
     pub fn model(&self) -> Option<&LocalModel> {
-        self.inner.model.as_ref()
+        self.inner.model.get()
+    }
+
+    fn set_model(&self, model: LocalModel) {
+        let _ = self.inner.model.set(model);
+    }
+
+    pub fn load_error(&self) -> Option<&str> {
+        self.inner.load_error.get().map(String::as_str)
+    }
+
+    fn set_load_error(&self, message: String) {
+        let _ = self.inner.load_error.set(message);
     }
 
     fn start_session(&self, opts: SessionOpts) -> Result<SessionId, CoreError> {

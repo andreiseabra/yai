@@ -126,6 +126,9 @@ pub struct App {
     context: u32,
     speed: Option<u32>,
     pub server_ready: bool,
+    pub loading: bool,
+    /// The model could not be loaded: nothing will restart.
+    pub broken: bool,
     menu: Option<Menu>,
     /// The files of the `@` being typed, once they arrive.
     files: Option<Vec<String>>,
@@ -162,6 +165,8 @@ impl App {
             context: 0,
             speed: None,
             server_ready: true,
+            loading: false,
+            broken: false,
             menu: None,
             files: None,
             mention: None,
@@ -203,6 +208,8 @@ impl App {
             after.push_str(&format!(" · {speed} tok/s"));
         }
         let server = match self.server_ready {
+            _ if self.loading => self.text("carregando o modelo", "loading the model"),
+            _ if self.broken => self.text("modelo não carregado", "model not loaded"),
             true => self.text("pronto", "ready"),
             false => self.text("reiniciando", "restarting"),
         };

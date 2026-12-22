@@ -67,11 +67,27 @@ async fn terminated() {
     std::future::pending().await
 }
 
-/// What the status bar says about the model.
-pub struct Status<'a> {
+/// What the status bar says about the model, asked again now and then.
+#[derive(Default)]
+pub struct Status {
     pub name: String,
     pub window: Option<u32>,
-    pub ready: &'a dyn Fn() -> bool,
+    pub ready: bool,
+    pub loading: bool,
+    /// Why the model could not be loaded.
+    pub failed: Option<String>,
+}
+
+fn show(app: &mut App, status: Status, told: &mut bool) {
+    app.set_model(&status.name, status.window);
+    app.server_ready = status.ready;
+    app.loading = status.loading;
+    app.broken = status.failed.is_some();
+    if let Some(error) = status.failed
+        && !std::mem::replace(told, true)
+    {
+        app.note(&format!("✗ {error}"));
+    }
 }
 
 pub async fn run(
@@ -79,7 +95,7 @@ pub async fn run(
     language: Language,
     first: Option<String>,
     opts: SessionOpts,
-    model: Status<'_>,
+    model: &dyn Fn() -> Status,
 ) -> io::Result<()> {
     let other = |e: CoreError| io::Error::other(e.to_string());
     let mode = opts.mode;
@@ -106,9 +122,10 @@ pub async fn run(
     let mut shell = None;
     let mut app = App::new(language);
     app.set_mode(mode);
-    app.set_model(&model.name, model.window);
+    let mut told = false;
+    show(&mut app, model(), &mut told);
     // The server may restart on its own: look now and then.
-    let mut ticks = tokio::time::interval(Duration::from_secs(1));
+    let mut ticks = tokio::time::interval(Duration::from_millis(250));
     let mut action = first.map_or(Action::None, |text| app.submit(text));
     // Killing the program must not leave the terminal in raw mode.
     let mut ended = std::pin::pin!(terminated());
@@ -259,7 +276,7 @@ pub async fn run(
                     }
                 }
                 () = &mut ended => break,
-                _ = ticks.tick() => app.server_ready = (model.ready)(),
+                _ = ticks.tick() => show(&mut app, model(), &mut told),
             }
         }
         Ok(())
