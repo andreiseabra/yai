@@ -182,3 +182,117 @@ fn the_interactive_mode_needs_a_model() {
     assert!(text(&output.stderr).contains("models pull"));
     assert_eq!(yai(&["--plain", "hw"], &[]).status.code(), Some(2));
 }
+
+#[test]
+fn config_is_set_and_read_back() {
+    let root = cloned("config", "");
+    let user = root.join("home/config.toml");
+    std::fs::create_dir_all(root.join("home")).expect("home");
+    std::fs::write(&user, "# meu comentario\n").expect("write");
+    let set = yai_in(&root, &["config", "set", "language", "en"]);
+    assert_eq!(set.status.code(), Some(0), "{}", text(&set.stderr));
+    let written = std::fs::read_to_string(&user).expect("read");
+    assert!(written.contains("# meu comentario") && written.contains("language = \"en\""));
+    let get = yai_in(&root, &["config", "get", "language"]);
+    assert_eq!(text(&get.stdout).trim(), "en");
+    assert!(text(&yai_in(&root, &["config", "get"]).stdout).contains("language = en"));
+
+    for args in [
+        &["config", "set", "language", "fr"][..],
+        &["config", "set", "nada", "x"],
+        &["config", "get", "nada"],
+        // The project's file may only make the mode stricter.
+        &[
+            "config",
+            "set",
+            "permission_mode",
+            "fullAccess",
+            "--project",
+        ],
+    ] {
+        assert_eq!(yai_in(&root, args).status.code(), Some(2), "{args:?}");
+    }
+    let strict = yai_in(
+        &root,
+        &["config", "set", "permission_mode", "plan", "--project"],
+    );
+    assert_eq!(strict.status.code(), Some(0), "{}", text(&strict.stderr));
+    let project = std::fs::read_to_string(root.join(".yai/config.toml")).expect("read");
+    assert!(project.contains("permission_mode = \"plan\""), "{project}");
+}
+
+#[test]
+fn doctor_points_at_what_is_wrong() {
+    let root = cloned("doctor", "");
+    let missing = root.join("sem-llama-server");
+    let output = Command::new(env!("CARGO_BIN_EXE_yai"))
+        .args(["doctor"])
+        .current_dir(&root)
+        .env("YAI_HOME", root.join("home"))
+        .env("YAI_LLAMA_SERVER", &missing)
+        .env_remove("YAI_LANG")
+        .output()
+        .expect("run");
+    let said = text(&output.stdout);
+    assert_eq!(output.status.code(), Some(1), "{said}");
+    assert!(
+        said.contains("✗ llama-server") && said.contains("sem-llama-server"),
+        "{said}"
+    );
+    assert!(
+        said.contains("✗ Modelos") && said.contains("yai models pull"),
+        "{said}"
+    );
+
+    // A broken file is one more finding, not the end of the diagnosis.
+    let root = cloned("doctor-broken", "language = [");
+    let output = yai_in(&root, &["doctor"]);
+    let said = text(&output.stdout);
+    assert_eq!(output.status.code(), Some(1), "{said}");
+    assert!(
+        said.contains("✗ Configuração") && said.contains("Modelos"),
+        "{said}"
+    );
+}
+
+#[test]
+fn bench_needs_a_model() {
+    let root = cloned("bench", "");
+    let output = yai_in(&root, &["models", "bench"]);
+    assert_eq!(output.status.code(), Some(3), "{}", text(&output.stderr));
+    assert!(text(&output.stderr).contains("models pull"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_project_folder_is_not_written_through() {
+    let root = cloned("linked", "");
+    std::fs::remove_dir_all(root.join(".yai")).expect("remove");
+    std::fs::create_dir_all(root.join("fora")).expect("dir");
+    std::os::unix::fs::symlink(root.join("fora"), root.join(".yai")).expect("link");
+    let output = yai_in(&root, &["config", "set", "model", "x", "--project"]);
+    assert_eq!(output.status.code(), Some(2), "{}", text(&output.stderr));
+    assert!(!root.join("fora/config.toml").exists());
+
+    // The user's own file may be a link to their dotfiles.
+    std::fs::create_dir_all(root.join("home")).expect("home");
+    std::fs::write(root.join("dotfiles.toml"), "language = \"pt\" # meu\n").expect("write");
+    std::os::unix::fs::symlink(root.join("dotfiles.toml"), root.join("home/config.toml"))
+        .expect("link");
+    let output = yai_in(&root, &["config", "set", "language", "en"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let kept = std::fs::read_to_string(root.join("dotfiles.toml")).expect("read");
+    assert_eq!(kept, "language = \"en\" # meu\n");
+    assert!(
+        std::fs::symlink_metadata(root.join("home/config.toml"))
+            .expect("meta")
+            .is_symlink()
+    );
+}
+
+#[test]
+fn the_language_flag_holds_with_a_broken_file() {
+    let root = cloned("broken-lang", "language = [");
+    let said = text(&yai_in(&root, &["--lang", "en", "doctor"]).stdout);
+    assert!(said.contains("✗ Settings"), "{said}");
+}

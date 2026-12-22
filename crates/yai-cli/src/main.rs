@@ -1,7 +1,10 @@
 //! `yai` command line interface (`docs/plano/12-cli.md`).
 
+mod bench;
 mod chat;
 mod cli;
+mod config;
+mod doctor;
 mod headless;
 mod interactive;
 mod models;
@@ -82,6 +85,9 @@ fn language_hint(args: &[std::ffi::OsString]) -> Language {
     Config::load(models::home().as_deref(), &folder, env, flags)
         .ok()
         .and_then(|config| config.language)
+        // With a broken file, what was asked for still holds.
+        .or_else(|| flag.and_then(yai_core::config::parse_language))
+        .or_else(|| env("YAI_LANG").and_then(|v| yai_core::config::parse_language(&v)))
         .unwrap_or_default()
 }
 
@@ -140,7 +146,27 @@ fn dispatch(matches: &ArgMatches, language: Language) -> ExitCode {
         ..Config::default()
     };
     let folder = std::env::current_dir().unwrap_or_default();
-    let config = match Config::load(models::home().as_deref(), &folder, env, flags) {
+    let loaded = Config::load(models::home().as_deref(), &folder, env, flags);
+    // Diagnosis and repair must work with a broken file.
+    match matches.subcommand() {
+        Some(("doctor", _)) => {
+            return doctor::run(&folder, loaded.map_err(|e| e.to_string()), language);
+        }
+        Some(("config", sub)) => {
+            if let Some(("set", m)) = sub.subcommand() {
+                let text = |name: &str| m.get_one::<String>(name).cloned().unwrap_or_default();
+                return config::set(
+                    &folder,
+                    &text("key"),
+                    &text("value"),
+                    m.get_flag("project"),
+                    language,
+                );
+            }
+        }
+        _ => {}
+    }
+    let config = match loaded {
         Ok(config) => config,
         Err(error) => {
             eprintln!("{error}");
@@ -154,8 +180,21 @@ fn dispatch(matches: &ArgMatches, language: Language) -> ExitCode {
             Some(("list", _)) => models::run(&["list"]),
             Some((command @ ("pull" | "rm"), m)) => models::run(&[command, &text(m, "id")]),
             Some(("import", m)) => models::run(&["import", &text(m, "file")]),
-            _ => soon("yai models bench", language),
+            Some(("bench", m)) => bench::run(
+                m.get_one::<String>("id")
+                    .cloned()
+                    .or_else(|| config.model.clone()),
+                language,
+            ),
+            _ => soon("yai models", language),
         },
+        Some(("config", sub)) => config::get(
+            &config,
+            sub.subcommand()
+                .and_then(|(_, m)| m.get_one::<String>("key"))
+                .map(String::as_str),
+            language,
+        ),
         Some(("exec", sub)) => headless::run(sub, deepest, &config, language),
         Some(("chat", sub)) => chat::run(config.model.as_deref(), &text(sub, "text")),
         Some(("server", sub)) => match sub.subcommand() {

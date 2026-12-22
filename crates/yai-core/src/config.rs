@@ -2,7 +2,7 @@
 //! (`docs/plano/12-cli.md` §7).
 
 use std::fs;
-use std::io::{self, ErrorKind, Read};
+use std::io::{self, ErrorKind, Read, Write};
 use std::path::Path;
 
 use serde::Deserialize;
@@ -116,6 +116,92 @@ fn read(path: &Path) -> Result<Config, ConfigError> {
     // Only the message: the full error quotes the file.
     let file = toml::from_str(&text).map_err(|e| invalid(e.message().to_owned()))?;
     values(&origin, file)
+}
+
+/// What `config.toml` accepts.
+pub const KEYS: [&str; 4] = ["model", "profile", "language", "permission_mode"];
+
+/// Sets one key in the file at `path`, keeping the rest as written. `user` is
+/// Yai's folder: the project's file may only make the mode stricter than it.
+pub fn set(
+    user: Option<&Path>,
+    path: &Path,
+    key: &str,
+    value: &str,
+    project: bool,
+) -> Result<(), ConfigError> {
+    let invalid = |reason: String| ConfigError::Invalid {
+        origin: path.display().to_string(),
+        reason,
+    };
+    let mut file = File::default();
+    match key {
+        "language" => file.language = Some(value.into()),
+        "permission_mode" => file.permission_mode = Some(value.into()),
+        "model" | "profile" if !value.trim().is_empty() => {}
+        _ => return Err(invalid(format!("unknown key or empty value: `{key}`"))),
+    }
+    let checked = values(&path.display().to_string(), file)?;
+    if project && let Some(mode) = checked.permission_mode {
+        let inherited = match user {
+            Some(home) => read(&home.join("config.toml"))?.permission_mode,
+            None => None,
+        };
+        if strictness(mode) <= strictness(inherited.unwrap_or_default()) {
+            return Err(invalid(
+                "a project file can only make the permission mode stricter".into(),
+            ));
+        }
+    }
+    // A link in a repository, as the file or as its folder, could point at any
+    // file of the user. Their own links, to dotfiles say, are followed.
+    let link = |p: &Path| fs::symlink_metadata(p).is_ok_and(|found| found.is_symlink());
+    if project && (link(path) || path.parent().is_some_and(link)) {
+        return Err(invalid("not written through a link".into()));
+    }
+    let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    let text = match contents(&target) {
+        Ok(text) => text,
+        Err(error) if error.kind() == ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(invalid(error.to_string())),
+    };
+    let mut document: toml_edit::DocumentMut = text
+        .parse()
+        .map_err(|e: toml_edit::TomlError| invalid(e.message().to_owned()))?;
+    let mut new = toml_edit::value(value);
+    // A comment on the same line belongs to the key, not to the old value.
+    if let (Some(old), Some(new)) = (
+        document.get(key).and_then(|item| item.as_value()),
+        new.as_value_mut(),
+    ) {
+        *new.decor_mut() = old.decor().clone();
+    }
+    document[key] = new;
+    replace(&target, &document.to_string()).map_err(|e| invalid(e.to_string()))
+}
+
+/// Whole or not at all: written beside the file, then put in its place.
+fn replace(path: &Path, text: &str) -> io::Result<()> {
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    let temporary = path.with_extension(format!("toml.{}", std::process::id()));
+    let written = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temporary)
+        .and_then(|mut file| {
+            file.write_all(text.as_bytes())?;
+            if let Ok(old) = fs::metadata(path) {
+                file.set_permissions(old.permissions())?;
+            }
+            file.sync_all()
+        })
+        .and_then(|()| fs::rename(&temporary, path));
+    if written.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    written
 }
 
 impl Config {

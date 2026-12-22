@@ -61,16 +61,17 @@ cargo deny check
 
 ## O que já funciona
 
-Uma conversa simples com um modelo local, por comandos provisórios. O binário fica em `target/release/yai`.
+A Yai no terminal: agente com ferramentas e permissões sobre um modelo local. O binário fica em `target/release/yai`.
 
 ```bash
-yai hw                     # hardware, orçamento de memória e perfil escolhido
-yai server install         # baixa o llama-server na versão fixada (ou use o seu, com YAI_LLAMA_SERVER)
-yai models pull Qwen3.5-4B # baixa um modelo (alguns GB), com retomada e SHA-256
-yai chat "olá"             # responde usando o modelo local
+yai server install          # baixa o llama-server na versão fixada (ou use o seu, com YAI_LLAMA_SERVER)
+yai models pull Qwen3.5-4B  # baixa um modelo (alguns GB), com retomada e SHA-256
+yai                         # abre a interface na pasta atual
+yai exec -p "explique este projeto"  # sem interface, para scripts
+yai doctor                  # diz o que falta ou está quebrado
 ```
 
-Também há `yai models list`, `import <arquivo.gguf>` e `rm <id>`. Os arquivos ficam em `~/.yai` (ou na pasta de `YAI_HOME`). Ainda não há histórico entre execuções, ferramentas nem agente.
+Também há `yai models list | import | rm | bench`, `yai hw` e `yai config get | set`. Na interface, `/ajuda` lista os comandos. Os arquivos ficam em `~/.yai` (ou na pasta de `YAI_HOME`). Ainda não há sandbox: um comando aprovado roda com o seu acesso.
 
 ## Contribuir
 

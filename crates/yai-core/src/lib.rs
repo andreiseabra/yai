@@ -15,8 +15,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use futures_channel::{mpsc, oneshot};
 use futures_util::StreamExt;
+use futures_util::stream::BoxStream;
 use tokio::task::AbortHandle;
-use yai_inference::{ChatChunk, ChatRequest, FinishReason, InferenceBackend};
+use yai_inference::{ChatRequest, FinishReason, InferenceBackend};
 use yai_protocol::{
     ApprovalId, ApprovalRequest, Decision, Event, Message, PermissionMode, QuestionId,
     QuestionRequest, Role, SessionId, SessionOpts, ToolCall, ToolCallId, ToolResult, Usage,
@@ -27,6 +28,7 @@ pub use client::{CoreClient, InProcess};
 pub use input::PastTurn;
 pub use local::{LocalModel, LocalOptions, pick_model};
 pub use sessions::SessionError;
+pub use yai_inference::ChatChunk;
 
 #[derive(Debug, thiserror::Error)]
 pub enum CoreError {
@@ -626,6 +628,25 @@ impl Core {
         let turn = session.turns;
         let task = tokio::spawn(run_turn(TurnGuard { inner, id, turn }, project));
         session.turn = Some((turn, task.abort_handle()));
+    }
+
+    /// A bare answer of the model, without session or tools, to measure it.
+    pub async fn generate(
+        &self,
+        prompt: &str,
+        max_tokens: u32,
+    ) -> Result<BoxStream<'static, Result<ChatChunk, yai_inference::InferenceError>>, CoreError>
+    {
+        let request = ChatRequest {
+            messages: vec![message(Role::User, prompt.into())],
+            max_tokens: Some(max_tokens),
+            ..ChatRequest::default()
+        };
+        self.inner
+            .backend
+            .chat(request)
+            .await
+            .map_err(|e| CoreError::Turn(e.to_string()))
     }
 
     /// Provisional: one question in a session of its own, answered in one piece.

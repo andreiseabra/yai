@@ -44,17 +44,18 @@ See the [roadmap](docs/plano/08-roadmap.md).
 
 ## What works today
 
-A plain chat with a local model, through provisional commands. You need [Rust](https://rustup.rs) and a C compiler.
+Yai in the terminal: an agent with tools and permissions on a local model. You need [Rust](https://rustup.rs) and a C compiler.
 
 ```bash
-cargo build --release      # the binary is target/release/yai
-yai hw                     # hardware, memory budget and chosen profile
-yai server install         # download the pinned llama-server (or set YAI_LLAMA_SERVER)
-yai models pull Qwen3.5-4B # download a model (a few GB), resumable and SHA-256 checked
-yai chat "olá"             # answered by the local model
+cargo build --release       # the binary is target/release/yai
+yai server install          # download the pinned llama-server (or set YAI_LLAMA_SERVER)
+yai models pull Qwen3.5-4B  # download a model (a few GB), resumable and SHA-256 checked
+yai                         # open the interface in the current folder
+yai exec -p "explain this project"  # no interface, for scripts
+yai doctor                  # what is missing or broken
 ```
 
-The CLI messages are in Portuguese for now. There are no tools, agent or saved history yet.
+There are also `yai models list | import | rm | bench`, `yai hw` and `yai config get | set`. Inside the interface, `/help` lists the commands. There is no sandbox yet: an approved command runs with your access.
 
 ## Contributing
 

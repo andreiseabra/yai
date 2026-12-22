@@ -18,7 +18,7 @@ pub const NOT_YET: [&str; 10] = [
 ];
 
 /// Commands that exist in the plan and do nothing yet.
-const SOON: [(&str, &str, &str); 9] = [
+const SOON: [(&str, &str, &str); 7] = [
     ("mcp", "Servidores MCP", "MCP servers"),
     ("skills", "Skills", "Skills"),
     ("agents", "Agentes personalizados", "Custom agents"),
@@ -34,12 +34,6 @@ const SOON: [(&str, &str, &str); 9] = [
     ),
     ("pair", "Parear o celular", "Pair a phone"),
     ("eval", "Avaliações", "Evaluations"),
-    (
-        "config",
-        "Ver e mudar a configuração",
-        "Read and change settings",
-    ),
-    ("doctor", "Diagnóstico", "Diagnosis"),
 ];
 
 pub fn command(language: Language) -> Command {
@@ -247,11 +241,31 @@ pub fn command(language: Language) -> Command {
                 .subcommand(
                     sub("rm", t("Apagar", "Delete")).arg(required("id", t("Modelo", "Model"))),
                 )
-                .subcommand(sub(
-                    "bench",
-                    t("Medir velocidade (em breve)", "Measure speed (coming soon)"),
-                )),
-        );
+                .subcommand(
+                    sub("bench", t("Medir velocidade", "Measure speed"))
+                        .arg(Arg::new("id").help(t("Modelo", "Model"))),
+                ),
+        )
+        .subcommand(
+            sub(
+                "config",
+                t("Ver e mudar a configuração", "Read and change settings"),
+            )
+            .subcommand_required(true)
+            .subcommand(sub("get", t("Ver", "Read")).arg(Arg::new("key").help(t("Chave", "Key"))))
+            .subcommand(
+                sub("set", t("Mudar", "Change"))
+                    .arg(required("key", t("Chave", "Key")))
+                    .arg(required("value", t("Valor", "Value")))
+                    .arg(
+                        Arg::new("project")
+                            .long("project")
+                            .action(ArgAction::SetTrue)
+                            .help(t("No arquivo do projeto", "In the project's file")),
+                    ),
+            ),
+        )
+        .subcommand(sub("doctor", t("Diagnóstico", "Diagnosis")));
     for (name, pt, en) in SOON {
         // Takes anything, so that the answer is "coming soon" and not a usage error.
         let rest = Arg::new("rest")
