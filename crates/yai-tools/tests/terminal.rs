@@ -63,18 +63,30 @@ impl Screen {
         self.types(&format!("{text}\r"));
     }
 
-    fn wait_for(&mut self, wanted: &str) {
-        let until = Instant::now() + Duration::from_secs(30);
-        while !self.seen.contains(wanted) {
-            assert!(Instant::now() < until, "no {wanted:?} in {:?}", self.seen);
-            if let Ok(chunk) = self.output.recv_timeout(Duration::from_millis(50)) {
-                // ConPTY asks where the cursor is and waits for the answer.
-                if cfg!(windows) && chunk.windows(4).any(|w| w == b"\x1b[6n") {
-                    self.types("\x1b[1;1R");
-                }
-                self.seen.push_str(&String::from_utf8_lossy(&chunk));
+    /// Takes what was printed. Every wait goes through here: ConPTY asks where
+    /// the cursor is and prints nothing more until told, as xterm.js does.
+    fn receive(&mut self) {
+        if let Ok(chunk) = self.output.recv_timeout(Duration::from_millis(50)) {
+            if cfg!(windows) && chunk.windows(4).any(|w| w == b"\x1b[6n") {
+                self.types("\x1b[1;1R");
             }
+            self.seen.push_str(&String::from_utf8_lossy(&chunk));
         }
+    }
+
+    fn wait_until<T>(&mut self, wanted: &str, found: impl Fn(&str) -> Option<T>) -> T {
+        let until = Instant::now() + Duration::from_secs(30);
+        loop {
+            if let Some(found) = found(&self.seen) {
+                return found;
+            }
+            assert!(Instant::now() < until, "no {wanted:?} in {:?}", self.seen);
+            self.receive();
+        }
+    }
+
+    fn wait_for(&mut self, wanted: &str) {
+        self.wait_until(wanted, |seen| seen.contains(wanted).then_some(()));
     }
 }
 
@@ -100,24 +112,16 @@ fn dies(pid: u32) -> bool {
 
 /// `marker<number>` as printed, not as echoed.
 fn number_after(screen: &mut Screen, marker: &str) -> u32 {
-    let until = Instant::now() + Duration::from_secs(30);
-    loop {
-        let found = screen.seen.match_indices(marker).find_map(|(at, _)| {
-            let rest = &screen.seen[at + marker.len()..];
+    screen.wait_until(marker, |seen| {
+        seen.match_indices(marker).find_map(|(at, _)| {
+            let rest = &seen[at + marker.len()..];
             let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
             // Complete only once something follows the digits.
             (rest.len() > digits.len())
                 .then(|| digits.parse().ok())
                 .flatten()
-        });
-        if let Some(found) = found {
-            return found;
-        }
-        assert!(Instant::now() < until, "no {marker} in {:?}", screen.seen);
-        if let Ok(chunk) = screen.output.recv_timeout(Duration::from_millis(50)) {
-            screen.seen.push_str(&String::from_utf8_lossy(&chunk));
-        }
-    }
+        })
+    })
 }
 
 #[test]
@@ -155,6 +159,14 @@ fn a_long_command_is_cancelled_and_the_shell_stays() {
     screen.wait_for("going");
     std::thread::sleep(Duration::from_millis(500));
     screen.types("\x03");
+    // Windows throws away what is typed while it is still cancelling: type at
+    // the next prompt, as a person would.
+    if cfg!(windows) {
+        screen.wait_until("a new prompt", |seen| {
+            let (_, after) = seen.rsplit_once("going")?;
+            after.contains("PS ").then_some(())
+        });
+    }
     screen.line("echo ba'c'k");
     screen.wait_for("back");
     assert_eq!(screen.terminal.exit_code(), None);
