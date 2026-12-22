@@ -20,7 +20,7 @@ impl Case {
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).expect("dir");
         Self {
-            ws: Workspace::new(root.clone()),
+            ws: Workspace::new(root.clone()).checkpoints_in(root.with_extension("yai")),
             root,
         }
     }

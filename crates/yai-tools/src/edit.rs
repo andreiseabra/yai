@@ -10,7 +10,7 @@ use serde::Deserialize;
 
 use crate::confine::Access;
 use crate::read::{MAX_FILE_BYTES, cut};
-use crate::{ToolError, Workspace, syntax};
+use crate::{ToolError, Workspace, checkpoint, syntax};
 
 const CLOSEST: usize = 3;
 const REGION_LINES: usize = 6;
@@ -80,7 +80,12 @@ fn existing(name: &str, path: &Path) -> Result<Option<String>, ToolError> {
 
 /// Writes beside the target and renames over it, so a failure leaves it intact.
 /// The new file does not keep hard links, the owner or extended attributes.
-fn replace(path: &Path, before: Option<&str>, content: &str) -> std::io::Result<()> {
+pub(crate) fn replace(
+    path: &Path,
+    before: Option<&str>,
+    content: &[u8],
+    mode: Option<u32>,
+) -> std::io::Result<()> {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     // Through a link, so the link stays a link.
     let target = path.canonicalize().unwrap_or_else(|_| path.to_owned());
@@ -100,10 +105,19 @@ fn replace(path: &Path, before: Option<&str>, content: &str) -> std::io::Result<
         .create_new(true)
         .open(&temporary)?;
     let written = (|| {
-        file.write_all(content.as_bytes())?;
+        file.write_all(content)?;
         file.sync_all()?;
         if let Ok(meta) = fs::metadata(&target) {
             file.set_permissions(meta.permissions())?;
+        } else {
+            // A file being brought back gets the permissions it had.
+            #[cfg(unix)]
+            if let Some(mode) = mode {
+                use std::os::unix::fs::PermissionsExt;
+                file.set_permissions(fs::Permissions::from_mode(mode))?;
+            }
+            #[cfg(not(unix))]
+            let _ = mode;
         }
         drop(file);
         // The user may have saved the file since it was checked.
@@ -141,7 +155,24 @@ fn save(
             around.join("\n")
         )));
     }
-    replace(path, before, after).map_err(|e| failed(name, e))?;
+    let no_copy = |e| ToolError(format!("not saved: could not keep a copy of {name}: {e}"));
+    let copies = workspace.copies().map_err(no_copy)?;
+    // Held until written, so an undo elsewhere cannot run in between.
+    let _lock = checkpoint::lock(&copies).map_err(no_copy)?;
+    let id = checkpoint::record(
+        &copies,
+        &workspace.session,
+        &workspace.root,
+        path,
+        before,
+        after,
+    )
+    .map_err(no_copy)?;
+    if let Err(error) = replace(path, before, after.as_bytes(), None) {
+        // Nothing changed, so there is nothing to undo.
+        let _ = checkpoint::discard(&copies, id);
+        return Err(failed(name, error));
+    }
     workspace.remember(path, after.as_bytes());
     Ok(())
 }

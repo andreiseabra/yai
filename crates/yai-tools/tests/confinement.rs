@@ -33,7 +33,7 @@ impl Case {
         fs::write(root.join(".git/config"), "[core]\n").expect("write");
         fs::write(root.join(".yai/settings.json"), "{}\n").expect("write");
         Self {
-            ws: Workspace::new(root.clone()),
+            ws: Workspace::new(root.clone()).checkpoints_in(base.join("yai")),
             root,
             outside,
         }

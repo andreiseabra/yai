@@ -166,7 +166,7 @@ O scheduler só carrega um modelo se `pesos + KV(ctx) + buffers ≤ orçamento_i
 
 1. **Confinamento de caminho**: ferramentas de arquivo só acessam o workspace aberto (canonicalizar caminhos, rejeitar `..` e symlinks que escapam).
 2. **Permissões por ferramenta**: `allow` / `ask` / `deny`, configuráveis por projeto. Por padrão: leitura `allow`; escrita e shell `ask`; rede `ask`.
-3. **Checkpoints**: antes de cada edição, snapshot num repositório git "sombra" (`.yai/checkpoints`, separado do git do usuário). Desfazer é sempre possível.
+3. **Checkpoints**: antes de cada edição, cópia do arquivo em `~/.yai/checkpoints/<projeto>` (fora do projeto e do git do usuário, para que um repositório clonado não traga cópias próprias). Vale para as ferramentas de edição; mudanças feitas por comandos não são desfeitas.
 4. **Sandbox de shell (gradual)**:
    - MVP: confirmação + diretório de trabalho fixo + variáveis de ambiente filtradas + timeout.
    - Depois: Linux **Landlock** (+ seccomp), macOS **Seatbelt** (`sandbox-exec`), Windows **AppContainer/Job Objects**. Opção de rodar comandos num container (Docker/Podman) se o usuário tiver.

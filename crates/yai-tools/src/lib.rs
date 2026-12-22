@@ -2,6 +2,7 @@
 //!
 //! Outputs are short, stable, never empty, and errors say what to do next.
 
+mod checkpoint;
 mod command;
 mod confine;
 mod edit;
@@ -9,10 +10,12 @@ mod read;
 mod search;
 mod syntax;
 
+pub use checkpoint::Checkpoint;
 pub use confine::{is_private_path, is_protected_path};
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde::de::DeserializeOwned;
@@ -35,6 +38,10 @@ pub struct Workspace {
     jobs: Arc<Mutex<Vec<command::Job>>>,
     /// Output files still referred to, removed after the jobs are stopped.
     logs: Arc<Mutex<Vec<command::Log>>>,
+    /// Tells this session's checkpoints from those of others.
+    session: Arc<str>,
+    /// Yai's own folder, where checkpoints are kept.
+    home: Option<PathBuf>,
     /// Files the permission rules forbid reading.
     denied: Option<Denied>,
 }
@@ -49,8 +56,16 @@ impl Workspace {
             writing: Arc::default(),
             jobs: Arc::default(),
             logs: Arc::default(),
+            session: new_session().into(),
+            home: checkpoint::default_home(),
             denied: None,
         }
+    }
+
+    /// Keeps checkpoints under `home` instead of Yai's default folder.
+    pub fn checkpoints_in(mut self, home: PathBuf) -> Self {
+        self.home = Some(home);
+        self
     }
 
     /// Keeps the file tools away from what the rules forbid reading.
@@ -72,6 +87,16 @@ impl Workspace {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .insert(path, Sha256::digest(content).into());
+        }
+    }
+
+    /// The model has to read `path` again before changing it.
+    fn forget(&self, path: &Path) {
+        if let Ok(path) = path.canonicalize() {
+            self.seen
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .remove(&path);
         }
     }
 
@@ -104,6 +129,16 @@ impl Workspace {
         // A file name may hold a newline, which would forge a line of output.
         parts.join("/").replace(char::is_control, "?")
     }
+}
+
+/// A name no other session on this machine will have.
+fn new_session() -> String {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let count = COUNTER.fetch_add(1, Ordering::Relaxed);
+    format!("{nanos}-{}-{count}", std::process::id())
 }
 
 /// The message is shown to the model, so it says what to do instead.

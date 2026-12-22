@@ -18,6 +18,7 @@ const PRIVATE: &[&str] = &[
     ".gnupg",
     ".password-store",
     ".yai/credentials",
+    ".yai/checkpoints",
     ".mozilla",
     ".config/google-chrome",
     ".config/chromium",
@@ -285,6 +286,7 @@ mod tests {
             ".ssh/id_rsa",
             ".SSH/config",
             ".yai/credentials",
+            ".yai/checkpoints",
             ".mozilla/x",
             "Library/Keychains/a",
         ] {
