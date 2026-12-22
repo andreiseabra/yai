@@ -3,8 +3,10 @@
 O que o wireframe e `docs/plano/14` não definem. Até a definição, vale o provisório.
 
 - **Glifos**: o teste de cobertura com `fonttools` (`14` §2.6) ainda não foi feito.
-- **Componentes**: só os da tela inicial. Faltam os demais de `13` §3.2, o catálogo (06b.8) e
-  a regressão visual (06b.9). Os botões de `packages/ui` ainda não têm ação.
+- **Componentes**: os da tela inicial e os base de `13` §3.2, com aparência provisória (não
+  desenhada). Faltam os de estrutura e os do agente, o catálogo publicado (06b.8; hoje há uma
+  página em `/?catalogo`) e a regressão visual (06b.9).
+- **Leitor de tela e alto contraste**: não testados com as ferramentas reais.
 - **Telas não desenhadas**: conversa, diffs, aprovações, perguntas, painéis direito e de
   tarefas, configurações, Design, Imagens e 3D.
 - **Estados não desenhados**: vazio, carregando, erro, desabilitado.

@@ -1,0 +1,29 @@
+<script lang="ts">
+  import { Select } from "bits-ui";
+  import Icon from "./Icon.svelte";
+
+  let {
+    label,
+    options,
+    value = $bindable(""),
+  }: { label: string; options: { value: string; label: string }[]; value?: string } = $props();
+  const chosen = $derived(options.find((option) => option.value === value)?.label);
+</script>
+
+<Select.Root type="single" bind:value items={options}>
+  <Select.Trigger class="button button-secondary" aria-label={label}>
+    {chosen ?? label}<Icon name="chevron-down" size="sm" />
+  </Select.Trigger>
+  <Select.Portal>
+    <Select.Content class="menu" sideOffset={4}>
+      {#each options as option (option.value)}
+        <Select.Item class="menu-item" value={option.value} label={option.label}>
+          {#snippet children({ selected })}
+            {option.label}
+            {#if selected}<Icon name="check" size="sm" />{/if}
+          {/snippet}
+        </Select.Item>
+      {/each}
+    </Select.Content>
+  </Select.Portal>
+</Select.Root>

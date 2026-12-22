@@ -189,6 +189,45 @@
         "value": 4,
         "unit": "px"
       }
+    },
+    "choice": {
+      "$value": {
+        "value": 16,
+        "unit": "px"
+      }
+    },
+    "thumb": {
+      "$value": {
+        "value": 12,
+        "unit": "px"
+      }
+    },
+    "switch": {
+      "$value": {
+        "value": 32,
+        "unit": "px"
+      }
+    },
+    "dialog": {
+      "$value": {
+        "value": 440,
+        "unit": "px"
+      }
+    }
+  },
+  "motion": {
+    "$type": "duration",
+    "spin": {
+      "$value": {
+        "value": 800,
+        "unit": "ms"
+      }
+    },
+    "pulse": {
+      "$value": {
+        "value": 1600,
+        "unit": "ms"
+      }
     }
   }
 }

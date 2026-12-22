@@ -3,15 +3,19 @@
 :root {
   --border-focus: 2px;
   --border-width: 1px;
+  --motion-pulse: 1600ms;
+  --motion-spin: 800ms;
   --radius-full: 9999px;
   --radius-lg: 12px;
   --radius-md: 8px;
   --radius-sm: 6px;
   --radius-xl: 16px;
+  --size-choice: 16px;
   --size-composer: 640px;
   --size-control-lg: 40px;
   --size-control-md: 32px;
   --size-control-sm: 28px;
+  --size-dialog: 440px;
   --size-icon-lg: 20px;
   --size-icon-md: 16px;
   --size-icon-sm: 14px;
@@ -20,6 +24,8 @@
   --size-rail: 48px;
   --size-ring: 14px;
   --size-sidebar: 240px;
+  --size-switch: 32px;
+  --size-thumb: 12px;
   --size-titlebar: 40px;
   --space-0: 0px;
   --space-1: 4px;
