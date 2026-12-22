@@ -15,3 +15,8 @@ CLAUDE.local.md
 /*.html
 .yai/settings.local.json
 .yai/checkpoints/
+
+# The files of the evaluation tasks are all part of them.
+!evals/tasks/**
+evals/tasks/**/__pycache__/
+evals/tasks/**/target/
