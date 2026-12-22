@@ -1,0 +1,7 @@
+{
+  "hooks": {
+    "post_tool": [
+      { "match": "edit_file|write_file", "command": "cargo fmt --all" }
+    ]
+  }
+}

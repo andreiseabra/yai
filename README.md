@@ -77,7 +77,9 @@ yai doctor                  # diz o que falta ou está quebrado
 
 `yai acp` serve a Yai a editores que falam o Agent Client Protocol (ainda não testado no Zed).
 
-Também há `yai models list | import | rm | bench`, `yai hw` e `yai config get | set`. Na interface, `/ajuda` lista os comandos. Os arquivos ficam em `~/.yai` (ou na pasta de `YAI_HOME`). Ainda não há sandbox: um comando aprovado roda com o seu acesso.
+Também há `yai models list | import | rm | bench`, `yai hw` e `yai config get | set`. Na interface, `/ajuda` lista os comandos. Os arquivos ficam em `~/.yai` (ou na pasta de `YAI_HOME`). No macOS e no Linux os comandos do agente rodam num sandbox; no Windows ainda não. Veja [segurança](docs/seguranca.md).
+
+Skills, agentes, servidores MCP e hooks: [como estender a Yai](docs/extensoes.md), com [exemplos](examples/).
 
 ## Contribuir
 
