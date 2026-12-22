@@ -1,0 +1,11 @@
+/** A plain Enter. WebKit reports the one that ends a composition as key code 229. */
+export function isSendKey(event: KeyboardEvent): boolean {
+  return event.key === "Enter" && !event.shiftKey && !event.isComposing && event.keyCode !== 229;
+}
+
+/** The text to send for a key press in the message box, or null to do nothing. */
+export function submission(event: KeyboardEvent, text: string): string | null {
+  // Enter while an input method is composing confirms the word, not the message.
+  if (!isSendKey(event)) return null;
+  return text.trim() || null;
+}

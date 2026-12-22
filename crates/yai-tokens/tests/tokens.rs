@@ -123,3 +123,24 @@ fn the_app_styles_use_only_tokens() {
         assert!(!literal, "app.css:{}: {line}", number + 1);
     }
 }
+
+#[test]
+fn the_fonts_are_local_and_carry_their_license() {
+    let dir = root().join("packages/ui/src");
+    let css = std::fs::read_to_string(dir.join("fonts.css")).expect("fonts.css");
+    assert!(!css.contains("http"), "no font may come from the network");
+    let files: Vec<&str> = css
+        .split("url(\"")
+        .skip(1)
+        .filter_map(|rest| rest.split('"').next())
+        .collect();
+    assert_eq!(files.len(), 3);
+    for file in files {
+        let path = dir.join(file);
+        let bytes = std::fs::read(&path).expect(file);
+        assert!(bytes.starts_with(b"wOF2"), "{file}");
+        let license = path.parent().expect("folder").join("OFL.txt");
+        let text = std::fs::read_to_string(license).expect("OFL.txt");
+        assert!(text.contains("SIL OPEN FONT LICENSE"), "{file}");
+    }
+}

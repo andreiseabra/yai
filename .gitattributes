@@ -1,1 +1,4 @@
 * text=auto eol=lf
+
+# Binary, never to be converted.
+*.woff2 binary

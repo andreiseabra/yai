@@ -2,8 +2,9 @@
 
 O que o wireframe e `docs/plano/14` não definem. Até a definição, vale o provisório.
 
-- **Fontes**: Geist e Newsreader ainda não estão embarcadas (sem `fonts.css`); a tela usa as
-  do sistema. JetBrains Mono idem.
+- **Glifos**: o teste de cobertura com `fonttools` (`14` §2.6) ainda não foi feito.
+- **Componentes**: só os da tela inicial. Faltam os demais de `13` §3.2, o catálogo (06b.8) e
+  a regressão visual (06b.9). Os botões de `packages/ui` ainda não têm ação.
 - **Telas não desenhadas**: conversa, diffs, aprovações, perguntas, painéis direito e de
   tarefas, configurações, Design, Imagens e 3D.
 - **Estados não desenhados**: vazio, carregando, erro, desabilitado.

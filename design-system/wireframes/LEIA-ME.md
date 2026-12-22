@@ -2,10 +2,17 @@
 
 | Tela | Superfície | Arquivo |
 |---|---|---|
-| Início (sessão nova) | desktop | [`inicio.html`](inicio.html) |
+| Início (sessão nova) | desktop | [`Home.svelte`](../../packages/ui/preview/Home.svelte) |
 
 A estrutura vem do wireframe do autor no Figma; a aparência, dos tokens. A página é uma
-referência estática (nada nela age) e usa `packages/ui/src/tokens.css` e `app.css`.
+referência com dados de exemplo (nada nela age). Para ver:
+
+```bash
+pnpm -C packages/ui install
+pnpm -C packages/ui dev
+```
+
+e abrir http://127.0.0.1:4173.
 
 ## Medidas
 
