@@ -74,6 +74,10 @@ Nomes para `match`: os das ferramentas (`run_command`, `edit_file`, `write_file`
 
 Limite importante: a aprovação vale para o comando declarado, não para o conteúdo do que ele chama, e o hook roda fora do sandbox na pasta do projeto. Com um hook como `npm test` ou `./scripts/fmt.sh`, um agente em modo que aceita edições pode mudar o script, e ele roda sem pergunta. O mesmo vale para o script de um servidor MCP já aceito.
 
+## Memória
+
+`YAI.md` (o seu, na pasta da Yai, e o do projeto), `AGENTS.md` e `CLAUDE.md` entram nas instruções no começo da sessão, com limite de tamanho. As regras `deny` de leitura valem, inclusive para o destino de um link. As notas de um projeto são convenções, não autorizam nada. Quem pergunta de fora (`yai mcp serve`) não as recebe. Gravar numa dessas notas do projeto sempre pergunta, mesmo aceitando edições. Limite: no modo Auto, um comando de shell dentro do sandbox ainda pode gravá-las.
+
 ## Limites conhecidos
 
 - **No Linux a rede ainda está aberta.** No macOS o comando só alcança a própria máquina e um proxy da Yai, que só abre HTTPS para os registros de pacotes (crates.io, npm, PyPI). O Go fica de fora porque o proxy dele busca em qualquer domínio. `YAI_ALLOW_DOMAINS=dominio.com,outro.com` acrescenta domínios; `YAI_NETWORK=open` abre a rede. A Yai ainda não pergunta sobre domínio novo. Serviços que já rodam na sua máquina (localhost) continuam alcançáveis.

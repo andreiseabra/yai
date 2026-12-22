@@ -10,6 +10,7 @@ mod input;
 mod local;
 mod map;
 mod mcp;
+mod memory;
 pub mod permissions;
 pub mod policy;
 mod reviewer;

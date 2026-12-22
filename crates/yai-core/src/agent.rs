@@ -48,6 +48,8 @@ pub(crate) struct Project {
     hooks: Hooks,
     /// What the `session_start` hooks gave, once run.
     started: tokio::sync::OnceCell<Option<String>>,
+    /// The notes, read once: they are part of the start of every request.
+    notes: OnceLock<String>,
     /// The language of the list the model was given.
     skills_language: OnceLock<Language>,
 }
@@ -124,6 +126,7 @@ impl Project {
             mcp: tokio::sync::OnceCell::new(),
             hooks,
             started: tokio::sync::OnceCell::new(),
+            notes: OnceLock::new(),
             skills_language: OnceLock::new(),
         })
     }
@@ -141,6 +144,8 @@ impl Project {
 
     pub(crate) fn unattended(&self) {
         lock(&self.permissions).unattended();
+        // Whoever asks from outside is not to be told the user's notes.
+        let _ = self.notes.set(String::new());
     }
 
     pub(crate) fn denies_read(&self, path: &str) -> bool {
@@ -200,6 +205,14 @@ impl Project {
                 }
             };
             prompt = format!("{prompt}\n\n{heading}\n{listing}");
+        }
+        let notes = self.notes.get_or_init(|| {
+            crate::memory::section(&self.root, &self.home, language, &|name| {
+                !self.denies_read(name)
+            })
+        });
+        if !notes.is_empty() {
+            prompt = format!("{prompt}\n\n{notes}");
         }
         if let Some(Some(context)) = self.started.get() {
             prompt = format!("{prompt}\n\n<hook_output>\n{context}\n</hook_output>");

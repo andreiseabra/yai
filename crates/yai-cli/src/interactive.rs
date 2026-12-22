@@ -197,7 +197,7 @@ const MOST_RULES: usize = 20;
 const LONGEST_RULE: usize = 200;
 
 /// Anything that could hide or reorder text is shown by its code.
-fn visible(rule: &str) -> String {
+pub(crate) fn visible(rule: &str) -> String {
     rule.chars()
         .map(|c| match c {
             ' ' => c.to_string(),

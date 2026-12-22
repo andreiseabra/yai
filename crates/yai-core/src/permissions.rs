@@ -411,6 +411,7 @@ impl Permissions {
                     .split('/')
                     .any(|p| p.eq_ignore_ascii_case(".git") || p.eq_ignore_ascii_case(".yai"))
                 && !self.restricted("edit_file", path)
+                && !self.is_note(&lexical)
         };
         match (program, args) {
             ("mkdir", _) => {
@@ -433,6 +434,15 @@ impl Permissions {
             }
             _ => false,
         }
+    }
+
+    /// Whether `path`, relative to the root, is one of the notes or where one
+    /// of them leads.
+    fn is_note(&self, path: &str) -> bool {
+        crate::memory::PROJECT.iter().any(|note| {
+            let target = relative(&real(&self.root), &real(&self.root.join(note)));
+            path.eq_ignore_ascii_case(note) || path.eq_ignore_ascii_case(&target)
+        })
     }
 
     /// Every name the call's path goes by: as written and where it really leads.
@@ -598,6 +608,10 @@ impl Permissions {
         if mode != PermissionMode::FullAccess {
             if always_confirmed(tool, args) {
                 return (confirmed, "always confirmed".to_owned());
+            }
+            // What is written there instructs every session from now on.
+            if kind(tool) == Kind::Edit && self.paths(args).iter().any(|p| self.is_note(p)) {
+                return (confirmed, "the project's notes".to_owned());
             }
             // Outside the sandbox nothing holds the command back: no rule or
             // mode short of full access lets it run without the user seeing it.

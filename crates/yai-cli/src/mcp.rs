@@ -5,6 +5,7 @@ use std::io::{BufRead, IsTerminal, Write, stdin, stdout};
 use std::path::Path;
 use std::process::ExitCode;
 
+use crate::interactive::visible;
 use clap::ArgMatches;
 use yai_core::audit::printable;
 use yai_core::permissions;
@@ -30,11 +31,15 @@ fn yes(server: &ServerConfig, language: Language) -> bool {
     if !stdin().is_terminal() || !stdout().is_terminal() {
         return false;
     }
-    let what = match &server.command {
-        Some(command) => format!("{command} {}", server.args.join(" ")),
-        None => server.url.clone().unwrap_or_default(),
+    // All of it, the environment too, or nothing is run.
+    let Ok(what) = serde_json::to_string(server) else {
+        return false;
     };
-    println!("{}", printable(&what));
+    let what = visible(&what);
+    if what.chars().count() > 2_000 {
+        return false;
+    }
+    println!("{what}");
     print!(
         "{}",
         match language {
