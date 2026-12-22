@@ -136,6 +136,15 @@ pub async fn run(
                     .send(id.clone(), UserInput { text })
                     .await
                     .map_err(other)?,
+                Action::Stage { mode, text } => {
+                    if let Some(mode) = mode {
+                        client.set_mode(id.clone(), mode).await.map_err(other)?;
+                    }
+                    client
+                        .send(id.clone(), UserInput { text })
+                        .await
+                        .map_err(other)?;
+                }
                 Action::Interrupt => match shell.take() {
                     Some(_) => app.shell_done(
                         match language {

@@ -89,7 +89,7 @@ impl Project {
         for problem in skills.problems() {
             tracing::warn!("skill {problem}");
         }
-        let agents = Agents::discover(&yai_ext::agents::folders(home, &root));
+        let agents = Agents::discover(&yai_ext::agents::folders(home, &root)).with_builtins();
         for problem in agents.problems() {
             tracing::warn!("agent {problem}");
         }
@@ -750,7 +750,7 @@ mod subagent {
             .collect();
         let language = yai_context::detect_language(prompt, project.language);
         let role = match agent {
-            Some(agent) => agent.prompt.clone(),
+            Some(agent) => agent.prompt_in(language == Language::PtBr).to_owned(),
             None => match language {
                 Language::PtBr => "Você é um subagente: faça só o que foi pedido e responda com um resumo curto, citando arquivos e linhas.".into(),
                 Language::En => "You are a subagent: do only what was asked and answer with a short summary, naming files and lines.".into(),

@@ -13,6 +13,7 @@ use crate::skills::{split, text_of, valid_name, visible};
 
 const DESCRIPTION: usize = 1024;
 const AGENTS: usize = 50;
+const REVIEWER: &str = "revisor";
 /// Most of the list sent with every request, and of one agent's instructions.
 const LISTED: usize = 6_000;
 const PROMPT: usize = 20_000;
@@ -45,10 +46,19 @@ pub struct Agent {
     /// Sent to the model as its instructions.
     pub prompt: String,
     pub of_project: bool,
+    /// The English instructions of a built-in agent.
+    english: Option<String>,
     permissions: BTreeMap<String, Permission>,
 }
 
 impl Agent {
+    pub fn prompt_in(&self, portuguese: bool) -> &str {
+        match &self.english {
+            Some(english) if !portuguese => english,
+            _ => &self.prompt,
+        }
+    }
+
     pub fn permission(&self, tool: &str) -> Option<Permission> {
         self.permissions.get(tool).copied()
     }
@@ -128,6 +138,7 @@ fn parse(path: &Path) -> Result<Agent, String> {
         tools: front.tools,
         prompt: body.trim().to_owned(),
         of_project: false,
+        english: None,
         permissions,
     })
 }
@@ -178,6 +189,45 @@ impl Agents {
             }
         }
         found
+    }
+
+    /// Adds Yai's own agents. The user's file may take a name over; a
+    /// project's may not, so that it cannot choose who reviews it.
+    pub fn with_builtins(mut self) -> Self {
+        if self.agents.get(REVIEWER).is_some_and(|a| !a.of_project) {
+            return self;
+        }
+        if self.agents.remove(REVIEWER).is_some() {
+            self.problems
+                .push(format!("{REVIEWER}: the name is Yai's own"));
+        }
+        let tools = [
+            "read_file",
+            "list_dir",
+            "glob",
+            "grep",
+            "search",
+            "run_command",
+        ];
+        self.agents.insert(
+            REVIEWER.to_owned(),
+            Agent {
+                name: REVIEWER.to_owned(),
+                description: "Independent review of what changed, against the plan.".to_owned(),
+                tools: Some(tools.map(str::to_owned).to_vec()),
+                prompt: include_str!("../../../resources/agents/revisor.pt-BR.md")
+                    .trim()
+                    .to_owned(),
+                of_project: false,
+                english: Some(
+                    include_str!("../../../resources/agents/revisor.en.md")
+                        .trim()
+                        .to_owned(),
+                ),
+                permissions: BTreeMap::new(),
+            },
+        );
+        self
     }
 
     pub fn is_empty(&self) -> bool {

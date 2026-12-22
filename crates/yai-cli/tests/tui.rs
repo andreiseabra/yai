@@ -1305,3 +1305,15 @@ fn with_tab_enter_an_enter_typed_before_reading_sends_nothing() {
     app.guard = std::time::Duration::ZERO;
     assert_eq!(key(&mut app, KeyCode::Enter), Action::Send("um".into()));
 }
+
+#[test]
+fn ways_of_working_send_a_worded_request_in_the_right_mode() {
+    let mut app = App::new(Language::PtBr);
+    let Action::Stage { mode, text } = enter(&mut app, "/planejar tela de login") else {
+        panic!("expected a stage");
+    };
+    assert_eq!(mode, Some(PermissionMode::Plan));
+    assert!(text.contains("Tarefa: tela de login"), "{text}");
+    // Not in the middle of a turn.
+    assert_eq!(app.submit("/revisar".into()), Action::None);
+}

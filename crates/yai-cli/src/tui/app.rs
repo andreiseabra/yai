@@ -15,6 +15,7 @@ use super::commands::{self, Command, Menu};
 use super::markdown::{printable, visible};
 use super::question::QuestionCard;
 use super::tools::{self, Task};
+use yai_core::workflow::{self, Stage};
 
 /// A code block longer than this goes out in pieces.
 const MAX_OPEN_LINES: usize = 100;
@@ -23,6 +24,11 @@ const MAX_OPEN_LINES: usize = 100;
 pub enum Action {
     None,
     Send(String),
+    /// A message for one way of working, after its mode.
+    Stage {
+        mode: Option<PermissionMode>,
+        text: String,
+    },
     Interrupt,
     Quit,
     Decide(ApprovalId, Decision),
@@ -626,6 +632,22 @@ impl App {
         self.note(&text);
     }
 
+    /// Words the request for a way of working and sends it.
+    fn stage(&mut self, stage: Stage, request: &str) -> Action {
+        if self.busy {
+            let wait = self.text("Espere o turno terminar.", "Wait for the turn to end.");
+            self.note(wait);
+            return Action::None;
+        }
+        let (mode, text) = workflow::start(stage, request, self.language, self.mode);
+        if let Some(mode) = mode {
+            self.set_mode(mode);
+        }
+        self.since = Some(Instant::now());
+        self.busy = true;
+        Action::Stage { mode, text }
+    }
+
     fn command(&mut self, command: Option<Command>, argument: &str) -> Action {
         let text = match command {
             None => self
@@ -640,6 +662,16 @@ impl App {
                 "" => self.text("Sem modelo.", "No model.").to_owned(),
                 name => name.to_owned(),
             },
+            Some(Command::Plan) if !argument.is_empty() => {
+                return self.stage(Stage::Plan, argument);
+            }
+            Some(Command::Explore) if argument.is_empty() => {
+                self.set_mode(PermissionMode::Plan);
+                return Action::Mode(PermissionMode::Plan);
+            }
+            Some(Command::Explore) => return self.stage(Stage::Explore, argument),
+            Some(Command::Implement) => return self.stage(Stage::Implement, argument),
+            Some(Command::Review) => return self.stage(Stage::Review, argument),
             Some(Command::Plan) => {
                 self.set_mode(PermissionMode::Plan);
                 return Action::Mode(PermissionMode::Plan);

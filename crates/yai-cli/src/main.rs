@@ -160,7 +160,7 @@ fn dispatch(matches: &ArgMatches, language: Language) -> ExitCode {
         Some(("about", m)) => return models::about(m.get_flag("licenses"), language),
         Some(("audit", sub)) => return audit::run(sub, language),
         Some(("skills", sub)) => return skills::run(sub, language),
-        Some(("agents", sub)) => return agents::run(sub, language),
+        Some(("agents", sub)) => return agents::run(sub),
         Some(("config", sub)) => {
             if let Some(("set", m)) = sub.subcommand() {
                 let text = |name: &str| m.get_one::<String>(name).cloned().unwrap_or_default();

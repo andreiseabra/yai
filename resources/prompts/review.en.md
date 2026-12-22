@@ -1,0 +1,1 @@
+Review mode. Call `task` with `agent` set to `revisor`. In `prompt`, say what was asked, where the plan is (if any, under `docs/plans/`) and what to review: {request}. Then show the findings as they are and change nothing.

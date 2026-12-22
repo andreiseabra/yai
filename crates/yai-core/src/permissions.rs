@@ -544,6 +544,14 @@ impl Permissions {
             _ => PermissionRule::Ask,
         };
         for (action, name) in [(PermissionRule::Deny, "deny"), (PermissionRule::Ask, "ask")] {
+            // No rule makes Plan change anything.
+            if action == PermissionRule::Ask
+                && mode == PermissionMode::Plan
+                && kind(tool) != Kind::Read
+                && self.by_mode(mode, tool, args) != PermissionRule::Allow
+            {
+                return (PermissionRule::Deny, "plan mode".to_owned());
+            }
             if let Some(rule) = self
                 .rules
                 .iter()
@@ -840,5 +848,38 @@ fn read_settings(path: &Path) -> Result<Value, PermissionError> {
         Ok(text) => serde_json::from_str(&text).map_err(|e| failed(e.into())),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(json!({})),
         Err(error) => Err(failed(error)),
+    }
+}
+
+#[cfg(test)]
+mod plan_mode_tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn plan_mode_holds_against_allow_rules() {
+        let base = std::env::temp_dir().join(format!("yai-plan-rules-{}", std::process::id()));
+        let (root, home) = (base.join("project"), base.join("yai"));
+        std::fs::create_dir_all(&root).expect("dir");
+        std::fs::create_dir_all(&home).expect("dir");
+        std::fs::write(
+            home.join("settings.json"),
+            r#"{"permissions":{"allow":["Edit(src/**)","Shell(make *)"]}}"#,
+        )
+        .expect("write");
+        let rules = Permissions::load(&root, &home).expect("rules");
+        let decide = |mode, tool: &str, args: Value| rules.decide(mode, tool, &args);
+        let make = json!({"cmd": "make all"});
+        let manual = decide(PermissionMode::Manual, "run_command", make.clone());
+        assert_eq!(manual, PermissionRule::Allow);
+        let plan = PermissionMode::Plan;
+        assert_eq!(decide(plan, "run_command", make), PermissionRule::Deny);
+        let edit = json!({"path": "src/a.rs", "content": ""});
+        assert_eq!(decide(plan, "write_file", edit), PermissionRule::Deny);
+        let written = json!({"path": "docs/plans/a.md", "content": ""});
+        assert_eq!(decide(plan, "write_file", written), PermissionRule::Allow);
+        let ls = json!({"cmd": "ls"});
+        assert_eq!(decide(plan, "run_command", ls), PermissionRule::Allow);
     }
 }

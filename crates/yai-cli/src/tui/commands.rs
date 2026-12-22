@@ -23,6 +23,9 @@ pub enum Command {
     Clear,
     Undo,
     Agents,
+    Explore,
+    Implement,
+    Review,
     Exit,
     /// Listed in the plan, built in a later task.
     Soon,
@@ -49,8 +52,29 @@ const COMMANDS: &[(Command, &str, &str, &str, &str)] = &[
         Command::Plan,
         "plano",
         "plan",
-        "muda para Planejar",
-        "switches to Plan",
+        "muda para Planejar; com uma tarefa, escreve o plano",
+        "switches to Plan; with a task, writes the plan",
+    ),
+    (
+        Command::Explore,
+        "explorar",
+        "explore",
+        "entende o código e pergunta, sem mudar nada",
+        "understands the code and asks, changing nothing",
+    ),
+    (
+        Command::Implement,
+        "implementar",
+        "implement",
+        "aprova e executa o plano",
+        "approves and carries out the plan",
+    ),
+    (
+        Command::Review,
+        "revisar",
+        "review",
+        "revisão independente do que mudou",
+        "independent review of what changed",
     ),
     (
         Command::Permissions,
@@ -112,7 +136,6 @@ const COMMANDS: &[(Command, &str, &str, &str, &str)] = &[
     (Command::Soon, "perfil", "profile", "", ""),
     (Command::Soon, "skills", "skills", "", ""),
     (Command::Soon, "mcp", "mcp", "", ""),
-    (Command::Soon, "revisar", "review", "", ""),
     (Command::Soon, "celular", "phone", "", ""),
     (Command::Soon, "doctor", "doctor", "", ""),
 ];
@@ -129,9 +152,12 @@ pub fn parse(text: &str) -> Option<(Option<Command>, &str)> {
         return None;
     }
     let name = name.to_lowercase();
-    let found = COMMANDS
-        .iter()
-        .find(|c| c.1 == name || c.2 == name || (c.0 == Command::Exit && name == "quit"));
+    let found = COMMANDS.iter().find(|c| {
+        c.1 == name
+            || c.2 == name
+            || (c.0 == Command::Exit && name == "quit")
+            || (c.0 == Command::Plan && name == "planejar")
+    });
     Some((found.map(|c| c.0), argument.trim()))
 }
 

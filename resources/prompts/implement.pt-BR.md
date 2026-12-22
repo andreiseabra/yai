@@ -1,0 +1,1 @@
+Modo Implementar. O usuário aprovou o plano. Leia {plan} e execute passo a passo, na ordem, rodando a verificação de cada passo antes do seguinte e acompanhando com `todo_write` se existir. Se o plano estiver errado, pare e explique.

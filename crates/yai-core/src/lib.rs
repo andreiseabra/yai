@@ -14,6 +14,7 @@ pub mod policy;
 mod reviewer;
 mod sessions;
 mod suggest;
+pub mod workflow;
 
 use std::collections::HashMap;
 use std::future::Future;

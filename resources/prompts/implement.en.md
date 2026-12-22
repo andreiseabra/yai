@@ -1,0 +1,1 @@
+Implement mode. The user approved the plan. Read {plan} and carry it out step by step, in order, running each step's check before the next and tracking them with `todo_write` if there is one. If the plan is wrong, stop and explain.

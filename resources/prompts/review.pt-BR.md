@@ -1,0 +1,1 @@
+Modo Revisar. Chame `task` com `agent` igual a `revisor`. No `prompt`, diga o que foi pedido, onde está o plano (se houver, em `docs/plans/`) e o que revisar: {request}. Depois mostre os achados sem suavizar e não altere nada.

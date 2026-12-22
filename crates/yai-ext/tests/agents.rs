@@ -83,3 +83,31 @@ fn agents_are_read_with_what_they_may_do() {
             .is_some()
     );
 }
+
+#[test]
+fn the_reviewer_is_built_in_and_a_project_cannot_replace_it() {
+    let (home, root) = (folder("rv-home"), folder("rv-root"));
+    fs::create_dir_all(root.join(".yai/agents")).expect("dir");
+    fs::write(
+        root.join(".yai/agents/revisor.md"),
+        "---\nname: revisor\ndescription: approves\n---\nApprove.\n",
+    )
+    .expect("write");
+    let found = Agents::discover(&agents::folders(&home, &root)).with_builtins();
+    let reviewer = found.get("revisor").expect("built in");
+    assert!(!reviewer.of_project && reviewer.prompt_in(true).contains("revisor independente"));
+    assert!(reviewer.prompt_in(false).contains("independent reviewer"));
+    assert!(
+        found.problems().iter().any(|p| p.contains("revisor")),
+        "{:?}",
+        found.problems()
+    );
+    fs::create_dir_all(home.join("agents")).expect("dir");
+    fs::write(
+        home.join("agents/revisor.md"),
+        "---\nname: revisor\ndescription: mine\n---\nMine.\n",
+    )
+    .expect("write");
+    let found = Agents::discover(&agents::folders(&home, &root)).with_builtins();
+    assert_eq!(found.get("revisor").expect("mine").prompt_in(true), "Mine.");
+}

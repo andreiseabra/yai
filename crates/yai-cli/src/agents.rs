@@ -5,11 +5,10 @@ use std::process::ExitCode;
 use clap::ArgMatches;
 use yai_core::audit::printable;
 use yai_ext::agents::{self, Agents};
-use yai_protocol::Language;
 
 use crate::models;
 
-pub fn run(matches: &ArgMatches, language: Language) -> ExitCode {
+pub fn run(matches: &ArgMatches) -> ExitCode {
     let Some(home) = models::home() else {
         eprintln!("não encontrei a pasta do usuário; defina YAI_HOME");
         return ExitCode::from(3);
@@ -28,18 +27,8 @@ pub fn run(matches: &ArgMatches, language: Language) -> ExitCode {
         };
     }
     let folder = std::env::current_dir().unwrap_or_default();
-    let found = Agents::discover(&agents::folders(&home, &folder));
-    if found.is_empty() {
-        println!(
-            "{}",
-            match language {
-                Language::PtBr => "Nenhum agente. Crie um com `yai agents new <nome>`.",
-                Language::En => "No agents. Make one with `yai agents new <name>`.",
-            }
-        );
-    } else {
-        println!("{}", found.list());
-    }
+    let found = Agents::discover(&agents::folders(&home, &folder)).with_builtins();
+    println!("{}", found.list());
     for problem in found.problems() {
         eprintln!("{}", printable(problem));
     }
