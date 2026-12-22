@@ -16,3 +16,8 @@ export type { FsSearchResult } from "../../../apps/desktop/src/lib/protocol/FsSe
 export type { FsWritten } from "../../../apps/desktop/src/lib/protocol/FsWritten";
 export type { LineEnding } from "../../../apps/desktop/src/lib/protocol/LineEnding";
 export type { FsWriteRequest } from "../../../apps/desktop/src/lib/protocol/FsWriteRequest";
+export type { ContextUse } from "../../../apps/desktop/src/lib/protocol/ContextUse";
+export type { Event as AgentEvent } from "../../../apps/desktop/src/lib/protocol/Event";
+export type { Message } from "../../../apps/desktop/src/lib/protocol/Message";
+export type { QuestionRequest } from "../../../apps/desktop/src/lib/protocol/QuestionRequest";
+export type { Session } from "../../../apps/desktop/src/lib/protocol/Session";

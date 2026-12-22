@@ -7,6 +7,7 @@
 pub mod app;
 mod claim;
 pub mod client;
+pub mod feed;
 pub mod host;
 pub mod relay;
 mod routes;

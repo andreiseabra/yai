@@ -13,6 +13,9 @@
     current,
     lang = "pt-BR",
     soon = false,
+    onnew,
+    onselect,
+    locked = false,
   }: {
     pinned?: Entry[];
     recent?: Entry[];
@@ -20,6 +23,10 @@
     current?: string;
     lang?: Lang;
     soon?: boolean;
+    onnew?: () => void;
+    onselect?: (id: string) => void;
+    /** Changing sessions would stop the turn running. */
+    locked?: boolean;
   } = $props();
   const t = $derived(messages[lang]);
   const name = $derived((label: string) => (soon ? unavailable(lang, label) : label));
@@ -36,8 +43,9 @@
   <button
     class="nav-item nav-item-new"
     type="button"
-    disabled={soon}
-    title={soon ? name(t.newSession) : undefined}
+    disabled={onnew ? locked : soon}
+    title={soon && !onnew ? name(t.newSession) : undefined}
+    onclick={onnew}
     aria-current={current === undefined ? "true" : undefined}
   >
     <Icon name="square-pen" /><span>{t.newSession}</span>
@@ -50,6 +58,8 @@
           class={["nav-item", entry.nested && "nav-item-nested"]}
           type="button"
           aria-current={entry.id === current ? "true" : undefined}
+          disabled={locked && entry.id !== current}
+          onclick={() => onselect?.(entry.id)}
         >
           {#if entry.icon}<Icon name={entry.icon} />{/if}<span>{entry.label}</span>
         </button>

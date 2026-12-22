@@ -5,6 +5,9 @@ export type ServerStatus = {
   state: "starting" | "loading" | "ready" | "model_unavailable" | "failed" | "lost";
   lang: Lang;
   detail?: string;
+  /** The model's display name and window in tokens. */
+  model?: string;
+  context?: number;
 };
 
 type Indicator = { label: string; tone: "neutral" | "success" | "danger"; detail?: string };

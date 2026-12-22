@@ -1,9 +1,9 @@
 <!-- `docs/plano/15-interacao-guiada.md` §1.1. It takes the composer's place while open. -->
 <script lang="ts">
-  import { isShortcut } from "../approval";
+  import { isShortcut, visible } from "../approval";
   import { type Lang, messages } from "../i18n";
   import { type Answer, emptyAnswer, finalAnswer, pick, type Question } from "../question";
-  import { isSendKey } from "../submit";
+  import { isSendKey, repeatedClick } from "../submit";
   import Icon from "./Icon.svelte";
 
   let {
@@ -62,7 +62,7 @@
   function fieldKey(event: KeyboardEvent & { currentTarget: HTMLInputElement }) {
     if (event.key === "Tab" && !event.shiftKey && !event.currentTarget.value && question?.suggested) {
       event.preventDefault();
-      typed(question.suggested);
+      typed(visible(question.suggested));
     } else if (isSendKey(event) && (answer.other_text?.trim() || answer.selected.length)) {
       event.preventDefault();
       advance();
@@ -111,11 +111,12 @@
   tabindex="-1"
   aria-labelledby="{id}-title"
   onkeydown={keydown}
+  onclickcapture={(event) => repeatedClick(event) && event.stopPropagation()}
   bind:this={card}
 >
   <div class="card-head">
     <h2 class="question-title" id="{id}-title">
-      {reviewing ? t.review : question?.question}
+      {reviewing ? t.review : visible(question?.question ?? "")}
     </h2>
     {#if questions.length > 1}
       <button
@@ -145,9 +146,9 @@
     {#each questions as item, index (item.id)}
       {const given = $derived(finalAnswer(answers[index]))}
       <button class="option" type="button" onclick={() => go(index)}>
-        <span class="muted">{item.header}</span>
+        <span class="muted">{visible(item.header)}</span>
         {!given.skipped
-          ? [...given.selected, given.other_text].filter(Boolean).join(", ")
+          ? visible([...given.selected, given.other_text].filter(Boolean).join(", "))
           : t.skipped}
       </button>
     {/each}
@@ -170,8 +171,8 @@
             </span>
           {/if}
           <span>
-            {option.label}
-            {#if option.description}<span class="muted">{option.description}</span>{/if}
+            {visible(option.label)}
+            {#if option.description}<span class="muted">{visible(option.description)}</span>{/if}
           </span>
         </button>
       {/each}
@@ -182,7 +183,7 @@
           class="input grow"
           type="text"
           aria-label={t.other}
-          placeholder={question.suggested ?? `${t.other}…`}
+          placeholder={question.suggested ? visible(question.suggested) : `${t.other}…`}
           value={answer.other_text ?? ""}
           oninput={(event) => typed(event.currentTarget.value)}
           onkeydown={fieldKey}

@@ -1,0 +1,21 @@
+import { Channel, invoke } from "@tauri-apps/api/core";
+import type { AgentIO } from "../../../packages/ui/src/agent/controller.svelte";
+import type { AgentEvent } from "../../../packages/ui/src/protocol";
+
+/** The agent, through the Rust side: it holds the server's token. */
+export const agent: AgentIO = {
+  sessions: () => invoke("agent_sessions"),
+  start: (workspace, mode) => invoke("agent_start", { workspace, mode }),
+  resume: (session, mode) => invoke("agent_resume", { session, mode }),
+  watch: (session, on) => {
+    const events = new Channel<AgentEvent>();
+    events.onmessage = on;
+    return invoke("agent_watch", { session, events });
+  },
+  send: (session, text) => invoke("agent_send", { session, text }),
+  interrupt: (session) => invoke("agent_interrupt", { session }),
+  approve: (session, request, decision) => invoke("agent_approve", { session, request, decision }),
+  answer: (session, question, answers) => invoke("agent_answer", { session, question, answers }),
+  mode: (session, mode) => invoke("agent_mode", { session, mode }),
+  context: (session) => invoke("agent_context", { session }),
+};

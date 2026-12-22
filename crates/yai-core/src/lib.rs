@@ -7,6 +7,7 @@ mod compact;
 pub mod config;
 mod elicit;
 mod guarded;
+mod history;
 mod input;
 mod local;
 mod map;
@@ -574,6 +575,22 @@ impl Core {
         current: &agent::Project,
         opts: SessionOpts,
     ) -> Result<(), CoreError> {
+        // A turn stopped at a question is picked up as it is: it keeps its
+        // project, the new mode decides what is still to come, and the question
+        // is asked again.
+        allowed(opts.mode)?;
+        let waiting = self.inner.with(id, |session| {
+            let request = session.question.as_ref().map(|p| p.request.clone());
+            let (Some(_), Some(request)) = (&session.turn, request) else {
+                return false;
+            };
+            current.set_mode(opts.mode);
+            session.emit(Event::QuestionRequested { request });
+            true
+        })?;
+        if waiting {
+            return Ok(());
+        }
         let opts = SessionOpts {
             workspace: current.root().to_string_lossy().into_owned(),
             language: current.language(),

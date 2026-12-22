@@ -28,3 +28,6 @@ O que o wireframe e `docs/plano/14` não definem. Até a definição, vale o pro
   sucesso e destaque; azul, magenta e ciano são os padrões do xterm.js, com contraste mínimo 4,5:1.
   O aviso de fim do processo e a tela sem pasta aberta não foram desenhados. O terminal do painel
   inferior do editor continua desabilitado no app. Créditos do xterm.js (MIT) entram com os demais.
+- **Conversa no app (07.5)**: não desenhada. Texto do modelo sem Markdown; lista de tarefas,
+  aprovação e pergunta ficam presas acima da caixa; o aviso de Acesso total é só texto na cor de
+  erro (falta a faixa vermelha desenhada, `10` §2).

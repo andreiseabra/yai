@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use futures_util::StreamExt;
 use futures_util::stream::BoxStream;
 use yai_protocol::{
-    Answer, ApprovalId, Decision, Event, PermissionMode, QuestionId, Session, SessionId,
+    Answer, ApprovalId, Decision, Event, Message, PermissionMode, QuestionId, Session, SessionId,
     SessionOpts, ToolResult, UserInput,
 };
 
@@ -63,6 +63,8 @@ pub trait CoreClient: Send + Sync {
     /// The MCP servers connected, one per line.
     async fn mcp(&self, id: SessionId) -> Result<String, CoreError>;
     async fn remember(&self, id: SessionId, text: String) -> Result<(), CoreError>;
+    /// The conversation as its user saw it, to show a session picked up again.
+    async fn history(&self, id: SessionId) -> Result<Vec<Message>, CoreError>;
     /// The user's messages that can be gone back to.
     async fn turns(&self, id: SessionId) -> Result<Vec<PastTurn>, CoreError>;
     /// Goes back to before message `index`, undoing file changes if `restore`.
@@ -163,6 +165,10 @@ impl CoreClient for InProcess {
 
     async fn remember(&self, id: SessionId, text: String) -> Result<(), CoreError> {
         self.0.remember(&id, &text)
+    }
+
+    async fn history(&self, id: SessionId) -> Result<Vec<Message>, CoreError> {
+        self.0.history(&id)
     }
 
     async fn turns(&self, id: SessionId) -> Result<Vec<PastTurn>, CoreError> {

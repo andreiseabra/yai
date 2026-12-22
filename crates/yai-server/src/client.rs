@@ -441,8 +441,15 @@ async fn listen(
         };
         match message {
             Some(Ok(Message::Text(text))) => {
-                let event = serde_json::from_str(&text);
-                let event = event.unwrap_or_else(|e| lost(format!("unreadable event: {e}")));
+                // One that cannot be read is skipped: an error here would end
+                // the turn on screen while it goes on in the server.
+                let event = match serde_json::from_str(&text) {
+                    Ok(event) => event,
+                    Err(error) => {
+                        tracing::warn!(%error, "unreadable event");
+                        continue;
+                    }
+                };
                 if events.send(event).is_err() {
                     return;
                 }
@@ -587,6 +594,10 @@ impl CoreClient for Remote {
             .await
     }
 
+    async fn history(&self, id: SessionId) -> Result<Vec<yai_protocol::Message>, CoreError> {
+        self.get(Self::path(&id, "history")).await
+    }
+
     async fn turns(&self, id: SessionId) -> Result<Vec<PastTurn>, CoreError> {
         self.get(Self::path(&id, "turns")).await
     }
@@ -615,6 +626,30 @@ impl CoreClient for Remote {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn an_event_that_cannot_be_read_is_skipped() {
+        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .await
+            .expect("bind");
+        let addr = listener.local_addr().expect("address");
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.expect("accept");
+            let mut socket = tokio_tungstenite::accept_async(stream)
+                .await
+                .expect("handshake");
+            for text in [r#"{"type":"from_the_future"}"#, r#"{"type":"interrupted"}"#] {
+                socket.send(Message::Text(text.into())).await.expect("send");
+            }
+            socket.send(Message::Close(None)).await.expect("close");
+        });
+        let (sender, mut events) = mpsc::unbounded_channel();
+        let (ready, _waiting) = watch::channel(false);
+        listen(addr, "Bearer x".into(), "/".into(), sender, ready).await;
+        assert_eq!(events.recv().await, Some(Event::Interrupted));
+        assert_eq!(events.recv().await, None);
+        server.await.expect("server");
+    }
 
     #[test]
     fn only_loopback_addresses_give_a_port() {

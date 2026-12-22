@@ -16,3 +16,8 @@ export function acceptsSuggestion(event: KeyboardEvent, text: string, suggestion
   if (event.ctrlKey || event.metaKey || event.altKey) return false;
   return event.key === "Tab" || event.key === "ArrowRight";
 }
+
+/** The second click of a double click: what it lands on may have just changed. */
+export function repeatedClick(event: { detail: number }): boolean {
+  return event.detail > 1;
+}

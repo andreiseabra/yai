@@ -5,11 +5,15 @@ export function isShortcut(event: KeyboardEvent): boolean {
   return !(event.metaKey || event.ctrlKey || event.altKey || event.isComposing);
 }
 
-/** Control, zero-width and direction characters can make the screen differ from what runs. */
-const DISGUISE = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g;
+/** Control, format, invisible and direction characters can make the screen differ
+ * from what runs. Line breaks and tabs stay. */
+const DISGUISE = /(?![\n\t])[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029]/gu;
 
 export function visible(text: string): string {
-  return text.replace(DISGUISE, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+  return text.replace(DISGUISE, (c) => {
+    const code = c.codePointAt(0)!.toString(16);
+    return code.length > 4 ? `\\u{${code}}` : "\\u" + code.padStart(4, "0");
+  });
 }
 
 /** The answer a key stands for. Enter is left to the focused button on purpose. */

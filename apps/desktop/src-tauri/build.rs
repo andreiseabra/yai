@@ -14,6 +14,16 @@ fn main() {
         "terminal_resize",
         "terminal_ack",
         "terminal_close",
+        "agent_sessions",
+        "agent_start",
+        "agent_resume",
+        "agent_watch",
+        "agent_send",
+        "agent_interrupt",
+        "agent_approve",
+        "agent_answer",
+        "agent_mode",
+        "agent_context",
     ]);
     if let Err(error) = tauri_build::try_build(tauri_build::Attributes::new().app_manifest(app)) {
         println!("cargo::error={error:#}");

@@ -481,3 +481,38 @@ async fn an_answer_is_kept_when_the_turn_is_interrupted_right_after() {
     rest(&mut events).await;
     assert!(told(&backend).contains("JWT"), "{}", told(&backend));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_waiting_on_a_question_can_be_picked_up_again() {
+    let (root, home) = project("pickup");
+    let backend = Arc::new(FakeBackend::new(vec![
+        asks(json!([question()])),
+        says("feito"),
+    ]));
+    let client = InProcess(Core::new(backend).with_home(home));
+    let (id, mut events) = begin(&client, &root, OnQuestion::Ask).await;
+    let request = asked(&mut events).await;
+
+    // Left for another conversation and opened again, as the app does.
+    drop(events);
+    let opts = SessionOpts::default();
+    client
+        .resume_session(id.clone(), opts.clone())
+        .await
+        .expect("resume");
+    let mut events = client.events(id.clone());
+    assert_eq!(asked(&mut events).await, request);
+    // Whoever is already listening is told again.
+    client
+        .resume_session(id.clone(), opts)
+        .await
+        .expect("resume");
+    assert_eq!(asked(&mut events).await, request);
+
+    client
+        .respond_question(id, request.question_id, answers("q1", &["JWT"], None))
+        .await
+        .expect("answer");
+    let seen = rest(&mut events).await;
+    assert!(matches!(seen.last(), Some(Event::Result { .. })));
+}

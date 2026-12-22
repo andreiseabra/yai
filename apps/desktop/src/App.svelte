@@ -3,6 +3,8 @@
   import Home from "../../../packages/ui/preview/Home.svelte";
   import Badge from "../../../packages/ui/src/components/Badge.svelte";
   import { Editor } from "../../../packages/ui/src/editor/controller.svelte";
+  import { Agent } from "../../../packages/ui/src/agent/controller.svelte";
+  import { agent as agentIO } from "./agent";
   import { files } from "./files";
   import { terminal } from "./terminal";
   import { indicator, type ServerStatus } from "./server";
@@ -11,6 +13,12 @@
   const shown = $derived(indicator(server));
   const editor = new Editor(files);
   const unsaved = $derived(editor.dirty);
+  const agent = new Agent(agentIO);
+  const ready = $derived(server.state === "ready" || server.state === "loading");
+
+  $effect(() => {
+    if (ready) void agent.refresh();
+  });
 
   $effect.pre(() => {
     editor.lang = server.lang;
@@ -63,7 +71,7 @@
 
 <svelte:window onkeydown={keydown} oncontextmenu={contextmenu} onbeforeunload={beforeunload} />
 
-<Home live lang={server.lang} {editor} {terminal}>
+<Home live lang={server.lang} {editor} {terminal} {agent} {ready} model={server.model} context={server.context}>
   {#snippet status()}
     <span role="status" title={shown.detail}><Badge label={shown.label} tone={shown.tone} /></span>
   {/snippet}

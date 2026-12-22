@@ -1,7 +1,9 @@
 //! The desktop app's Rust side. It alone talks to `yai-server`: the server
 //! refuses requests from a browser, and the token stays out of the webview.
 
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
+use std::sync::PoisonError;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::Serialize;
@@ -10,10 +12,12 @@ use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::webview::PageLoadEvent;
 use tauri::{Manager, RunEvent, Runtime, WindowEvent, plugin::TauriPlugin};
 use tokio::sync::Mutex;
+use yai_core::CoreClient;
 use yai_core::config::Config;
 use yai_protocol::*;
-use yai_server::app::{ServerStatus, State, of_health, own_page, words};
+use yai_server::app::{ServerStatus, State, of_health, own_page, refusal, words};
 use yai_server::client::{Remote, TerminalMessage};
+use yai_server::feed::Feed;
 use yai_server::host::{Hosted, default_home, server_beside};
 use yai_server::relay::Relays;
 
@@ -27,6 +31,11 @@ struct Server {
     /// The question about them is on screen.
     asking: AtomicBool,
     terminals: Relays,
+    /// The events of the conversation on screen.
+    feed: Feed,
+    /// The folders picked in the dialog, by the number the server gave each:
+    /// the webview names a folder only by it.
+    folders: std::sync::Mutex<HashMap<u32, String>>,
 }
 
 #[tauri::command]
@@ -42,8 +51,14 @@ async fn server_status(server: tauri::State<'_, Server>) -> Result<ServerStatus,
         Some(Err(error)) => say(State::Failed, Some(error.clone())),
         Some(Ok(hosted)) => match hosted.health().await {
             Ok(health) => {
+                let model = health.model.as_ref().map(|m| (m.name.clone(), m.context));
                 let (state, detail) = of_health(health);
-                say(state, detail)
+                let mut status = ServerStatus::new(state, language, detail);
+                if let Some((name, context)) = model {
+                    status.model = Some(name);
+                    status.context = Some(context);
+                }
+                Ok(status)
             }
             Err(why) => say(State::Lost, Some(why)),
         },
@@ -97,7 +112,13 @@ async fn open_folder(
             message: "the folder's name is not Unicode".into(),
         });
     };
-    let opened = files(&server, "open", &FsOpenRequest { path }).await?;
+    let request = FsOpenRequest { path };
+    let opened: FsOpened = files(&server, "open", &request).await?;
+    server
+        .folders
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(opened.workspace, request.path);
     Ok(Some(opened))
 }
 
@@ -144,6 +165,162 @@ async fn fs_close(
 #[tauri::command]
 fn set_unsaved(server: tauri::State<'_, Server>, unsaved: bool) {
     server.unsaved.store(unsaved, Ordering::SeqCst);
+}
+
+/// How the app opens a session: the folder is one the user picked, or none, and
+/// the webview sends no rules.
+fn session_opts(server: &Server, workspace: String, mode: PermissionMode) -> SessionOpts {
+    SessionOpts {
+        workspace,
+        mode,
+        language: server.language,
+        ..SessionOpts::default()
+    }
+}
+
+#[tauri::command]
+async fn agent_sessions(server: tauri::State<'_, Server>) -> Result<Vec<Session>, ApiError> {
+    remote(&server).await?.sessions().await.map_err(refusal)
+}
+
+#[tauri::command]
+async fn agent_start(
+    server: tauri::State<'_, Server>,
+    workspace: Option<u32>,
+    mode: PermissionMode,
+) -> Result<SessionId, ApiError> {
+    let path = match workspace {
+        None => String::new(),
+        Some(workspace) => server
+            .folders
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&workspace)
+            .cloned()
+            .ok_or_else(|| ApiError {
+                code: "unknown_workspace".into(),
+                message: "open the folder again".into(),
+            })?,
+    };
+    let opts = session_opts(&server, path, mode);
+    remote(&server)
+        .await?
+        .start_session(opts)
+        .await
+        .map_err(refusal)
+}
+
+/// Picks up a saved session and says what was said in it.
+#[tauri::command]
+async fn agent_resume(
+    server: tauri::State<'_, Server>,
+    session: String,
+    mode: PermissionMode,
+) -> Result<Vec<Message>, ApiError> {
+    let remote = remote(&server).await?;
+    // The folder and the language are the session's own.
+    let opts = session_opts(&server, String::new(), mode);
+    let id = remote
+        .resume_session(SessionId(session), opts)
+        .await
+        .map_err(refusal)?;
+    remote.history(id).await.map_err(refusal)
+}
+
+/// What the model and its tools say is not trusted: the webview only draws it.
+#[tauri::command]
+async fn agent_watch(
+    server: tauri::State<'_, Server>,
+    session: String,
+    events: Channel<Event>,
+) -> Result<(), ApiError> {
+    let generation = server.feed.generation();
+    let remote = remote(&server).await?;
+    server
+        .feed
+        .watch(&remote, SessionId(session), generation, move |event| {
+            events.send(event).is_ok()
+        });
+    Ok(())
+}
+
+#[tauri::command]
+async fn agent_send(
+    server: tauri::State<'_, Server>,
+    session: String,
+    text: String,
+) -> Result<(), ApiError> {
+    let input = UserInput { text };
+    remote(&server)
+        .await?
+        .send(SessionId(session), input)
+        .await
+        .map_err(refusal)
+}
+
+#[tauri::command]
+async fn agent_interrupt(
+    server: tauri::State<'_, Server>,
+    session: String,
+) -> Result<(), ApiError> {
+    remote(&server)
+        .await?
+        .interrupt(SessionId(session))
+        .await
+        .map_err(refusal)
+}
+
+#[tauri::command]
+async fn agent_approve(
+    server: tauri::State<'_, Server>,
+    session: String,
+    request: String,
+    decision: Decision,
+) -> Result<(), ApiError> {
+    remote(&server)
+        .await?
+        .respond_approval(SessionId(session), ApprovalId(request), decision)
+        .await
+        .map_err(refusal)
+}
+
+#[tauri::command]
+async fn agent_answer(
+    server: tauri::State<'_, Server>,
+    session: String,
+    question: String,
+    answers: BTreeMap<String, Answer>,
+) -> Result<(), ApiError> {
+    remote(&server)
+        .await?
+        .respond_question(SessionId(session), QuestionId(question), answers)
+        .await
+        .map_err(refusal)
+}
+
+#[tauri::command]
+async fn agent_mode(
+    server: tauri::State<'_, Server>,
+    session: String,
+    mode: PermissionMode,
+) -> Result<(), ApiError> {
+    remote(&server)
+        .await?
+        .set_mode(SessionId(session), mode)
+        .await
+        .map_err(refusal)
+}
+
+#[tauri::command]
+async fn agent_context(
+    server: tauri::State<'_, Server>,
+    session: String,
+) -> Result<ContextUse, ApiError> {
+    remote(&server)
+        .await?
+        .context_use(SessionId(session))
+        .await
+        .map_err(refusal)
 }
 
 /// The user's shell, in a folder they picked. Its output goes to `events` as
@@ -304,11 +481,15 @@ pub fn run() -> tauri::Result<()> {
             unsaved: AtomicBool::new(false),
             asking: AtomicBool::new(false),
             terminals: Relays::default(),
+            feed: Feed::default(),
+            folders: std::sync::Mutex::default(),
         })
         // A page loaded again has lost its terminals.
         .on_page_load(|webview, payload| {
             if payload.event() == PageLoadEvent::Started {
-                webview.state::<Server>().terminals.close_all();
+                let server = webview.state::<Server>();
+                server.terminals.close_all();
+                server.feed.close();
             }
         })
         .on_window_event(ask_before_closing)
@@ -325,7 +506,17 @@ pub fn run() -> tauri::Result<()> {
             terminal_write,
             terminal_resize,
             terminal_ack,
-            terminal_close
+            terminal_close,
+            agent_sessions,
+            agent_start,
+            agent_resume,
+            agent_watch,
+            agent_send,
+            agent_interrupt,
+            agent_approve,
+            agent_answer,
+            agent_mode,
+            agent_context
         ])
         .setup(move |app| {
             #[cfg(target_os = "macos")]

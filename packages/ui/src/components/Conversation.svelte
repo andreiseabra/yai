@@ -1,0 +1,66 @@
+<!-- What was said and done. Everything from the model and its tools is drawn as
+  text: no markup of theirs is read and no address is opened. -->
+<script lang="ts">
+  import type { Item } from "../agent/state";
+  import { type Lang, messages } from "../i18n";
+  import ChatMessage from "./ChatMessage.svelte";
+  import ToolCallCard from "./ToolCallCard.svelte";
+
+  let { items, hidden = false, lang = "pt-BR" }: { items: Item[]; hidden?: boolean; lang?: Lang } = $props();
+  const t = $derived(messages[lang]);
+
+  function said(item: Extract<Item, { kind: "notice" }>): string {
+    if (item.notice === "interrupted") return t.interrupted;
+    if (item.notice === "compacted") return t.compacted;
+    if (item.notice === "truncated") return t.answerTruncated;
+    const known: Record<string, string> = {
+      busy: t.errorBusy,
+      in_use: t.errorInUse,
+      unknown_session: t.errorSessionGone,
+      unavailable: t.errorUnavailable,
+      unknown_workspace: t.errorWorkspace,
+    };
+    return known[item.code ?? ""] ?? item.text ?? t.errorOther;
+  }
+
+  /** Follows the end while the user is there, and leaves them be while they read above. */
+  function follow(box: HTMLElement) {
+    let atEnd = true;
+    const scrolled = () => (atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < box.clientHeight / 4);
+    const changed = new MutationObserver(() => atEnd && (box.scrollTop = box.scrollHeight));
+    box.addEventListener("scroll", scrolled);
+    changed.observe(box, { childList: true, subtree: true, characterData: true });
+    // A card for the user shrinks the box from below.
+    const resized = new ResizeObserver(() => atEnd && (box.scrollTop = box.scrollHeight));
+    resized.observe(box);
+    box.scrollTop = box.scrollHeight;
+    return () => {
+      box.removeEventListener("scroll", scrolled);
+      changed.disconnect();
+      resized.disconnect();
+    };
+  }
+</script>
+
+<!-- svelte-ignore a11y_no_noninteractive_tabindex (it scrolls) -->
+<div class="conversation" role="log" aria-label={t.conversation} tabindex="0" {@attach follow}>
+  <div class="conversation-column">
+    {#if hidden}<p class="muted">{t.historyHidden}</p>{/if}
+    {#each items as item (item.id)}
+      {#if item.kind === "user"}
+        <ChatMessage from="user" {lang}>{item.text}</ChatMessage>
+      {:else if item.kind === "agent"}
+        <ChatMessage from="agent" {lang}>{item.text}</ChatMessage>
+      {:else if item.kind === "reasoning"}
+        <details class="reasoning muted">
+          <summary>{t.reasoning}</summary>
+          <p class="message">{item.text}</p>
+        </details>
+      {:else if item.kind === "tool"}
+        <ToolCallCard call={item.call} result={item.result} denied={item.denied} past={item.past} split {lang} />
+      {:else if item.kind === "notice"}
+        <p class={item.notice === "error" ? "notice-error" : "muted"}>{said(item)}</p>
+      {/if}
+    {/each}
+  </div>
+</div>

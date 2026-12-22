@@ -115,6 +115,7 @@ pub(crate) fn router(
         .route("/agents", get(agents))
         .route("/mcp", get(mcp))
         .route("/turns", get(turns))
+        .route("/history", get(history))
         .route("/rewind", post(rewind))
         .route("/interrupt", post(interrupt));
     let routes = Router::new()
@@ -559,6 +560,12 @@ async fn agents(State(app): State<Shared>, Path(id): Path<String>) -> Response {
 
 async fn mcp(State(app): State<Shared>, Path(id): Path<String>) -> Response {
     app.text(app.client.mcp(SessionId(id)).await)
+}
+
+async fn history(State(app): State<Shared>, Path(id): Path<String>) -> Response {
+    app.reply(app.client.history(SessionId(id)).await, |messages| {
+        Json(messages).into_response()
+    })
 }
 
 async fn turns(State(app): State<Shared>, Path(id): Path<String>) -> Response {

@@ -21,6 +21,14 @@
 
   import type { Snippet } from "svelte";
   import { type Lang, messages } from "../src/i18n";
+  import type { Agent } from "../src/agent/controller.svelte";
+  import ApprovalCard from "../src/components/ApprovalCard.svelte";
+  import Conversation from "../src/components/Conversation.svelte";
+  import ModelBadge from "../src/components/ModelBadge.svelte";
+  import ModeSelector from "../src/components/ModeSelector.svelte";
+  import QuestionCard from "../src/components/QuestionCard.svelte";
+  import TodoList from "../src/components/TodoList.svelte";
+  import { visible } from "../src/approval";
 
   let {
     live = false,
@@ -28,7 +36,23 @@
     status,
     editor = sampleEditor(),
     terminal,
-  }: { live?: boolean; lang?: Lang; status?: Snippet; editor?: Editor; terminal?: TerminalIO } = $props();
+    agent,
+    ready = false,
+    model,
+    context = 0,
+  }: {
+    live?: boolean;
+    lang?: Lang;
+    status?: Snippet;
+    editor?: Editor;
+    terminal?: TerminalIO;
+    agent?: Agent;
+    /** The server takes messages. */
+    ready?: boolean;
+    /** The model's display name and window. */
+    model?: string;
+    context?: number;
+  } = $props();
   const t = $derived(messages[lang]);
   const hour = new Date().getHours();
   const greeting = $derived(
@@ -56,13 +80,26 @@
   // The panel covers the chat in a narrow window, or when dragged over it.
   const covering = $derived(open && (expanded || panelCovers(width)));
   const narrow = $derived(!sidebarFits(width));
+
+  let tasks = $state(true);
+  const chat = $derived(agent?.chat);
+  const talking = $derived(!!chat && (chat.items.length > 0 || agent?.current !== undefined));
+  const approval = $derived(chat?.approvals[0]);
+  const listed = $derived(
+    agent?.sessions.map((session) => ({ id: session.id, label: visible(session.title ?? t.untitled) })) ?? [],
+  );
+  const title = $derived(listed.find((entry) => entry.id === agent?.current)?.label ?? t.newSession);
+  // A new session takes the folder open in the editor; a started one keeps its own.
+  const folder = $derived(agent?.current === undefined ? editor.folder?.name : agent.folder);
 </script>
 
 <svelte:window bind:innerWidth={width} />
 
 <div class={["shell", open && "shell-split", narrow && "shell-narrow", covering && "shell-covered"]}>
   <Titlebar
-    title={t.newSession}
+    {title}
+    {tasks}
+    ontasks={chat?.todos.length ? () => (tasks = !tasks) : undefined}
     {lang}
     {status}
     soon={live}
@@ -70,10 +107,69 @@
     onpanel={() => (open = !open)}
   />
   <Rail {lang} soon={live} />
-  <Sidebar {lang} soon={live} pinned={live ? [] : pinned} recent={live ? [] : recent} />
-  <main class="main">
-    <h2 class="greeting">{greeting}</h2>
-    {#if live}
+  <Sidebar
+    {lang}
+    soon={live}
+    pinned={live ? [] : pinned}
+    recent={live ? listed : recent}
+    current={listed.some((entry) => entry.id === agent?.current) ? agent?.current : undefined}
+    onnew={agent && (() => agent.newSession())}
+    onselect={(id) => {
+      const session = agent?.sessions.find((session) => session.id === id);
+      if (session) void agent?.open(session);
+    }}
+    locked={agent?.locked}
+  />
+  <main class={["main", talking && "main-chat"]}>
+    {#if talking && chat}
+      <Conversation items={chat.items} hidden={chat.hidden} {lang} />
+    {:else}
+      <h2 class="greeting">{greeting}</h2>
+    {/if}
+    {#if agent && chat}
+      <div class="dock">
+        {#if tasks && chat.todos.length}
+          <div class="card"><TodoList items={chat.todos} {lang} /></div>
+        {/if}
+        {#if agent.mode === "full_access" && folder}
+          <p class="notice-error" role="status">{t.fullAccess}</p>
+        {/if}
+        {#if approval}
+          <!-- A card of its own for each request: no focus or text goes from one to the next. -->
+          {#key `${agent.current}/${approval.id}`}
+            <ApprovalCard request={approval} {lang} ondecide={(d) => void agent.decide(approval.id, d)} />
+          {/key}
+        {/if}
+        {#if chat.question}
+          {#key chat.question.question_id}
+            <QuestionCard questions={chat.question.questions} {lang} onanswer={(a) => void agent.answer(a)} />
+          {/key}
+          {#if chat.busy}
+            <div><Button onclick={() => agent.stop()}>{t.stop}</Button></div>
+          {/if}
+        {:else}
+          <Composer
+            {lang}
+            bind:text={agent.draft}
+            pending
+            disabled={!ready}
+            busy={chat.busy}
+            {folder}
+            onfolder={agent.current === undefined && !chat.busy ? () => void editor.openFolder() : undefined}
+            context={{ used: chat.used, total: agent.window || context }}
+            onsend={(text) => void agent.send(text, editor.folder ?? null)}
+            onstop={() => void agent.stop()}
+          >
+            {#snippet controls()}
+              {#if folder}
+                <ModeSelector {lang} disabled={agent.opening} bind:mode={() => agent.mode, (mode) => void agent.setMode(mode)} />
+              {/if}
+              {#if model}<ModelBadge name={model} speed={chat.speed} {lang} />{/if}
+            {/snippet}
+          </Composer>
+        {/if}
+      </div>
+    {:else if live}
       <Composer {lang} soon />
     {:else}
       <Composer model="Tucano" mode="Automático" context={{ used: 8192, total: 32768 }} />

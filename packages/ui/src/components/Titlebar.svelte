@@ -10,6 +10,8 @@
     onpanel,
     soon = false,
     status,
+    tasks = false,
+    ontasks,
   }: {
     title: string;
     lang?: Lang;
@@ -18,6 +20,8 @@
     /** Nothing here works yet: shown disabled. */
     soon?: boolean;
     status?: Snippet;
+    tasks?: boolean;
+    ontasks?: () => void;
   } = $props();
   const t = $derived(messages[lang]);
   const name = $derived((label: string) => (soon ? unavailable(lang, label) : label));
@@ -35,7 +39,7 @@
     </div>
     <div class="titlebar-group">
       {@render status?.()}
-      <IconButton label={name(t.tasks)} disabled={soon} icon="list-todo" />
+      <IconButton label={ontasks ? t.tasks : name(t.tasks)} disabled={soon && !ontasks} icon="list-todo" pressed={ontasks ? tasks : undefined} onclick={ontasks} />
       <IconButton label={onpanel ? t.rightPanel : name(t.rightPanel)} disabled={soon && !onpanel} icon="panel-right" pressed={panel} onclick={onpanel} />
     </div>
   </div>

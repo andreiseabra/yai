@@ -568,6 +568,23 @@ textarea:focus-visible {
 .tool-call[open] summary { margin-block-end: var(--space-1); }
 .message { max-width: var(--size-composer); white-space: pre-wrap; overflow-wrap: anywhere; }
 .message-user { align-self: flex-end; padding: var(--space-2) var(--space-3); background: var(--color-bg-raised); border-radius: var(--radius-lg); }
+/* A conversation: it scrolls, and what waits for the user stays below it. */
+.main-chat { justify-content: flex-start; gap: var(--space-3); padding-block: var(--space-3) var(--space-8); overflow: hidden; }
+.conversation { flex: 1; align-self: stretch; min-height: 0; overflow-y: auto; }
+.conversation-column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  width: min(var(--size-composer), 100%);
+  margin-inline: auto;
+}
+.conversation-column > * { flex: none; min-width: 0; }
+/* A closed card is its summary: no gap for what it hides. */
+.conversation .tool-call { display: block; }
+.reasoning summary { cursor: pointer; }
+.notice-error { color: var(--color-status-danger); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
+.dock { display: flex; flex-direction: column; gap: var(--space-2); width: min(var(--size-composer), 100%); min-height: 0; overflow-y: auto; }
+.dock > * { flex: none; }
 .todos { display: flex; flex-direction: column; gap: var(--space-1); list-style: none; }
 .todo { display: flex; gap: var(--space-2); }
 .todo-done { color: var(--color-text-subtle); text-decoration: line-through; }

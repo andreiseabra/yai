@@ -6,7 +6,8 @@
   let {
     mode = $bindable("manual"),
     lang = "pt-BR",
-  }: { mode?: PermissionMode; lang?: Lang } = $props();
+    disabled = false,
+  }: { mode?: PermissionMode; lang?: Lang; disabled?: boolean } = $props();
   const t = $derived(messages[lang]);
   const options = $derived([
     { value: "plan", label: t.modePlan },
@@ -18,4 +19,4 @@
   ]);
 </script>
 
-<Select label={t.mode} {options} typeahead={false} bind:value={() => mode, (next) => (mode = next as PermissionMode)} />
+<Select label={t.mode} {options} typeahead={false} {disabled} bind:value={() => mode, (next) => (mode = next as PermissionMode)} />

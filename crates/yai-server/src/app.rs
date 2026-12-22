@@ -3,7 +3,8 @@
 //! may show. Kept here so it is tested without linking the window libraries.
 
 use serde::Serialize;
-use yai_protocol::{Health, Language};
+use yai_core::{CoreError, SessionError};
+use yai_protocol::{ApiError, Health, Language};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -22,6 +23,11 @@ pub struct ServerStatus {
     pub lang: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
+    /// The model's name for the user, and its window in tokens.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context: Option<u32>,
 }
 
 impl ServerStatus {
@@ -34,7 +40,26 @@ impl ServerStatus {
             state,
             lang,
             detail,
+            model: None,
+            context: None,
         }
+    }
+}
+
+/// Why the core refused, as the webview is told: a stable code and a message.
+pub fn refusal(error: CoreError) -> ApiError {
+    let code = match &error {
+        CoreError::UnknownSession => "unknown_session",
+        CoreError::Busy => "busy",
+        CoreError::Session(SessionError::InUse) => "in_use",
+        CoreError::NoSuchApproval => "no_such_approval",
+        CoreError::NoSuchQuestion => "no_such_question",
+        CoreError::FullAccessDisabled => "full_access_disabled",
+        _ => "failed",
+    };
+    ApiError {
+        code: code.into(),
+        message: error.to_string(),
     }
 }
 

@@ -67,8 +67,8 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div class="card" role="group" tabindex="-1" aria-labelledby="{id}-title" onkeydown={keydown}>
-  <p class="card-title" id="{id}-title">{request.summary}</p>
-  <p class="muted">{request.call.name}</p>
+  <p class="card-title" id="{id}-title">{visible(request.summary)}</p>
+  <p class="muted">{visible(request.call.name)}</p>
   <!-- Never cut: all of what will run is on screen. -->
   <pre class="code code-full">{shown}</pre>
   {#if lineCount > 1}<p class="muted">{t.lines.replace("{count}", String(lineCount))}</p>{/if}
