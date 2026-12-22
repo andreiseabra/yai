@@ -35,6 +35,7 @@ const COLUMNS: u16 = 1000;
 const TICK: Duration = Duration::from_millis(20);
 /// Time for the last output to arrive after the shell is gone.
 const DRAIN: Duration = Duration::from_millis(500);
+const QUIET: Duration = Duration::from_millis(200);
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -62,6 +63,8 @@ struct Output {
     cut: bool,
     path: PathBuf,
     done: bool,
+    /// When the terminal last gave something.
+    heard: Instant,
 }
 
 impl Output {
@@ -77,6 +80,7 @@ impl Output {
             cut: false,
             path,
             done: false,
+            heard: Instant::now(),
         }
     }
 
@@ -280,6 +284,7 @@ fn collect(
             Ok(0) | Err(_) => break,
             Ok(read) => read,
         };
+        lock().heard = Instant::now();
         // ConPTY asks where the cursor is and waits for the answer.
         if cfg!(windows) && chunk[..read].windows(4).any(|w| w == b"\x1b[6n") {
             let _ = writer.write_all(b"\x1b[1;1R").and_then(|()| writer.flush());
@@ -661,6 +666,20 @@ pub(crate) fn run_command(workspace: &Workspace, args: RunCommand) -> Result<Str
             "Running in the background (pid {pid}). Output goes to {}; read it with read_file.",
             path.display()
         ));
+    }
+
+    // ConPTY may still be writing what a command printed before it ended, and
+    // loses it when closed: wait for it to go quiet.
+    if cfg!(windows) && status.is_some() {
+        let ended = Instant::now();
+        while ended.elapsed() < DRAIN * 4 {
+            let output = output.lock().unwrap_or_else(PoisonError::into_inner);
+            if output.done || output.heard.elapsed().min(ended.elapsed()) >= QUIET {
+                break;
+            }
+            drop(output);
+            thread::sleep(TICK);
+        }
     }
 
     // Also stops what the shell left behind, which would hold the terminal open.
