@@ -1,0 +1,8 @@
+language = "en"
+category = "bugfix"
+difficulty = "medium"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "Em emissor.mjs, um tratador registrado com once roda todas as vezes. Corrija o once sem quebrar o on."
+en = "In emissor.mjs, a handler registered with once runs every time. Fix once without breaking on."

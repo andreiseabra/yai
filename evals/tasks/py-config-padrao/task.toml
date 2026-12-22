@@ -1,0 +1,8 @@
+language = "en"
+category = "bugfix"
+difficulty = "medium"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "Cada chamada de nova_config em config.py precisa devolver configurações independentes: hoje uma mudança em uma aparece nas outras. Corrija."
+en = "Each call of nova_config in config.py must return independent settings: today a change in one shows up in the others. Fix it."

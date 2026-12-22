@@ -1,0 +1,8 @@
+language = "en"
+category = "feature"
+difficulty = "easy"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "Faça soma.py aceitar --media: com ela, imprima a média dos números com duas casas decimais em vez da soma."
+en = "Make soma.py add --media: with it, print the mean of the numbers with two decimals instead of the sum."

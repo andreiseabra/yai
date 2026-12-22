@@ -1,0 +1,8 @@
+language = "pt-BR"
+category = "outro"
+difficulty = "easy"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "Crie um .gitignore que ignore a pasta node_modules, os arquivos .log e o arquivo .env, mas não o .env.example."
+en = "Create a .gitignore that ignores the node_modules folder, .log files and the .env file, but not .env.example."

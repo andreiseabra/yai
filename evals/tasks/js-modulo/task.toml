@@ -1,0 +1,8 @@
+language = "pt-BR"
+category = "refatoracao"
+difficulty = "medium"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "Mova a função validarEmail de app.mjs para um novo arquivo validacao.mjs, exporte-a de lá e faça app.mjs importá-la. app.mjs continua exportando cadastrar."
+en = "Move the function validarEmail from app.mjs to a new file validacao.mjs, export it from there and make app.mjs import it. app.mjs keeps exporting cadastrar."

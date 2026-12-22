@@ -1,0 +1,8 @@
+language = "pt-BR"
+category = "feature"
+difficulty = "easy"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "Crie em moeda.mjs e exporte a função reais(centavos), que formata um inteiro de centavos como \"R$ 1.234,56\" (com espaço comum depois de R$ e \"-\" antes de R$ nos negativos)."
+en = "Create moeda.mjs exporting reais(centavos), which formats an integer of cents as \"R$ 1.234,56\" (a plain space after R$, and \"-\" before R$ for negatives)."

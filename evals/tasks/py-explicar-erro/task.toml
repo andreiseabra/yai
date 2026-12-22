@@ -1,0 +1,8 @@
+language = "en"
+category = "explicacao"
+difficulty = "medium"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "A execução de main.py falha. Sem mudar nenhum código, escreva em RESPOSTA.md o nome da exceção e o nome da chave do dicionário que a causa."
+en = "Running main.py fails. Without changing any code, write in RESPOSTA.md the name of the exception and the name of the dictionary key that causes it."

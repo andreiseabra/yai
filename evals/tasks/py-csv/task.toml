@@ -1,0 +1,8 @@
+language = "pt-BR"
+category = "bugfix"
+difficulty = "medium"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "ler_vendas em vendas.py quebra quando o nome do produto tem vírgula entre aspas. Corrija."
+en = "ler_vendas in vendas.py breaks when the product name has a comma inside quotes. Fix it."

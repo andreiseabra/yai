@@ -1,0 +1,8 @@
+language = "en"
+category = "feature"
+difficulty = "hard"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "Crie debounce.mjs exportando debounce(fn, ms): chamadas com menos de ms entre si executam fn uma única vez, com os argumentos da última."
+en = "Create debounce.mjs exporting debounce(fn, ms): calls within ms of each other run fn only once, with the arguments of the last one."

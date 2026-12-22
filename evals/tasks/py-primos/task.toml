@@ -1,0 +1,8 @@
+language = "pt-BR"
+category = "bugfix"
+difficulty = "easy"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "eh_primo em primos.py diz que 1 é primo e que 4 é primo. Corrija."
+en = "eh_primo in primos.py says 1 is prime and 4 is prime. Fix it."

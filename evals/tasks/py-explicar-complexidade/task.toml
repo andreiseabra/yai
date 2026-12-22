@@ -1,0 +1,8 @@
+language = "pt-BR"
+category = "explicacao"
+difficulty = "medium"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "Escreva em RESPOSTA.md a complexidade de tempo, em notação O, da função tem_repetido de busca.py, e como deixá-la linear."
+en = "Write in RESPOSTA.md the time complexity, in O notation, of tem_repetido in busca.py, and how to make it linear."

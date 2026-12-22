@@ -1,0 +1,8 @@
+language = "pt-BR"
+category = "feature"
+difficulty = "medium"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "Crie em datas.py a função dias_uteis(inicio, fim), que recebe datas no formato DD/MM/AAAA e conta os dias de segunda a sexta no intervalo, incluindo as duas pontas. Se o fim vier antes do início, devolva 0."
+en = "Create in datas.py the function dias_uteis(inicio, fim), which takes dates as DD/MM/YYYY and counts the Monday to Friday days in the range, both ends included. If the end comes before the start, return 0."

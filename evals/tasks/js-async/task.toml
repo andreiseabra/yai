@@ -1,0 +1,8 @@
+language = "pt-BR"
+category = "bugfix"
+difficulty = "medium"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "carregarTodos em carregar.mjs devolve a lista vazia. Corrija, mantendo a ordem dos ids."
+en = "carregarTodos in carregar.mjs returns an empty list. Fix it, keeping the order of the ids."

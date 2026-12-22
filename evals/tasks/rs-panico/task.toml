@@ -1,0 +1,8 @@
+language = "pt-BR"
+category = "bugfix"
+difficulty = "medium"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "primeira_palavra em src/lib.rs entra em pânico com texto acentuado ou sem espaço. Corrija."
+en = "primeira_palavra in src/lib.rs panics on accented text or text without a space. Fix it."

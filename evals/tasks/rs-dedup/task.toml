@@ -1,0 +1,8 @@
+language = "en"
+category = "bugfix"
+difficulty = "medium"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "unicos em src/lib.rs precisa remover todo valor repetido, mantendo a ordem da primeira ocorrência; hoje só remove vizinhos. Corrija."
+en = "unicos in src/lib.rs must remove every repeated value keeping the first occurrence order; today it only removes neighbours. Fix it."

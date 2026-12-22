@@ -1,0 +1,8 @@
+language = "en"
+category = "feature"
+difficulty = "easy"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "Implemente em src/lib.rs pub fn fizz(n: u32) -> String: \"Fizz\" para múltiplos de 3, \"Buzz\" de 5, \"FizzBuzz\" dos dois, senão o número."
+en = "Implement in src/lib.rs pub fn fizz(n: u32) -> String: \"Fizz\" for multiples of 3, \"Buzz\" of 5, \"FizzBuzz\" of both, else the number."

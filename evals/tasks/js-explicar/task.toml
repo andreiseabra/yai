@@ -1,0 +1,8 @@
+language = "en"
+category = "explicacao"
+difficulty = "easy"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "Escreva em RESPOSTA.md quais códigos de status HTTP fazem a função de retry.mjs tentar de novo e quantas tentativas ela faz no máximo."
+en = "Write in RESPOSTA.md which HTTP status codes make the function in retry.mjs try again, and how many attempts it makes at most."

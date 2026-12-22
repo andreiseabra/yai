@@ -1,0 +1,8 @@
+language = "pt-BR"
+category = "refatoracao"
+difficulty = "medium"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "Em pedido.py, o cálculo do frete está repetido. Extraia-o para uma função calcular_frete(subtotal) e use-a nos dois lugares, sem mudar os resultados."
+en = "In pedido.py the shipping computation is repeated. Extract it into a function calcular_frete(subtotal) and use it in both places, without changing results."

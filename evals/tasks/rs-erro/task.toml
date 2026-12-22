@@ -1,0 +1,8 @@
+language = "pt-BR"
+category = "refatoracao"
+difficulty = "hard"
+timeout_secs = 600
+
+[prompt]
+pt-BR = "Faça parse_porta em src/lib.rs devolver Result<u16, ErroPorta> em vez de entrar em pânico, com o enum público ErroPorta { Vazio, Invalida }. A porta 0 é inválida."
+en = "Make parse_porta in src/lib.rs return Result<u16, ErroPorta> instead of panicking, with the public enum ErroPorta { Vazio, Invalida }. Port 0 is invalid."
