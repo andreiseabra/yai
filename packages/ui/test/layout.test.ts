@@ -1,15 +1,26 @@
 import { describe, expect, it } from "vitest";
 import tokens from "../../../design-system/tokens/primitivos/dimensao.tokens.json";
-import { SIZES, tooNarrow } from "../src/layout";
+import { panelCovers, pastLimit, SIZES, sidebarFits } from "../src/layout";
 
-describe("narrow windows", () => {
-  it("lets the chat take the screen when it would not be usable beside the rest", () => {
-    expect(tooNarrow(647, false)).toBe(true);
-    expect(tooNarrow(648, false)).toBe(false);
-    expect(tooNarrow(935, true)).toBe(true);
-    expect(tooNarrow(936, true)).toBe(false);
+describe("when the chat would be too small", () => {
+  it("lets the panel cover it, in a window that cannot hold both", () => {
+    expect(panelCovers(935)).toBe(true);
+    expect(panelCovers(936)).toBe(false);
     // Not measured yet, as on the server.
-    expect(tooNarrow(0, true)).toBe(false);
+    expect(panelCovers(0)).toBe(false);
+  });
+
+  it("lets the panel be dragged over it, past a little resistance", () => {
+    // At 1400 the panel may take 752 and leave the chat its minimum.
+    expect(pastLimit(752, 1400)).toBe(false);
+    expect(pastLimit(800, 1400)).toBe(false);
+    expect(pastLimit(801, 1400)).toBe(true);
+  });
+
+  it("drops the sidebar only when the chat alone would not fit beside it", () => {
+    expect(sidebarFits(647)).toBe(false);
+    expect(sidebarFits(648)).toBe(true);
+    expect(sidebarFits(0)).toBe(true);
   });
 
   it("uses the same sizes as the stylesheet", () => {

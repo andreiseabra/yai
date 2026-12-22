@@ -7,7 +7,7 @@
   import Sidebar from "../src/components/Sidebar.svelte";
   import TerminalPanel from "../src/components/TerminalPanel.svelte";
   import Titlebar from "../src/components/Titlebar.svelte";
-  import { tooNarrow } from "../src/layout";
+  import { panelCovers, sidebarFits } from "../src/layout";
   import { emptyPanel } from "../src/panel";
   import EditorPanel from "./EditorPanel.svelte";
 
@@ -16,21 +16,15 @@
   // Kept here: the chosen width outlives the panel.
   let share = $state(50);
   let width = $state(0);
-  const full = $derived(tooNarrow(width, open));
-  let squeezed = false;
-
-  // Shrinking the window past the limit puts the chat over everything; the panel keeps its tabs
-  // and comes back over the whole screen from the same button.
-  $effect(() => {
-    const narrow = tooNarrow(width, true);
-    if (narrow && !squeezed) open = false;
-    squeezed = narrow;
-  });
+  let expanded = $state(false);
+  // The panel covers the chat in a narrow window, or when dragged over it.
+  const covering = $derived(open && (expanded || panelCovers(width)));
+  const narrow = $derived(!sidebarFits(width));
 </script>
 
 <svelte:window bind:innerWidth={width} />
 
-<div class={["shell", open && "shell-split", full && "shell-full", full && open && "shell-panel"]}>
+<div class={["shell", open && "shell-split", narrow && "shell-narrow", covering && "shell-covered"]}>
   <Titlebar title="Nova sessão" panel={open} onpanel={() => (open = !open)} />
   <Rail />
   <Sidebar
@@ -48,7 +42,7 @@
   {#if panel.tabs.length || open}
     <!-- Hidden rather than removed: closing the panel keeps its tabs. -->
     <div class="panel-slot" hidden={!open}>
-      <RightPanel bind:panel bind:share onclose={full ? () => (open = false) : undefined}>
+      <RightPanel bind:panel bind:share bind:expanded>
         {#snippet content(kind)}
           {#if kind === "editor"}
             <EditorPanel />

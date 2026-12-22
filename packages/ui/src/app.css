@@ -701,17 +701,17 @@ details:not([open]) > summary .tree-chevron { rotate: -90deg; }
 }
 .select-label { overflow: hidden; text-overflow: ellipsis; }
 
-/* A narrow window: one thing at a time, over the whole screen. The chat comes first. */
-.shell-full { grid-template-columns: minmax(0, 1fr); }
-.shell-full > .titlebar,
-.shell-full > .main,
-.shell-full > .panel-slot { grid-column: 1; }
-.shell-full > .rail,
-.shell-full > .sidebar { display: none; }
-.shell-full .titlebar-history { display: none; }
-.shell-full .titlebar-main { grid-column: 1; }
-.shell-full > .panel-slot { grid-row: 1 / -1; }
-.shell-full .right-panel { width: 100%; }
-.shell-full .split-handle { display: none; }
-.shell-full.shell-panel > .titlebar,
-.shell-full.shell-panel > .main { display: none; }
+/* No room for the sidebar beside the chat. */
+.shell-narrow { grid-template-columns: var(--size-rail) minmax(0, 1fr); }
+.shell-narrow > .sidebar { display: none; }
+.shell-narrow > .main { grid-column: 2; }
+/* The panel over the chat: the bar on top and the rail on the left stay. */
+.shell-covered { grid-template-columns: var(--size-rail) minmax(0, 1fr); }
+.shell-covered > .sidebar,
+.shell-covered > .main { display: none; }
+.shell-covered > .panel-slot { grid-column: 2; grid-row: 2; }
+.shell-covered .right-panel { width: 100%; }
+.shell-narrow > .titlebar,
+.shell-covered > .titlebar { grid-column: 1 / -1; display: flex; }
+.shell-narrow .titlebar-main,
+.shell-covered .titlebar-main { flex: 1; }

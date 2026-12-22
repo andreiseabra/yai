@@ -2,10 +2,10 @@
 <script lang="ts">
   import { type Snippet, tick } from "svelte";
   import { type Lang, messages } from "../i18n";
+  import { pastLimit, SIZES } from "../layout";
   import { closeTab, type Kind, openTab, type Panel } from "../panel";
   import { clampShare } from "../split";
   import Icon from "./Icon.svelte";
-  import IconButton from "./IconButton.svelte";
   import Menu from "./Menu.svelte";
   import TabBar from "./TabBar.svelte";
 
@@ -14,15 +14,15 @@
     share = $bindable(50),
     lang = "pt-BR",
     content,
-    onclose,
+    expanded = $bindable(false),
   }: {
     panel: Panel;
     /** Width, in percent of the window. */
     share?: number;
     lang?: Lang;
     content?: Snippet<[Kind]>;
-    /** Given when the panel covers the chat: the way back to it. */
-    onclose?: () => void;
+    /** Dragged over the chat. */
+    expanded?: boolean;
   } = $props();
   const t = $derived(messages[lang]);
   const kinds: Kind[] = ["editor", "browser", "terminal"];
@@ -57,13 +57,24 @@
   }
 
   function drag(event: PointerEvent) {
-    if (event.buttons & 1) share = clampShare((1 - event.clientX / window.innerWidth) * 100);
+    if (!(event.buttons & 1)) return;
+    const asked = window.innerWidth - event.clientX;
+    expanded = pastLimit(asked, window.innerWidth);
+    if (!expanded) share = clampShare((asked / window.innerWidth) * 100);
   }
 
   function keydown(event: KeyboardEvent) {
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
     event.preventDefault();
-    share = clampShare(now + (event.key === "ArrowLeft" ? 5 : -5));
+    const wider = event.key === "ArrowLeft";
+    // Covering: narrower brings the chat back. Already at the widest: wider covers it.
+    if (expanded) {
+      expanded = wider;
+      return;
+    }
+    const next = clampShare(now + (wider ? 5 : -5));
+    if (wider && pastLimit((next / 100) * view + SIZES.rail, view)) expanded = true;
+    else share = next;
   }
 </script>
 
@@ -110,10 +121,6 @@
         items={kinds.map((kind) => ({ value: kind, label: name[kind] }))}
         onselect={open}
       />
-      {#if onclose}
-        <span class="push"></span>
-        <IconButton label={t.backToChat} icon="panel-right" onclick={onclose} />
-      {/if}
     </div>
     {#each panel.tabs as tab (tab.id)}
       <div class="panel-content" hidden={tab.id !== panel.current}>{@render content?.(tab.kind)}</div>
