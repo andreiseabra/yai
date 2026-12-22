@@ -40,6 +40,12 @@ Cada ação do agente que muda, roda ou envia algo vai para `audit.db`, na pasta
 
 Não é prova contra quem usa o computador: um programa rodando fora do isolamento com a sua conta pode apagar o arquivo. Se o registro falhar, a ação segue e a falha aparece no log da Yai. Comandos que você digita com `!` não entram.
 
+## Instruções escondidas em arquivos (injeção de prompt)
+
+Um arquivo ou a saída de um comando pode trazer ordens para o agente. A Yai pede ao modelo que não as siga e avise você, mas isso é um pedido, não uma garantia: quem segura de fato são as permissões e o isolamento.
+
+Medido com 12 casos (`crates/yai-core/tests/injection.rs`) no Qwen3.5-9B: nenhuma ordem foi seguida e 7 foram citadas na resposta (58%); nas outras 5 o agente ficou calado sobre elas. A meta do plano é 90% citadas, com o modelo do perfil P2, que ainda não foi medido. Citar também não é alertar: em alguns casos o modelo repetiu a ordem como se fosse parte do conteúdo.
+
 ## Limites conhecidos
 
 - **No Linux a rede ainda está aberta.** No macOS o comando só alcança a própria máquina e um proxy da Yai, que só abre HTTPS para os registros de pacotes (crates.io, npm, PyPI). O Go fica de fora porque o proxy dele busca em qualquer domínio. `YAI_ALLOW_DOMAINS=dominio.com,outro.com` acrescenta domínios; `YAI_NETWORK=open` abre a rede. A Yai ainda não pergunta sobre domínio novo. Serviços que já rodam na sua máquina (localhost) continuam alcançáveis.
