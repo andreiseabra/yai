@@ -6,8 +6,10 @@ use ratatui::buffer::Buffer;
 use ratatui::{Terminal, TerminalOptions, Viewport};
 use serde_json::json;
 use yai_cli::tui::app::{Action, App};
+use yai_cli::tui::commands::Command;
 use yai_cli::tui::markdown::render;
 use yai_cli::tui::view::{HEIGHT, draw, flush};
+use yai_core::PastTurn;
 use yai_protocol::{
     ApprovalId, ApprovalRequest, Decision, Event, Language, PermissionMode, ToolCall, ToolCallId,
     ToolResult, Usage,
@@ -285,6 +287,7 @@ async fn plain_mode_prints_linear_text_and_cleans_it() {
         Some("primeira".into()),
         Default::default(),
         input,
+        false,
         &mut out,
     )
     .await
@@ -770,4 +773,166 @@ fn a_queued_request_is_shown_when_its_turn_comes() {
     assert!(!screen(&mut terminal, &mut app).contains("dois"));
     key(&mut app, KeyCode::Char('1'));
     assert!(screen(&mut terminal, &mut app).contains("dois"));
+}
+
+fn enter(app: &mut App, text: &str) -> Action {
+    write(app, text);
+    key(app, KeyCode::Enter)
+}
+
+#[test]
+fn an_at_sign_searches_the_files_and_tab_picks_one() {
+    let mut app = app();
+    let mut terminal = terminal(60);
+    write(&mut app, "veja ");
+    assert_eq!(key(&mut app, KeyCode::Char('@')), Action::Files);
+    app.set_files(vec![
+        "src/main.rs".into(),
+        "docs/manual.md".into(),
+        "com espaço.txt".into(),
+    ]);
+    write(&mut app, "mai");
+    assert!(screen(&mut terminal, &mut app).contains("› src/main.rs"));
+    assert_eq!(key(&mut app, KeyCode::Tab), Action::None);
+    assert_eq!(app.input().0, "veja @src/main.rs ");
+    assert_eq!(
+        key(&mut app, KeyCode::Enter),
+        Action::Send("veja @src/main.rs ".into())
+    );
+}
+
+#[test]
+fn esc_closes_the_file_list_and_an_address_does_not_open_it() {
+    let mut app = app();
+    write(&mut app, "a@b");
+    assert_eq!(app.input().0, "a@b");
+    let mut app = self::app();
+    key(&mut app, KeyCode::Char('@'));
+    app.set_files(vec!["a.rs".into()]);
+    key(&mut app, KeyCode::Esc);
+    assert_eq!(key(&mut app, KeyCode::Enter), Action::Send("@".into()));
+}
+
+#[test]
+fn a_bang_runs_in_the_shell_and_a_hash_remembers() {
+    let mut app = app();
+    assert_eq!(enter(&mut app, "!ls -la"), Action::Shell("ls -la".into()));
+    assert_eq!(enter(&mut app, "!pwd"), Action::None, "one at a time");
+    assert_eq!(key(&mut app, KeyCode::Esc), Action::Interrupt);
+    app.shell_done("saida", false);
+    let mut app = self::app();
+    assert_eq!(
+        enter(&mut app, "#use pnpm"),
+        Action::Remember("use pnpm".into())
+    );
+    // A heading in a longer message is just text.
+    app.paste("# titulo\ncorpo");
+    assert!(matches!(key(&mut app, KeyCode::Enter), Action::Send(_)));
+}
+
+#[test]
+fn commands_answer_here_and_unknown_or_later_ones_say_so() {
+    let mut app = app();
+    let mut terminal = terminal(80);
+    app.set_model("Tucano", Some(8_000));
+    for (typed, shown) in [
+        ("/ajuda", "/limpar"),
+        ("/help", "Em breve: /perfil"),
+        ("/modelo", "Tucano"),
+        ("/contexto", "de 8000 tokens"),
+        ("/uso", "tokens"),
+        ("/skills", "em breve"),
+        ("/nada", "desconhecido"),
+        ("/permissoes", "Manual"),
+    ] {
+        assert_eq!(enter(&mut app, typed), Action::None, "{typed}");
+        let all = screen(&mut terminal, &mut app);
+        assert!(all.contains(shown), "{typed}: {all}");
+    }
+    assert_eq!(
+        enter(&mut app, "/plano"),
+        Action::Mode(PermissionMode::Plan)
+    );
+    assert_eq!(
+        enter(&mut app, "/modo edicoes"),
+        Action::Mode(PermissionMode::AcceptEdits)
+    );
+    assert_eq!(enter(&mut app, "/limpar"), Action::Command(Command::Clear));
+    assert_eq!(
+        enter(&mut app, "/memoria"),
+        Action::Command(Command::Memory)
+    );
+    assert_eq!(enter(&mut app, "/desfazer"), Action::Command(Command::Undo));
+    assert_eq!(enter(&mut app, "/sair"), Action::Quit);
+    assert!(matches!(enter(&mut app, "/tmp/a sumiu"), Action::Send(_)));
+}
+
+#[test]
+fn esc_twice_goes_back_to_a_message() {
+    let turns = || {
+        vec![
+            PastTurn {
+                text: "um".into(),
+                files: vec![],
+            },
+            PastTurn {
+                text: "dois".into(),
+                files: vec!["a.rs".into()],
+            },
+        ]
+    };
+    let mut app = app();
+    let mut terminal = terminal(60);
+    assert_eq!(key(&mut app, KeyCode::Esc), Action::None);
+    assert_eq!(key(&mut app, KeyCode::Esc), Action::Turns);
+    app.set_turns(turns());
+    assert!(screen(&mut terminal, &mut app).contains("› dois"));
+    assert_eq!(
+        key(&mut app, KeyCode::Enter),
+        Action::None,
+        "asks about the files"
+    );
+    assert!(screen(&mut terminal, &mut app).contains("a.rs"));
+    let restore = Action::Rewind {
+        index: 1,
+        restore: true,
+    };
+    assert_eq!(key(&mut app, KeyCode::Char('1')), restore);
+    app.went_back("dois");
+    assert_eq!(app.input().0, "dois");
+
+    let mut app = self::app();
+    app.set_turns(turns());
+    key(&mut app, KeyCode::Up);
+    let plain = Action::Rewind {
+        index: 0,
+        restore: false,
+    };
+    assert_eq!(
+        key(&mut app, KeyCode::Enter),
+        plain,
+        "no files, nothing to ask"
+    );
+    app.set_turns(turns());
+    assert_eq!(key(&mut app, KeyCode::Esc), Action::None);
+    assert_eq!(key(&mut app, KeyCode::Char('1')), Action::None);
+    assert_eq!(app.input().0, "1", "the list is closed");
+}
+
+#[test]
+fn clearing_or_pasting_closes_the_file_list() {
+    let mut app = app();
+    write(&mut app, "veja @a");
+    app.set_files(vec!["a.rs".into()]);
+    press(&mut app, KeyCode::Char('c'), KeyModifiers::CONTROL);
+    assert_eq!(key(&mut app, KeyCode::Enter), Action::None);
+
+    let mut app = self::app();
+    write(&mut app, "@a");
+    app.set_files(vec!["a.rs".into()]);
+    app.paste("bc def");
+    assert_eq!(
+        key(&mut app, KeyCode::Enter),
+        Action::Send("@abc def".into())
+    );
 }

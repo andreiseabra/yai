@@ -2,6 +2,7 @@
 //! the bottom area is redrawn (`docs/plano/12-cli.md` §4).
 
 pub mod app;
+pub mod commands;
 pub mod markdown;
 pub mod palette;
 pub mod plain;

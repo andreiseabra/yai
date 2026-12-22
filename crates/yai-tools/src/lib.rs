@@ -76,6 +76,11 @@ impl Workspace {
             .take()
     }
 
+    /// The project's files, for the user to pick from.
+    pub fn files(&self, limit: usize) -> Vec<String> {
+        search::files(self, limit)
+    }
+
     /// Once `flag` is set, a running command is stopped and nothing is written.
     pub fn cancelled_by(mut self, flag: Arc<AtomicBool>) -> Self {
         self.cancel = Some(flag);

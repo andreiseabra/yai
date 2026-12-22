@@ -7,6 +7,7 @@ use yai_core::{CoreClient, CoreError};
 use yai_protocol::{Decision, Event, Language, SessionOpts, UserInput};
 
 use super::app::warning;
+use super::commands::{self, Command};
 use super::markdown::printable;
 use super::tools;
 
@@ -20,6 +21,9 @@ pub async fn run(
     first: Option<String>,
     opts: SessionOpts,
     input: impl BufRead,
+    // Whether a person is typing the lines: only then are `!`, `#` and `/`
+    // more than text. Piped text must not run commands.
+    typed_by_hand: bool,
     out: &mut dyn Write,
 ) -> io::Result<()> {
     let other = |e: CoreError| io::Error::other(e.to_string());
@@ -31,10 +35,40 @@ pub async fn run(
     let mut failed = false;
     for line in first.map(Ok).into_iter().chain(input.lines()) {
         let text = line?;
-        match text.trim() {
-            "" => continue,
-            "/sair" | "/exit" => break,
-            _ => {}
+        let typed = text.trim();
+        if typed.is_empty() {
+            continue;
+        }
+        if matches!(typed, "/sair" | "/exit") {
+            break;
+        }
+        if let Some((command, _)) = commands::parse(typed).filter(|_| typed_by_hand) {
+            match command {
+                Some(Command::Exit) => break,
+                Some(Command::Help) => writeln!(out, "{}", commands::help(language))?,
+                _ => writeln!(
+                    out,
+                    "{}",
+                    match language {
+                        Language::PtBr => "Comando indisponível no modo --plain.",
+                        Language::En => "Command not available with --plain.",
+                    }
+                )?,
+            }
+            continue;
+        }
+        if let Some(command) = typed.strip_prefix('!').filter(|_| typed_by_hand) {
+            match client.shell(id.clone(), command.trim().to_owned()).await {
+                Ok(result) => writeln!(out, "{}", printable(&result.content))?,
+                Err(error) => writeln!(out, "✗ {error}")?,
+            }
+            continue;
+        }
+        if let Some(memory) = typed.strip_prefix('#').filter(|_| typed_by_hand) {
+            if let Err(error) = client.remember(id.clone(), memory.trim().to_owned()).await {
+                writeln!(out, "✗ {error}")?;
+            }
+            continue;
         }
         client
             .send(id.clone(), UserInput { text })

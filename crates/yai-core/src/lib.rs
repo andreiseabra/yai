@@ -3,6 +3,7 @@
 mod agent;
 mod client;
 pub mod config;
+mod input;
 mod local;
 pub mod permissions;
 mod sessions;
@@ -23,6 +24,7 @@ use yai_protocol::{
 };
 
 pub use client::{CoreClient, InProcess};
+pub use input::PastTurn;
 pub use local::{LocalModel, LocalOptions, pick_model};
 pub use sessions::SessionError;
 
@@ -74,6 +76,12 @@ struct Session {
     turns: u64,
     /// Length of the history when the turn began.
     before_turn: usize,
+    /// The user's messages, to go back to.
+    marks: Vec<input::Mark>,
+    /// What goes with the next message: shell output and new memories.
+    notes: Vec<String>,
+    /// Those that went with the last message.
+    sent_notes: Vec<String>,
     /// Answer received so far, kept if the turn is interrupted.
     partial: String,
     /// Questions waiting for the user.
@@ -114,6 +122,9 @@ impl Session {
     fn rewind(&mut self) {
         self.partial.clear();
         self.history.truncate(self.before_turn);
+        let mut notes = std::mem::take(&mut self.sent_notes);
+        notes.append(&mut self.notes);
+        self.notes = notes;
     }
 
     fn cancel_question(&mut self) {
@@ -454,7 +465,8 @@ impl Core {
             let prompt = project.system_prompt(&input.text);
             session.history.push(message(Role::System, prompt));
         }
-        session.history.push(message(Role::User, input.text));
+        let sent = input::compose(session, &input.text);
+        session.history.push(message(Role::User, sent));
         session.save();
         self.spawn_turn(session, id);
         Ok(())

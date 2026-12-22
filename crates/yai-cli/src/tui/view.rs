@@ -10,7 +10,8 @@ use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use super::app::{App, Block, Card};
-use super::markdown::render;
+use super::commands::Menu;
+use super::markdown::{render, visible};
 use super::theme;
 use yai_protocol::{Language, PermissionMode};
 
@@ -251,6 +252,91 @@ fn status_line(app: &App) -> Line<'static> {
     ])
 }
 
+/// The rows of the open list.
+fn menu_lines(app: &App, menu: &Menu, width: u16) -> Vec<Line<'static>> {
+    // One row each, so the chosen one is always on screen.
+    let row = |chosen: bool, text: &str| {
+        let text = format!("{} {}", if chosen { "›" } else { " " }, visible(text));
+        let first = wrap_input(&text, width, 0).0.into_iter().next();
+        let style = if chosen {
+            theme::accent().patch(theme::strong())
+        } else {
+            Style::new()
+        };
+        Line::styled(first.unwrap_or_default(), style)
+    };
+    let title = |pt: &'static str, en: &'static str| {
+        Line::styled(app.text(pt, en).to_owned(), theme::strong())
+    };
+    match menu {
+        Menu::Files { matches, selected } => matches
+            .iter()
+            .enumerate()
+            .map(|(i, path)| row(i == *selected, path))
+            .collect(),
+        Menu::Turns { turns, selected } => {
+            const SHOWN: usize = 8;
+            let first = selected.saturating_sub(SHOWN - 1);
+            let mut lines = vec![title(
+                "Voltar para antes de qual mensagem? (Enter escolhe, Esc cancela)",
+                "Go back to before which message? (Enter picks, Esc cancels)",
+            )];
+            lines.extend(
+                turns
+                    .iter()
+                    .enumerate()
+                    .skip(first)
+                    .take(SHOWN)
+                    .map(|(i, turn)| {
+                        let text = turn.text.lines().next().unwrap_or_default();
+                        row(i == *selected, text)
+                    }),
+            );
+            lines
+        }
+        Menu::Confirm { files, .. } => {
+            const SHOWN: usize = 6;
+            let mut lines = vec![title(
+                "Arquivos alterados desde essa mensagem:",
+                "Files changed since that message:",
+            )];
+            lines.extend(files.iter().take(SHOWN).map(|path| row(false, path)));
+            if files.len() > SHOWN {
+                lines.push(Line::raw(format!("  … +{}", files.len() - SHOWN)));
+            }
+            for (pt, en) in [
+                (
+                    "1. Voltar a conversa e desfazer os arquivos",
+                    "1. Go back and restore the files",
+                ),
+                ("2. Voltar só a conversa", "2. Go back, keep the files"),
+                (
+                    "Esc cancela · o que comandos mudaram não volta",
+                    "Esc cancels · what commands changed is not restored",
+                ),
+            ] {
+                lines.push(Line::raw(app.text(pt, en).to_owned()));
+            }
+            lines
+        }
+    }
+}
+
+/// Takes the place of the input, above the status bar.
+fn draw_overlay(frame: &mut Frame, app: &App, mut lines: Vec<Line<'static>>) {
+    let area = frame.area();
+    lines.push(status_line(app));
+    let used = u16::try_from(lines.len())
+        .unwrap_or(area.height)
+        .min(area.height);
+    let bottom = Rect {
+        y: area.y + area.height - used,
+        height: used,
+        ..area
+    };
+    frame.render_widget(Paragraph::new(lines), bottom);
+}
+
 /// The options; what they are about is in the scrollback right above.
 fn draw_card(frame: &mut Frame, app: &App, card: &Card) {
     let area = frame.area();
@@ -326,6 +412,9 @@ pub fn draw(frame: &mut Frame, app: &App) {
     if let Some(card) = app.card() {
         return draw_card(frame, app, card);
     }
+    if let Some(menu @ (Menu::Turns { .. } | Menu::Confirm { .. })) = app.menu() {
+        return draw_overlay(frame, app, menu_lines(app, menu, frame.area().width));
+    }
     let (text, cursor) = app.input();
     let inner = area.width.saturating_sub(2);
     let (rows, (line, column)) = wrap_input(text, inner, cursor);
@@ -348,7 +437,11 @@ pub fn draw(frame: &mut Frame, app: &App) {
     // The end of the open text, right above the input.
     let input_rows = u16::try_from(shown).unwrap_or(1);
     // The task list stays right above the input while work remains.
-    let tasks = task_lines(app);
+    // The list of files takes the place of the tasks while it is open.
+    let tasks = match app.menu() {
+        Some(menu) => menu_lines(app, menu, area.width),
+        None => task_lines(app),
+    };
     let task_rows = u16::try_from(tasks.len()).unwrap_or(0);
     let room = area.height.saturating_sub(input_rows + 3 + task_rows);
     let open = render(app.pending(), area.width);
@@ -362,7 +455,12 @@ pub fn draw(frame: &mut Frame, app: &App) {
     frame.render_widget(Paragraph::new(tasks), row(room, task_rows));
     frame.render_widget(Paragraph::new(input), row(room + task_rows + 1, input_rows));
 
-    let hint = if app.leaving {
+    let hint = if app.menu().is_some() {
+        app.text(
+            "↑↓ escolhe · Tab anexa · Esc fecha",
+            "↑↓ picks · Tab attaches · Esc closes",
+        )
+    } else if app.leaving {
         app.text("Ctrl+C de novo para sair", "Ctrl+C again to quit")
     } else if app.busy {
         app.text("respondendo… Esc interrompe", "answering… Esc interrupts")

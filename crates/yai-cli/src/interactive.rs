@@ -92,7 +92,17 @@ pub fn run(
     let result = runtime.block_on(async {
         if plain {
             let input = stdin().lock();
-            tui::plain::run(&client, language, first, opts, input, &mut stdout()).await
+            let by_hand = stdin().is_terminal();
+            tui::plain::run(
+                &client,
+                language,
+                first,
+                opts,
+                input,
+                by_hand,
+                &mut stdout(),
+            )
+            .await
         } else {
             tui::run::run(&client, language, first, opts, status).await
         }

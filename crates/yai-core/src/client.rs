@@ -7,10 +7,10 @@ use futures_util::StreamExt;
 use futures_util::stream::BoxStream;
 use yai_protocol::{
     Answer, ApprovalId, Decision, Event, PermissionMode, QuestionId, Session, SessionId,
-    SessionOpts, UserInput,
+    SessionOpts, ToolResult, UserInput,
 };
 
-use crate::{Core, CoreError};
+use crate::{Core, CoreError, PastTurn};
 
 #[async_trait]
 pub trait CoreClient: Send + Sync {
@@ -41,6 +41,17 @@ pub trait CoreClient: Send + Sync {
         answers: BTreeMap<String, Answer>,
     ) -> Result<(), CoreError>;
     async fn set_mode(&self, id: SessionId, mode: PermissionMode) -> Result<(), CoreError>;
+    /// The project's files, for the user to mention.
+    async fn files(&self, id: SessionId) -> Result<Vec<String>, CoreError>;
+    /// Runs a command the user typed; dropping the future stops it.
+    async fn shell(&self, id: SessionId, command: String) -> Result<ToolResult, CoreError>;
+    async fn memory(&self, id: SessionId) -> Result<String, CoreError>;
+    async fn remember(&self, id: SessionId, text: String) -> Result<(), CoreError>;
+    /// The user's messages that can be gone back to.
+    async fn turns(&self, id: SessionId) -> Result<Vec<PastTurn>, CoreError>;
+    /// Goes back to before message `index`, undoing file changes if `restore`.
+    async fn rewind(&self, id: SessionId, index: usize, restore: bool)
+    -> Result<String, CoreError>;
 
     async fn interrupt(&self, id: SessionId) -> Result<(), CoreError>;
 }
@@ -94,6 +105,35 @@ impl CoreClient for InProcess {
 
     async fn set_mode(&self, id: SessionId, mode: PermissionMode) -> Result<(), CoreError> {
         self.0.set_mode(&id, mode)
+    }
+
+    async fn files(&self, id: SessionId) -> Result<Vec<String>, CoreError> {
+        self.0.files(&id).await
+    }
+
+    async fn shell(&self, id: SessionId, command: String) -> Result<ToolResult, CoreError> {
+        self.0.shell(&id, command).await
+    }
+
+    async fn memory(&self, id: SessionId) -> Result<String, CoreError> {
+        self.0.memory(&id)
+    }
+
+    async fn remember(&self, id: SessionId, text: String) -> Result<(), CoreError> {
+        self.0.remember(&id, &text)
+    }
+
+    async fn turns(&self, id: SessionId) -> Result<Vec<PastTurn>, CoreError> {
+        self.0.turns(&id)
+    }
+
+    async fn rewind(
+        &self,
+        id: SessionId,
+        index: usize,
+        restore: bool,
+    ) -> Result<String, CoreError> {
+        self.0.rewind(&id, index, restore)
     }
 
     async fn interrupt(&self, id: SessionId) -> Result<(), CoreError> {

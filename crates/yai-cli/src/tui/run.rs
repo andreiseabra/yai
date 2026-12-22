@@ -17,6 +17,7 @@ use yai_core::{CoreClient, CoreError};
 use yai_protocol::{Language, SessionOpts, UserInput};
 
 use super::app::{Action, App};
+use super::commands::Command;
 use super::theme::{self, Level};
 use super::view::{HEIGHT, draw, flush};
 
@@ -82,7 +83,9 @@ pub async fn run(
 ) -> io::Result<()> {
     let other = |e: CoreError| io::Error::other(e.to_string());
     let mode = opts.mode;
-    let id = client.start_session(opts).await.map_err(other)?;
+    // Kept to start a new conversation.
+    let again = opts.clone();
+    let mut id = client.start_session(opts).await.map_err(other)?;
     let mut events = client.events(id.clone());
     // Asked before raw mode and the key reader, which would eat the answer.
     let level = Level::detect(|name| std::env::var(name).ok());
@@ -99,6 +102,8 @@ pub async fn run(
         },
     )?;
     let mut keys = EventStream::new();
+    // The command the user is running, stopped by dropping it.
+    let mut shell = None;
     let mut app = App::new(language);
     app.set_mode(mode);
     app.set_model(&model.name, model.window);
@@ -115,7 +120,67 @@ pub async fn run(
                     .send(id.clone(), UserInput { text })
                     .await
                     .map_err(other)?,
-                Action::Interrupt => client.interrupt(id.clone()).await.map_err(other)?,
+                Action::Interrupt => match shell.take() {
+                    Some(_) => app.shell_done(
+                        match language {
+                            Language::PtBr => "Comando interrompido.",
+                            Language::En => "Command interrupted.",
+                        },
+                        true,
+                    ),
+                    None => client.interrupt(id.clone()).await.map_err(other)?,
+                },
+                Action::Shell(command) => shell = Some(client.shell(id.clone(), command)),
+                Action::Files => match client.files(id.clone()).await {
+                    Ok(files) => app.set_files(files),
+                    Err(error) => app.note(&error.to_string()),
+                },
+                Action::Remember(text) => match client.remember(id.clone(), text).await {
+                    Ok(()) => app.note(match language {
+                        Language::PtBr => "Guardado em YAI.md.",
+                        Language::En => "Saved to YAI.md.",
+                    }),
+                    Err(error) => app.note(&error.to_string()),
+                },
+                Action::Command(Command::Memory) => match client.memory(id.clone()).await {
+                    Ok(memory) if memory.trim().is_empty() => app.note(match language {
+                        Language::PtBr => "Sem memória: escreva #texto para guardar algo.",
+                        Language::En => "No memory yet: type #text to add one.",
+                    }),
+                    Ok(memory) => app.note(&memory),
+                    Err(error) => app.note(&error.to_string()),
+                },
+                Action::Command(Command::Clear) => {
+                    let mut opts = again.clone();
+                    opts.mode = app.mode;
+                    id = client.start_session(opts).await.map_err(other)?;
+                    events = client.events(id.clone());
+                    app.cleared();
+                }
+                Action::Command(_) => match client.turns(id.clone()).await {
+                    Ok(turns) if !turns.is_empty() => {
+                        action = Action::Rewind {
+                            index: turns.len() - 1,
+                            restore: true,
+                        };
+                        continue;
+                    }
+                    Ok(_) => app.note(match language {
+                        Language::PtBr => "Não há o que desfazer.",
+                        Language::En => "Nothing to undo.",
+                    }),
+                    Err(error) => app.note(&error.to_string()),
+                },
+                Action::Turns => match client.turns(id.clone()).await {
+                    Ok(turns) => app.set_turns(turns),
+                    Err(error) => app.note(&error.to_string()),
+                },
+                Action::Rewind { index, restore } => {
+                    match client.rewind(id.clone(), index, restore).await {
+                        Ok(text) => app.went_back(&text),
+                        Err(error) => app.note(&error.to_string()),
+                    }
+                }
                 Action::Decide(approval, decision) => {
                     // Gone if an interrupt got there first.
                     match client
@@ -181,6 +246,18 @@ pub async fn run(
                         action = app.event(event);
                     }
                 },
+                result = async {
+                    match &mut shell {
+                        Some(running) => running.await,
+                        None => std::future::pending().await,
+                    }
+                } => {
+                    shell = None;
+                    match result {
+                        Ok(result) => app.shell_done(&result.content, result.is_error),
+                        Err(error) => app.shell_done(&error.to_string(), true),
+                    }
+                }
                 () = &mut ended => break,
                 _ = ticks.tick() => app.server_ready = (model.ready)(),
             }

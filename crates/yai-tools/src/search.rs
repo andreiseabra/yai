@@ -79,6 +79,17 @@ fn walk_from(
 
 /// What is under `start`, honoring the ignore files between the root and it. A
 /// directory that is itself ignored is walked on its own when asked for.
+/// The files a user may mention: what the project does not ignore, as shown to
+/// the model, up to `limit`.
+pub(crate) fn files(workspace: &Workspace, limit: usize) -> Vec<String> {
+    walk(&workspace.root, &workspace.root, None)
+        .filter(|entry| entry.file_type().is_some_and(|kind| kind.is_file()))
+        .filter(|entry| !workspace.is_denied(entry.path()))
+        .take(limit)
+        .map(|entry| workspace.display(entry.path()))
+        .collect()
+}
+
 fn walk(root: &Path, start: &Path, depth: Option<usize>) -> Box<dyn Iterator<Item = DirEntry>> {
     let start: PathBuf = start
         .components()

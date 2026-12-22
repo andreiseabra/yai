@@ -89,6 +89,15 @@ impl Project {
         &self.root
     }
 
+    pub(crate) fn workspace(&self) -> &Workspace {
+        &self.workspace
+    }
+
+    /// Whether the rules let the user attach `path` to a message.
+    pub(crate) fn may_attach(&self, path: &str) -> bool {
+        !lock(&self.permissions).denies_read(path)
+    }
+
     /// Keeps this session's checkpoints under its id, across restarts.
     pub(crate) fn as_session(&mut self, id: &SessionId) {
         self.workspace = self.workspace.clone().as_session(&id.0);

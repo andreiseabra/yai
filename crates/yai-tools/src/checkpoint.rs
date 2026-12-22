@@ -211,6 +211,18 @@ impl Workspace {
             .collect())
     }
 
+    /// The changes of this session, oldest first.
+    pub fn own_checkpoints(&self) -> Result<Vec<Checkpoint>, ToolError> {
+        let all = self.checkpoints()?;
+        let folder = self
+            .copies()
+            .map_err(|e| ToolError(format!("could not list the checkpoints: {e}")))?;
+        Ok(all
+            .into_iter()
+            .filter(|c| load(&folder, c.id).is_ok_and(|e| *e.session == *self.session))
+            .collect())
+    }
+
     /// The folder for this project's copies.
     pub(crate) fn copies(&self) -> io::Result<PathBuf> {
         let home = self

@@ -5,8 +5,10 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use yai_core::PastTurn;
 use yai_protocol::{ApprovalId, Decision, Event, Language, PermissionMode, ToolCallId};
 
+use super::commands::{self, Command, Menu};
 use super::markdown::{printable, visible};
 use super::tools::{self, Task};
 
@@ -21,6 +23,17 @@ pub enum Action {
     Quit,
     Decide(ApprovalId, Decision),
     Mode(PermissionMode),
+    /// The user is mentioning a file: the list is wanted.
+    Files,
+    Shell(String),
+    Remember(String),
+    /// A command that needs the core.
+    Command(Command),
+    Turns,
+    Rewind {
+        index: usize,
+        restore: bool,
+    },
 }
 
 /// Finished text, on its way to the scrollback.
@@ -113,6 +126,16 @@ pub struct App {
     context: u32,
     speed: Option<u32>,
     pub server_ready: bool,
+    menu: Option<Menu>,
+    /// The files of the `@` being typed, once they arrive.
+    files: Option<Vec<String>>,
+    /// Where the `@` is whose list was asked for, and whether Esc closed it.
+    mention: Option<(usize, bool)>,
+    /// Esc was just pressed with nothing to interrupt.
+    escaped: bool,
+    used: (u64, u64),
+    working: Duration,
+    since: Option<Instant>,
 }
 
 impl App {
@@ -139,6 +162,13 @@ impl App {
             context: 0,
             speed: None,
             server_ready: true,
+            menu: None,
+            files: None,
+            mention: None,
+            escaped: false,
+            used: (0, 0),
+            working: Duration::ZERO,
+            since: None,
         }
     }
 
@@ -279,13 +309,271 @@ impl App {
             }
             return;
         }
+        // The list was about what was there before; typing rebuilds it.
+        if matches!(self.menu, Some(Menu::Files { .. })) {
+            self.menu = None;
+        }
         let text = printable(&text.replace("\r\n", "\n").replace('\r', "\n"));
         self.input.insert_str(self.cursor, &text);
         self.cursor += text.len();
     }
 
     /// Starts a turn with `text`, as if it had been typed and sent.
+    pub fn menu(&self) -> Option<&Menu> {
+        self.menu.as_ref()
+    }
+
+    /// The `@word` the cursor ends, and where it starts.
+    fn mentioning(&self) -> Option<(usize, &str)> {
+        let before = &self.input[..self.cursor];
+        let start = before.rfind(char::is_whitespace).map_or(0, |i| {
+            i + before[i..].chars().next().map_or(1, char::len_utf8)
+        });
+        let query = before[start..].strip_prefix('@')?;
+        Some((start, query))
+    }
+
+    pub fn set_files(&mut self, mut files: Vec<String>) {
+        // A mention ends at a space, so these could not be written.
+        files.retain(|path| !path.contains(char::is_whitespace));
+        self.files = Some(files);
+        self.matching();
+    }
+
+    /// Opens, narrows or closes the list of files for what is typed.
+    fn matching(&mut self) -> Action {
+        let Some((start, query)) = self.mentioning().map(|(s, q)| (s, q.to_owned())) else {
+            self.mention = None;
+            self.files = None;
+            if matches!(self.menu, Some(Menu::Files { .. })) {
+                self.menu = None;
+            }
+            return Action::None;
+        };
+        match self.mention {
+            Some((at, closed)) if at == start => {
+                if !closed && let Some(all) = &self.files {
+                    let matches = commands::search(all, &query);
+                    self.menu = (!matches.is_empty()).then_some(Menu::Files {
+                        matches,
+                        selected: 0,
+                    });
+                }
+                Action::None
+            }
+            _ => {
+                self.mention = Some((start, false));
+                self.files = None;
+                self.menu = None;
+                Action::Files
+            }
+        }
+    }
+
+    /// Keys the open list takes; `None` leaves them to the input.
+    fn menu_key(&mut self, key: KeyEvent) -> Option<Action> {
+        match self.menu.as_mut()? {
+            Menu::Files { matches, selected } => {
+                let last = matches.len().saturating_sub(1);
+                match key.code {
+                    KeyCode::Up => *selected = selected.saturating_sub(1),
+                    KeyCode::Down => *selected = (*selected + 1).min(last),
+                    KeyCode::Tab | KeyCode::Enter => {
+                        let path = matches.get(*selected)?.clone();
+                        let start = self.mention?.0;
+                        self.input
+                            .replace_range(start..self.cursor, &format!("@{path} "));
+                        self.cursor = start + path.len() + 2;
+                        self.menu = None;
+                        self.matching();
+                    }
+                    KeyCode::Esc => {
+                        self.menu = None;
+                        if let Some(mention) = &mut self.mention {
+                            mention.1 = true;
+                        }
+                    }
+                    _ => return None,
+                }
+                Some(Action::None)
+            }
+            Menu::Turns { turns, selected } => {
+                match key.code {
+                    KeyCode::Up => *selected = selected.saturating_sub(1),
+                    KeyCode::Down => *selected = (*selected + 1).min(turns.len().saturating_sub(1)),
+                    KeyCode::Enter => {
+                        let index = *selected;
+                        let files = turns.get(index)?.files.clone();
+                        if files.is_empty() {
+                            self.menu = None;
+                            return Some(Action::Rewind {
+                                index,
+                                restore: false,
+                            });
+                        }
+                        self.menu = Some(Menu::Confirm { index, files });
+                    }
+                    KeyCode::Esc => self.menu = None,
+                    _ => {}
+                }
+                Some(Action::None)
+            }
+            Menu::Confirm { index, .. } => {
+                let index = *index;
+                let restore = match key.code {
+                    KeyCode::Char('1') => true,
+                    KeyCode::Char('2') => false,
+                    KeyCode::Esc => {
+                        self.menu = None;
+                        return Some(Action::None);
+                    }
+                    _ => return Some(Action::None),
+                };
+                self.menu = None;
+                Some(Action::Rewind { index, restore })
+            }
+        }
+    }
+
+    pub fn set_turns(&mut self, turns: Vec<PastTurn>) {
+        match turns.len().checked_sub(1) {
+            Some(selected) => self.menu = Some(Menu::Turns { turns, selected }),
+            None => {
+                self.note(self.text("Não há mensagem para voltar.", "No message to go back to."))
+            }
+        }
+    }
+
+    /// The conversation is now before `text`, which is ready to be edited.
+    pub fn went_back(&mut self, text: &str) {
+        self.note(self.text(
+            "Voltei para antes desta mensagem; o que está acima dela continua valendo.",
+            "Back to before this message; what is above it still holds.",
+        ));
+        self.input = text.to_owned();
+        self.cursor = self.input.len();
+        self.tasks.clear();
+    }
+
+    pub fn note(&mut self, text: &str) {
+        self.push(Block::Note(printable(text)));
+    }
+
+    /// The end of a command the user ran.
+    pub fn shell_done(&mut self, output: &str, failed: bool) {
+        self.busy = false;
+        let mark = if failed { "✗ " } else { "" };
+        self.note(&format!("{mark}{output}"));
+    }
+
+    /// A new conversation starts here.
+    pub fn cleared(&mut self) {
+        self.context = 0;
+        self.speed = None;
+        self.used = (0, 0);
+        self.working = Duration::ZERO;
+        self.tasks.clear();
+        self.note(self.text("── conversa nova ──", "── new conversation ──"));
+    }
+
+    fn command(&mut self, command: Option<Command>, argument: &str) -> Action {
+        let text = match command {
+            None => self
+                .text(
+                    "Comando desconhecido. Veja /ajuda.",
+                    "Unknown command. See /help.",
+                )
+                .to_owned(),
+            Some(Command::Soon) => self.text("Disponível em breve.", "Coming soon.").to_owned(),
+            Some(Command::Help) => commands::help(self.language),
+            Some(Command::Model) => match self.model.as_str() {
+                "" => self.text("Sem modelo.", "No model.").to_owned(),
+                name => name.to_owned(),
+            },
+            Some(Command::Plan) => {
+                self.set_mode(PermissionMode::Plan);
+                return Action::Mode(PermissionMode::Plan);
+            }
+            Some(Command::Mode) => {
+                let mode = match argument.to_lowercase().as_str() {
+                    "manual" => PermissionMode::Manual,
+                    "edicoes" | "edições" | "edits" => PermissionMode::AcceptEdits,
+                    "planejar" | "plan" => PermissionMode::Plan,
+                    _ => {
+                        let how = self.text(
+                            "Use /modo manual, edicoes ou planejar (ou Shift+Tab).",
+                            "Use /mode manual, edits or plan (or Shift+Tab).",
+                        );
+                        self.note(how);
+                        return Action::None;
+                    }
+                };
+                self.set_mode(mode);
+                return Action::Mode(mode);
+            }
+            Some(Command::Permissions) => {
+                let mode = mode_name(self.mode, self.language);
+                let rules = self.text(
+                    "Regras: .yai/settings.json, .yai/settings.local.json e a pasta da Yai.",
+                    "Rules: .yai/settings.json, .yai/settings.local.json and Yai's folder.",
+                );
+                format!("{mode}. {rules}")
+            }
+            Some(Command::Context) => match self.window {
+                Some(window) => {
+                    let of = self.text("de", "of");
+                    format!("{} {of} {window} tokens", self.context)
+                }
+                None => self.text("Sem modelo.", "No model.").to_owned(),
+            },
+            Some(Command::Usage) => {
+                let (input, output) = self.used;
+                let speed = self.speed.map_or_else(|| "–".into(), |s| s.to_string());
+                let seconds = self.working.as_secs();
+                match self.language {
+                    Language::PtBr => format!(
+                        "{input} tokens de entrada, {output} de saída · {speed} tok/s · {seconds} s trabalhando"
+                    ),
+                    Language::En => format!(
+                        "{input} input tokens, {output} output · {speed} tok/s · {seconds} s working"
+                    ),
+                }
+            }
+            Some(Command::Exit) => return Action::Quit,
+            Some(core @ (Command::Memory | Command::Clear | Command::Undo)) => {
+                return Action::Command(core);
+            }
+        };
+        self.note(&text);
+        Action::None
+    }
+
     pub fn submit(&mut self, text: String) -> Action {
+        self.menu = None;
+        self.mention = None;
+        self.files = None;
+        let line = text.trim();
+        if let Some((command, argument)) = commands::parse(line) {
+            self.push(Block::You(printable(line)));
+            return self.command(command, argument);
+        }
+        // Only a single line: a pasted script or heading is a message.
+        if !line.contains('\n') {
+            if let Some(command) = line.strip_prefix('!').map(str::trim)
+                && !command.is_empty()
+            {
+                self.busy = true;
+                self.push(Block::You(visible(line)));
+                return Action::Shell(command.to_owned());
+            }
+            if let Some(memory) = line.strip_prefix('#').map(str::trim)
+                && !memory.is_empty()
+            {
+                self.push(Block::You(printable(line)));
+                return Action::Remember(memory.to_owned());
+            }
+        }
+        self.since = Some(Instant::now());
         self.busy = true;
         self.push(Block::You(printable(&text)));
         Action::Send(text)
@@ -298,11 +586,15 @@ impl App {
                 return Action::Quit;
             }
             self.leaving = true;
+            self.menu = None;
+            self.mention = None;
+            self.files = None;
             self.input.clear();
             self.cursor = 0;
             return Action::None;
         }
         self.leaving = false;
+        let escaped = std::mem::take(&mut self.escaped);
         if key.code == KeyCode::BackTab {
             // Automatic joins the cycle when its reviewer exists.
             let next = match self.mode {
@@ -322,6 +614,16 @@ impl App {
                 self.finished.push(Block::Open(all));
             }
             return Action::None;
+        }
+        if let Some(action) = self.menu_key(key) {
+            return action;
+        }
+        if key.code == KeyCode::Esc && !self.busy && self.input.is_empty() {
+            self.escaped = !escaped;
+            return match escaped {
+                true => Action::Turns,
+                false => Action::None,
+            };
         }
         let before = self.input[..self.cursor].chars().next_back();
         let after = self.input[self.cursor..].chars().next();
@@ -384,7 +686,7 @@ impl App {
             KeyCode::Esc if self.busy => return Action::Interrupt,
             _ => {}
         }
-        Action::None
+        self.matching()
     }
 
     /// Finished text: to the scrollback now, and to the history.
@@ -491,7 +793,11 @@ impl App {
                 self.pending.push_str(&text);
                 self.commit_complete();
             }
-            Event::Result { truncated, .. } => {
+            Event::Result {
+                truncated, usage, ..
+            } => {
+                self.used.0 = self.used.0.saturating_add(usage.input);
+                self.used.1 = self.used.1.saturating_add(usage.output);
                 self.end_turn();
                 if truncated {
                     let note = self.text(
@@ -517,6 +823,9 @@ impl App {
 
     fn end_turn(&mut self) {
         self.busy = false;
+        if let Some(since) = self.since.take() {
+            self.working += since.elapsed();
+        }
         self.end_text();
         self.calls.clear();
         self.cards.clear();
