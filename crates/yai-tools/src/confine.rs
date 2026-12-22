@@ -13,7 +13,7 @@ pub(crate) enum Access {
 }
 
 /// Folders under the home directory with keys, passwords or browsing data.
-const PRIVATE: &[&str] = &[
+pub(crate) const PRIVATE: &[&str] = &[
     ".ssh",
     ".gnupg",
     ".password-store",

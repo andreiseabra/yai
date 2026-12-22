@@ -171,7 +171,11 @@ impl Core {
             id: id.clone(),
             command: Some(command.clone()),
         };
-        let workspace = project.workspace().clone().cancelled_by(stop.stop.clone());
+        let workspace = project
+            .workspace()
+            .clone()
+            .cancelled_by(stop.stop.clone())
+            .unsandboxed();
         let call = ToolCall {
             id: ToolCallId("shell".into()),
             name: "run_command".into(),

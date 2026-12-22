@@ -8,6 +8,7 @@ mod confine;
 mod edit;
 mod find;
 mod read;
+mod sandbox;
 mod search;
 mod syntax;
 
@@ -43,6 +44,9 @@ pub struct Workspace {
     session: Arc<str>,
     /// Yai's own folder, where checkpoints are kept.
     home: Option<PathBuf>,
+    /// Whether commands run isolated; shared, so a change of mode reaches the
+    /// commands of a turn already going.
+    sandbox: Arc<AtomicBool>,
     /// Files the permission rules forbid reading.
     denied: Option<Denied>,
     /// The words of the files, built on the first `search`.
@@ -65,6 +69,7 @@ impl Workspace {
             logs: Arc::default(),
             session: new_session().into(),
             home: checkpoint::default_home(),
+            sandbox: Arc::default(),
             denied: None,
             index: Arc::default(),
             cancel: None,
@@ -123,6 +128,25 @@ impl Workspace {
     pub fn checkpoints_in(mut self, home: PathBuf) -> Self {
         self.home = Some(home);
         self
+    }
+
+    /// Isolates the commands from here on, or stops doing it, where the
+    /// system has a way to (macOS).
+    pub fn set_sandbox(&self, on: bool) {
+        self.sandbox.store(on, Ordering::SeqCst);
+    }
+
+    /// The same workspace for what the user typed: their own commands run free.
+    pub fn unsandboxed(mut self) -> Self {
+        self.sandbox = Arc::default();
+        self
+    }
+
+    fn isolation(&self) -> Option<String> {
+        (cfg!(target_os = "macos") && self.sandbox.load(Ordering::SeqCst)).then(|| {
+            let user = std::env::home_dir();
+            sandbox::profile(&self.root, user.as_deref(), self.home.as_deref())
+        })
     }
 
     /// Keeps the file tools away from what the rules forbid reading.

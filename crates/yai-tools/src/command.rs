@@ -336,7 +336,7 @@ fn is_secret(name: &str, value: &str) -> bool {
     part || suffix || url
 }
 
-fn shell(cmd: &str) -> CommandBuilder {
+fn shell(cmd: &str, isolation: Option<String>) -> CommandBuilder {
     let (program, args) = if cfg!(windows) {
         // Ends with the command's own exit code instead of just 0 or 1.
         let script = format!(
@@ -351,13 +351,25 @@ fn shell(cmd: &str) -> CommandBuilder {
         let script = format!("exec </dev/null\n{cmd}");
         ("/bin/sh", vec!["-c".to_owned(), script])
     };
-    let mut command = CommandBuilder::new(program);
+    let isolated = isolation.is_some();
+    let mut command = match isolation {
+        Some(profile) => {
+            let mut command = CommandBuilder::new("/usr/bin/sandbox-exec");
+            command.args(["-p", &profile, program]);
+            command
+        }
+        None => CommandBuilder::new(program),
+    };
     command.args(args);
     command.env_clear();
     for (name, value) in std::env::vars_os() {
         if !is_secret(&name.to_string_lossy(), &value.to_string_lossy()) {
             command.env(name, value);
         }
+    }
+    // The agent of the user's keys would sign for whoever asks.
+    if isolated {
+        command.env_remove("SSH_AUTH_SOCK");
     }
     // Nothing here can answer a pager or a prompt.
     for (name, value) in [
@@ -549,7 +561,7 @@ pub(crate) fn run_command(workspace: &Workspace, args: RunCommand) -> Result<Str
         .map_err(|e| failed(&e))?;
     let reader = pair.master.try_clone_reader().map_err(|e| failed(&e))?;
     let writer = pair.master.take_writer().map_err(|e| failed(&e))?;
-    let mut command = shell(&args.cmd);
+    let mut command = shell(&args.cmd, workspace.isolation());
     command.cwd(&cwd);
     let child = pair.slave.spawn_command(command).map_err(|e| failed(&e))?;
     drop(pair.slave);
@@ -621,7 +633,20 @@ pub(crate) fn run_command(workspace: &Workspace, args: RunCommand) -> Result<Str
             .push(file);
     }
     match status {
-        Some(status) => Ok(format!("{shown}\n(exit code {})", status.exit_code())),
+        Some(status) => {
+            let code = status.exit_code();
+            // So that the model does not take the refusal for a broken machine.
+            let blocked = code != 0
+                && workspace.isolation().is_some()
+                && shown.contains("Operation not permitted");
+            let note = if blocked {
+                "\n(the command runs isolated: it writes only inside the project and temporary \
+                 folders, and cannot read keys. Do not work around it; tell the user)"
+            } else {
+                ""
+            };
+            Ok(format!("{shown}\n(exit code {code}){note}"))
+        }
         None => Err(ToolError(format!(
             "{shown}\n(timed out after {seconds} s and was stopped; for servers and watchers use \
              background: true)"

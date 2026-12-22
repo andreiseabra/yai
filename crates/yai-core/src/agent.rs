@@ -63,6 +63,7 @@ impl Project {
         let workspace = Workspace::new(root.clone())
             .checkpoints_in(home.to_owned())
             .deny_reading(move |path| lock(&rules).denies_read(path));
+        workspace.set_sandbox(isolate(opts.mode));
         Ok(Self {
             workspace,
             mode: Mutex::new(opts.mode),
@@ -77,6 +78,7 @@ impl Project {
 
 impl Project {
     pub(crate) fn set_mode(&self, mode: PermissionMode) {
+        self.workspace.set_sandbox(isolate(mode));
         *self.mode.lock().unwrap_or_else(PoisonError::into_inner) = mode;
     }
 
@@ -366,4 +368,10 @@ async fn structured(
         }
     }
     Ok((usage, truncated))
+}
+
+/// Commands are isolated in every mode but full access (`10` §4).
+/// `YAI_SANDBOX=0` turns it off, for tools that cannot run inside one.
+fn isolate(mode: PermissionMode) -> bool {
+    mode != PermissionMode::FullAccess && std::env::var("YAI_SANDBOX").as_deref() != Ok("0")
 }
