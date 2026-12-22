@@ -2,6 +2,7 @@
 
 mod agent;
 mod client;
+mod compact;
 pub mod config;
 mod input;
 mod local;
@@ -27,6 +28,7 @@ use yai_protocol::{
 };
 
 pub use client::{CoreClient, InProcess};
+pub use compact::ContextUse;
 pub use input::{Attachment, Existing, PastTurn};
 pub use local::{LocalModel, LocalOptions, has_model, pick_model};
 pub use sessions::SessionError;
@@ -80,6 +82,8 @@ struct Session {
     turns: u64,
     /// Length of the history when the turn began.
     before_turn: usize,
+    /// Compaction is not retried before the history reaches this length.
+    compact_again: usize,
     /// The user's messages, to go back to.
     marks: Vec<input::Mark>,
     /// What goes with the next message: shell output and new memories.
@@ -296,6 +300,8 @@ struct Inner {
     /// The session whose cache is in the server's slot.
     slot: Mutex<Option<SessionId>>,
     changing_slot: tokio::sync::Mutex<()>,
+    /// Overrides the profile's compaction point.
+    compact_at: OnceLock<u32>,
     /// Overrides the profile's budget for the repository map.
     map_tokens: OnceLock<usize>,
     /// Why a background load gave up.
@@ -383,6 +389,7 @@ impl Core {
                 resuming: Mutex::default(),
                 slot: Mutex::default(),
                 map_tokens: OnceLock::new(),
+                compact_at: OnceLock::new(),
                 changing_slot: tokio::sync::Mutex::default(),
                 model: OnceLock::new(),
                 load_error: OnceLock::new(),

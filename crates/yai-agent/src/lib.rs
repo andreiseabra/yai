@@ -26,7 +26,7 @@ use yai_tools::Workspace;
 #[async_trait]
 pub trait Host: Send + Sync {
     /// A request is about to go to the model.
-    fn requesting(&self) {}
+    async fn requesting(&self) {}
 
     /// The conversation so far.
     fn messages(&self) -> Vec<Message>;
@@ -280,12 +280,12 @@ pub async fn run_turn<H: Host>(
         if host.interrupted() {
             return Err(AgentError::Interrupted);
         }
+        host.requesting().await;
         let request = ChatRequest {
             messages: host.messages(),
             tools: tools.clone(),
             ..ChatRequest::default()
         };
-        host.requesting();
         let mut stream = backend.chat(request).await?;
         let mut text = String::new();
         let mut calls = Vec::new();

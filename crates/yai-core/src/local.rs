@@ -31,6 +31,7 @@ pub struct LocalModel {
     pub context: u32,
     pub(crate) suggestions: bool,
     pub(crate) repo_map_tokens: usize,
+    pub(crate) compact_at: u32,
     server: Arc<LlamaServer>,
 }
 
@@ -151,6 +152,10 @@ fn load(options: LocalOptions) -> Result<(LocalModel, LlamaServerBackend), CoreE
         id,
         context: llm.ctx,
         suggestions: selected.suggestions,
+        compact_at: std::env::var("YAI_COMPACT_AT")
+            .ok()
+            .and_then(|tokens| tokens.parse().ok())
+            .unwrap_or_else(|| (f64::from(llm.ctx) * selected.compact_at.clamp(0.0, 1.0)) as u32),
         repo_map_tokens: match std::env::var("YAI_REPO_MAP").as_deref() {
             Ok("0") => 0,
             _ => selected.repo_map_tokens,

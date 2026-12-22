@@ -308,6 +308,11 @@ pub enum Event {
         #[ts(optional)]
         tokens_per_second: Option<u32>,
     },
+    /// The conversation became a summary to fit the window (estimated tokens).
+    Compacted {
+        before_tokens: u32,
+        after_tokens: u32,
+    },
     ApprovalNeeded {
         request: ApprovalRequest,
     },

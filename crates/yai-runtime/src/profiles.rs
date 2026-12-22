@@ -61,6 +61,14 @@ pub struct Profile {
     /// Size of the repository map sent with the first request; 0 sends none.
     #[serde(default = "repo_map")]
     pub repo_map_tokens: usize,
+    /// Share of the context window past which the conversation is compacted;
+    /// 0 never does.
+    #[serde(default = "compact_at")]
+    pub compact_at: f64,
+}
+
+fn compact_at() -> f64 {
+    0.6
 }
 
 fn repo_map() -> usize {

@@ -580,6 +580,51 @@ impl App {
         self.note(self.text("── conversa nova ──", "── new conversation ──"));
     }
 
+    pub fn compacted(&mut self, sizes: Option<(u32, u32)>) {
+        let note = match (sizes, self.language) {
+            (Some((before, after)), Language::PtBr) => {
+                format!("Conversa resumida para caber no contexto: ~{before} → ~{after} tokens.")
+            }
+            (Some((before, after)), Language::En) => {
+                format!("Conversation summarised to fit the context: ~{before} → ~{after} tokens.")
+            }
+            (None, Language::PtBr) => "Ainda não há o que resumir.".to_owned(),
+            (None, Language::En) => "There is nothing to summarise yet.".to_owned(),
+        };
+        if let Some((_, after)) = sizes {
+            self.context = after;
+        }
+        self.note(&note);
+    }
+
+    pub fn context_report(&mut self, used: yai_core::ContextUse) {
+        let parts = [
+            used.total(),
+            used.window,
+            used.system,
+            used.conversation,
+            used.tool_results,
+        ];
+        let [total, window, system, conversation, results] = parts;
+        // The server counts exactly; before the first answer only the estimate.
+        let real = self.context.max(total);
+        let mut text = match self.language {
+            Language::PtBr => format!(
+                "~{real} de {window} tokens. Instruções {system}, conversa {conversation}, saídas de ferramentas {results} (estimativas)."
+            ),
+            Language::En => format!(
+                "~{real} of {window} tokens. Instructions {system}, conversation {conversation}, tool output {results} (estimates)."
+            ),
+        };
+        if used.limit > 0 {
+            text.push_str(&match self.language {
+                Language::PtBr => format!(" Resumo automático perto de {}.", used.limit),
+                Language::En => format!(" Compacts by itself near {}.", used.limit),
+            });
+        }
+        self.note(&text);
+    }
+
     fn command(&mut self, command: Option<Command>, argument: &str) -> Action {
         let text = match command {
             None => self
@@ -623,13 +668,6 @@ impl App {
                 );
                 format!("{mode}. {rules}")
             }
-            Some(Command::Context) => match self.window {
-                Some(window) => {
-                    let of = self.text("de", "of");
-                    format!("{} {of} {window} tokens", self.context)
-                }
-                None => self.text("Sem modelo.", "No model.").to_owned(),
-            },
             Some(Command::Usage) => {
                 let (input, output) = self.used;
                 let speed = self.speed.map_or_else(|| "–".into(), |s| s.to_string());
@@ -657,7 +695,13 @@ impl App {
                 line + &guesses
             }
             Some(Command::Exit) => return Action::Quit,
-            Some(core @ (Command::Memory | Command::Clear | Command::Undo)) => {
+            Some(
+                core @ (Command::Memory
+                | Command::Clear
+                | Command::Undo
+                | Command::Context
+                | Command::Compact),
+            ) => {
                 return Action::Command(core);
             }
         };
@@ -974,6 +1018,10 @@ impl App {
                 self.context = context_tokens;
                 self.speed = tokens_per_second.or(self.speed);
             }
+            Event::Compacted {
+                before_tokens,
+                after_tokens,
+            } => self.compacted(Some((before_tokens, after_tokens))),
             Event::PermissionDenied { call } => {
                 let what = tools::summary(&call, self.language);
                 let why = self.text("negado pelas permissões", "denied by the permissions");

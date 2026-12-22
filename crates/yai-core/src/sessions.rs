@@ -39,6 +39,8 @@ pub(crate) struct Transcript {
     file: File,
     /// Messages of the history already in the file.
     saved: usize,
+    /// Messages from here on were replaced and have to be written again.
+    cut: Option<usize>,
     /// A write failed: the file may end in half a line.
     broken: bool,
     titled: bool,
@@ -127,6 +129,7 @@ impl Transcript {
             id: session.id.clone(),
             file,
             saved: 0,
+            cut: None,
             broken: false,
             titled: false,
         })
@@ -160,6 +163,7 @@ impl Transcript {
             home: home.to_owned(),
             id: id.clone(),
             file,
+            cut: None,
             saved: history.len(),
             broken: false,
             titled: session.title.is_some(),
@@ -167,11 +171,17 @@ impl Transcript {
         Ok((session, history, transcript))
     }
 
+    /// The next `sync` writes again from `at` on.
+    pub(crate) fn cut(&mut self, at: usize) {
+        self.cut = Some(at);
+    }
+
     /// Brings the file up to date with `history`, which only ever grows or
     /// loses its last messages between two calls.
     pub(crate) fn sync(&mut self, history: &[Message]) -> Result<(), SessionError> {
-        let keep = self.saved.min(history.len());
-        let rewind = self.broken || history.len() < self.saved;
+        let replaced = self.cut.filter(|&at| at < self.saved);
+        let keep = replaced.unwrap_or(self.saved).min(history.len());
+        let rewind = self.broken || history.len() < self.saved || replaced.is_some();
         let mut lines = Vec::new();
         if rewind {
             lines.push(Line::Rewind { rewind: keep });
@@ -192,6 +202,7 @@ impl Transcript {
         self.file.write_all(&bytes)?;
         self.saved = history.len();
         self.broken = false;
+        self.cut = None;
 
         let title = (!self.titled)
             .then(|| history.iter().find(|m| m.role == Role::User))

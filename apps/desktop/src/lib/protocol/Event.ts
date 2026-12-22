@@ -14,7 +14,7 @@ export type Event = { "type": "token", text: string, } | { "type": "reasoning", 
 /**
  * Tokens the conversation now takes in the context window.
  */
-context_tokens: number, tokens_per_second?: number, } | { "type": "approval_needed", request: ApprovalRequest, } | { "type": "permission_denied", call: ToolCall, } | { "type": "question_requested", request: QuestionRequest, } | { "type": "question_answered", question_id: QuestionId, 
+context_tokens: number, tokens_per_second?: number, } | { "type": "compacted", before_tokens: number, after_tokens: number, } | { "type": "approval_needed", request: ApprovalRequest, } | { "type": "permission_denied", call: ToolCall, } | { "type": "question_requested", request: QuestionRequest, } | { "type": "question_answered", question_id: QuestionId, 
 /**
  * By the id of each question.
  */

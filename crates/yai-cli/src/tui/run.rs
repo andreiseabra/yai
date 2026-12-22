@@ -111,6 +111,8 @@ pub async fn run(
     let mut keys = EventStream::new();
     // The command the user is running, stopped by dropping it.
     let mut shell = None;
+    // The summary being written by `/compactar`, cancelled by dropping it.
+    let mut compacting = None;
     // The guess of the next prompt, cancelled by dropping it.
     let mut guessing = None;
     let max_tokens = suggestions.max_tokens.unwrap_or(24);
@@ -171,6 +173,18 @@ pub async fn run(
                     events = client.events(id.clone());
                     app.cleared();
                 }
+                Action::Command(Command::Context) => match client.context_use(id.clone()).await {
+                    Ok(used) => app.context_report(used),
+                    Err(error) => app.note(&error.to_string()),
+                },
+                Action::Command(Command::Compact) => {
+                    app.note(match language {
+                        Language::PtBr => "Resumindo a conversa…",
+                        Language::En => "Summarising the conversation…",
+                    });
+                    flush(&mut terminal, &mut app)?;
+                    compacting = Some(client.compact(id.clone()));
+                }
                 Action::Command(_) => match client.turns(id.clone()).await {
                     Ok(turns) if !turns.is_empty() => {
                         action = Action::Rewind {
@@ -224,6 +238,14 @@ pub async fn run(
             tokio::select! {
                 key = keys.next() => match key {
                     Some(Ok(TermEvent::Key(key))) if key.kind != KeyEventKind::Release => {
+                        // Esc gives up on the summary; nothing is changed.
+                        if key.code == KeyCode::Esc && compacting.take().is_some() {
+                            app.note(match language {
+                                Language::PtBr => "Resumo cancelado.",
+                                Language::En => "Summary cancelled.",
+                            });
+                            continue;
+                        }
                         // Typing comes first: the guess would only be in the way.
                         guessing = None;
                         let mut next = Some(key);
@@ -273,6 +295,18 @@ pub async fn run(
                         && let Some(Some(event)) = events.next().now_or_never()
                     {
                         action = app.event(event);
+                    }
+                },
+                sizes = async {
+                    match &mut compacting {
+                        Some(running) => running.await,
+                        None => std::future::pending().await,
+                    }
+                } => {
+                    compacting = None;
+                    match sizes {
+                        Ok(sizes) => app.compacted(sizes),
+                        Err(error) => app.note(&error.to_string()),
                     }
                 },
                 result = async {

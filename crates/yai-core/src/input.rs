@@ -50,7 +50,7 @@ pub struct PastTurn {
 pub(crate) struct Mark {
     pub(crate) at: usize,
     pub(crate) text: String,
-    checkpoint: u64,
+    pub(crate) checkpoint: u64,
 }
 
 /// A command dropped before it ended is stopped, and the model still hears

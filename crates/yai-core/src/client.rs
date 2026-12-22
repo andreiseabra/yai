@@ -10,6 +10,7 @@ use yai_protocol::{
     SessionOpts, ToolResult, UserInput,
 };
 
+use crate::ContextUse;
 use crate::{Core, CoreError, PastTurn};
 
 #[async_trait]
@@ -48,6 +49,11 @@ pub trait CoreClient: Send + Sync {
         max_tokens: u32,
         forced: bool,
     ) -> Result<Option<String>, CoreError>;
+    /// Turns the conversation into a summary now; the estimated tokens before
+    /// and after, or `None` when there is nothing to gain.
+    async fn compact(&self, id: SessionId) -> Result<Option<(u32, u32)>, CoreError>;
+    /// How the window is being used.
+    async fn context_use(&self, id: SessionId) -> Result<ContextUse, CoreError>;
     /// The project's files, for the user to mention.
     async fn files(&self, id: SessionId) -> Result<Vec<String>, CoreError>;
     /// Runs a command the user typed; dropping the future stops it.
@@ -121,6 +127,14 @@ impl CoreClient for InProcess {
         forced: bool,
     ) -> Result<Option<String>, CoreError> {
         self.0.suggest(&id, max_tokens, forced).await
+    }
+
+    async fn compact(&self, id: SessionId) -> Result<Option<(u32, u32)>, CoreError> {
+        self.0.compact(&id).await
+    }
+
+    async fn context_use(&self, id: SessionId) -> Result<ContextUse, CoreError> {
+        self.0.context_use(&id)
     }
 
     async fn files(&self, id: SessionId) -> Result<Vec<String>, CoreError> {

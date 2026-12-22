@@ -840,7 +840,6 @@ fn commands_answer_here_and_unknown_or_later_ones_say_so() {
         ("/ajuda", "/limpar"),
         ("/help", "Em breve: /perfil"),
         ("/modelo", "Tucano"),
-        ("/contexto", "de 8000 tokens"),
         ("/uso", "tokens"),
         ("/skills", "em breve"),
         ("/nada", "desconhecido"),
@@ -850,6 +849,26 @@ fn commands_answer_here_and_unknown_or_later_ones_say_so() {
         let all = screen(&mut terminal, &mut app);
         assert!(all.contains(shown), "{typed}: {all}");
     }
+    // The window and the summary are the core's to tell.
+    assert_eq!(
+        enter(&mut app, "/contexto"),
+        Action::Command(Command::Context)
+    );
+    assert_eq!(
+        enter(&mut app, "/compactar"),
+        Action::Command(Command::Compact)
+    );
+    app.context_report(yai_core::ContextUse {
+        conversation: 900,
+        window: 8_000,
+        limit: 4_800,
+        ..yai_core::ContextUse::default()
+    });
+    let all = screen(&mut terminal, &mut app);
+    assert!(
+        all.contains("de 8000 tokens") && all.contains("4800"),
+        "{all}"
+    );
     assert_eq!(
         enter(&mut app, "/plano"),
         Action::Mode(PermissionMode::Plan)

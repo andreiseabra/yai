@@ -147,8 +147,20 @@ impl SessionHost<'_> {
 
 #[async_trait]
 impl Host for SessionHost<'_> {
-    fn requesting(&self) {
-        self.guard.inner.touch_slot(&self.guard.id);
+    async fn requesting(&self) {
+        let (inner, id) = (&self.guard.inner, &self.guard.id);
+        if inner.is_full(id) {
+            match inner.compact(id).await {
+                Ok(Some((before_tokens, after_tokens))) => self.emit(Event::Compacted {
+                    before_tokens,
+                    after_tokens,
+                }),
+                Ok(None) => {}
+                // The turn goes on; the server says if it no longer fits.
+                Err(error) => tracing::warn!(%error, "could not compact"),
+            }
+        }
+        inner.touch_slot(id);
     }
 
     fn messages(&self) -> Vec<Message> {

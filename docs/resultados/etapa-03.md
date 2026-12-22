@@ -54,3 +54,11 @@ Desvio do plano: não há indexação em segundo plano com a máquina ociosa. O 
 ```bash
 cargo run --release -p yai-tools --example search_eval -- docs/resultados/repomap-consultas.json A=. B=<pasta do pip> C=<npm>/lib
 ```
+
+## 03.5 — compactação
+
+Perto de 60% da janela (`compact_at` no perfil; `YAI_COMPACT_AT` em tokens para forçar), o que está atrás do pedido atual vira um resumo de formato fixo, também no meio de um turno longo; as últimas chamadas e seus resultados ficam. `/compactar` faz na hora e `/contexto` mostra a ocupação. Saídas de ferramentas já eram truncadas na origem; os "recibos" existem só no texto que é resumido, porque reescrever o histórico antes disso invalidaria o cache.
+
+Testado com o modelo de 0,8B forçando o limite: 3.268 → 2.647 tokens estimados e a tarefa continuou, mas o resumo saiu pobre (preencheu os títulos trocando o conteúdo).
+
+**Não feito:** o critério de aceite (sessão de 2 h e checagem manual das decisões preservadas em 5 sessões) precisa de um modelo melhor e de uso real.
