@@ -279,13 +279,17 @@ async fn the_relay_holds_output_until_it_is_acknowledged() {
         // Acknowledged, the rest arrives, down to the last line.
         relays.ack(id, held);
         let mut tail = String::new();
-        while !tail.contains("done\r") {
+        loop {
             let message = tokio::time::timeout(Duration::from_secs(30), messages.recv()).await;
             let Ok(Some(TerminalMessage::Output(bytes))) = message else {
                 panic!("stopped after {tail:?}");
             };
             relays.ack(id, bytes.len());
             tail.push_str(&String::from_utf8_lossy(&bytes));
+            // Before cutting: a long prompt may follow in the same message.
+            if tail.contains("done\r") {
+                break;
+            }
             let from = tail.len().saturating_sub(64);
             tail = tail.split_off(tail.floor_char_boundary(from));
         }
