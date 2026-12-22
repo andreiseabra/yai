@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use async_trait::async_trait;
 use yai_agent::{Host, Limits};
 use yai_protocol::{
-    Decision, Event, Language, Message, PermissionMode, PermissionRule, SessionOpts, ToolCall,
-    Usage,
+    Decision, Event, Language, Message, PermissionMode, PermissionRule, SessionId, SessionOpts,
+    ToolCall, Usage,
 };
 use yai_tools::Workspace;
 
@@ -30,6 +30,7 @@ fn lock(permissions: &Mutex<Permissions>) -> MutexGuard<'_, Permissions> {
 impl Project {
     pub(crate) fn open(opts: &SessionOpts, home: Option<&Path>) -> Result<Self, CoreError> {
         let root = PathBuf::from(&opts.workspace);
+        let root = root.canonicalize().unwrap_or(root);
         if !root.is_dir() {
             return Err(CoreError::Project(format!(
                 "{} is not a directory",
@@ -56,6 +57,15 @@ impl Project {
 }
 
 impl Project {
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// Keeps this session's checkpoints under its id, across restarts.
+    pub(crate) fn as_session(&mut self, id: &SessionId) {
+        self.workspace = self.workspace.clone().as_session(&id.0);
+    }
+
     /// Sent once, before the first message, in the language that message uses.
     pub(crate) fn system_prompt(&self, first_message: &str) -> String {
         let language = yai_context::detect_language(first_message, self.language);
@@ -108,6 +118,7 @@ impl Host for SessionHost<'_> {
                 session.partial.clear();
             }
             session.history.push(message);
+            session.save();
         });
     }
 

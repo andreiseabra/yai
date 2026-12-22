@@ -77,6 +77,12 @@ impl Workspace {
             .is_some_and(|flag| flag.load(Ordering::SeqCst))
     }
 
+    /// Undoing is per session: give a resumed one the same name as before.
+    pub fn as_session(mut self, id: &str) -> Self {
+        self.session = id.into();
+        self
+    }
+
     /// Keeps checkpoints under `home` instead of Yai's default folder.
     pub fn checkpoints_in(mut self, home: PathBuf) -> Self {
         self.home = Some(home);

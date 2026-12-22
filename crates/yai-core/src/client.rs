@@ -3,13 +3,23 @@
 use async_trait::async_trait;
 use futures_util::StreamExt;
 use futures_util::stream::BoxStream;
-use yai_protocol::{ApprovalId, Decision, Event, SessionId, SessionOpts, UserInput};
+use yai_protocol::{
+    ApprovalId, Decision, Event, PermissionMode, Session, SessionId, SessionOpts, UserInput,
+};
 
 use crate::{Core, CoreError};
 
 #[async_trait]
 pub trait CoreClient: Send + Sync {
     async fn start_session(&self, opts: SessionOpts) -> Result<SessionId, CoreError>;
+    /// Picks up a saved session, with the mode to use from now on.
+    async fn resume_session(
+        &self,
+        id: SessionId,
+        mode: PermissionMode,
+    ) -> Result<SessionId, CoreError>;
+    /// Saved sessions, the most recently used first.
+    async fn sessions(&self) -> Result<Vec<Session>, CoreError>;
     /// Starts a turn; its progress comes through `events`.
     async fn send(&self, id: SessionId, input: UserInput) -> Result<(), CoreError>;
     /// Events from now on, so subscribe before sending.
@@ -30,6 +40,18 @@ pub struct InProcess(pub Core);
 impl CoreClient for InProcess {
     async fn start_session(&self, opts: SessionOpts) -> Result<SessionId, CoreError> {
         self.0.start_session(opts)
+    }
+
+    async fn resume_session(
+        &self,
+        id: SessionId,
+        mode: PermissionMode,
+    ) -> Result<SessionId, CoreError> {
+        self.0.resume_session(id, mode)
+    }
+
+    async fn sessions(&self) -> Result<Vec<Session>, CoreError> {
+        self.0.saved_sessions()
     }
 
     async fn send(&self, id: SessionId, input: UserInput) -> Result<(), CoreError> {

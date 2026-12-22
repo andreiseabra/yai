@@ -237,3 +237,28 @@ fn a_file_that_cannot_be_read_is_not_taken_for_missing_and_modes_come_back() {
     assert!(case.ws.undo_to(case.ids()[0], false).is_err());
     assert!(file.exists());
 }
+
+#[test]
+fn a_resumed_session_can_still_undo_its_changes() {
+    let case = Case::new("resumed");
+    let open = || {
+        Workspace::new(case.root.clone())
+            .checkpoints_in(case.home.clone())
+            .as_session("kept")
+    };
+    run(
+        &open(),
+        "write_file",
+        &json!({"path": "a.txt", "content": "1\n"}),
+    )
+    .expect("write");
+    let later = open();
+    run(
+        &later,
+        "write_file",
+        &json!({"path": "b.txt", "content": "2\n"}),
+    )
+    .expect("write");
+    later.undo_to(1, false).expect("undo");
+    assert!(!case.root.join("a.txt").exists() && !case.root.join("b.txt").exists());
+}

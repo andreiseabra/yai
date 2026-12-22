@@ -1969,6 +1969,8 @@ dependencies = [
  "futures-channel",
  "futures-util",
  "globset",
+ "rusqlite",
+ "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
