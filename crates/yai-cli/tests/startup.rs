@@ -87,7 +87,7 @@ fn the_input_is_there_at_once_and_a_failed_load_is_said() {
 
     // The load ends in an error that reaches the screen.
     // Whether there is a server on this machine or not: this is no model.
-    open(&root, &["\u{2717}"]);
+    open(&root, &["\u{2717}", "Enter"]);
     // The best of a few: a busy machine must not decide.
     let best = (0..5)
         .map(|_| open(&root, &["Enter"]).0)
