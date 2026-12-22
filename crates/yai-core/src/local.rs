@@ -21,6 +21,7 @@ pub struct LocalOptions {
     pub guard: Vec<OsString>,
 }
 
+#[derive(Clone)]
 pub struct LocalModel {
     pub id: String,
     pub context: u32,

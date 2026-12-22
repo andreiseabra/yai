@@ -447,3 +447,17 @@ fn a_rule_that_would_be_ignored_is_refused() {
     fs::write(user.join("settings.json"), r#"{"permissions": []}"#).expect("write");
     assert!(Permissions::load(&root, &user, true).is_err());
 }
+
+#[test]
+fn a_command_left_running_is_not_remembered() {
+    let root = std::env::temp_dir().join(format!("yai-bg-{}", std::process::id()));
+    std::fs::create_dir_all(&root).expect("dir");
+    let permissions = yai_core::permissions::Permissions::load(&root, &root, false).expect("load");
+    let args = |background| serde_json::json!({"cmd": "npm run dev", "background": background});
+    assert!(
+        permissions
+            .pattern_for("run_command", &args(false))
+            .is_some()
+    );
+    assert_eq!(permissions.pattern_for("run_command", &args(true)), None);
+}

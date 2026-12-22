@@ -1,10 +1,12 @@
 //! The terminal side of the TUI: raw mode, keys and the agent's events.
 
 use std::io::{self, stdout};
+use std::time::Duration;
 
 use crossterm::event::{
-    DisableBracketedPaste, EnableBracketedPaste, Event as TermEvent, EventStream, KeyEventKind,
-    KeyboardEnhancementFlags, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
+    DisableBracketedPaste, EnableBracketedPaste, Event as TermEvent, EventStream, KeyCode,
+    KeyEventKind, KeyboardEnhancementFlags, PopKeyboardEnhancementFlags,
+    PushKeyboardEnhancementFlags,
 };
 use crossterm::{execute, terminal};
 use futures_util::{FutureExt, StreamExt};
@@ -12,7 +14,7 @@ use ratatui::backend::CrosstermBackend;
 use ratatui::{Terminal, TerminalOptions, Viewport};
 use terminal_colorsaurus::{QueryOptions, ThemeMode, theme_mode};
 use yai_core::{CoreClient, CoreError};
-use yai_protocol::{Decision, Language, SessionOpts, UserInput};
+use yai_protocol::{Language, SessionOpts, UserInput};
 
 use super::app::{Action, App};
 use super::theme::{self, Level};
@@ -52,9 +54,6 @@ impl Drop for Raw {
     }
 }
 
-/// Told to the model when a call would need the card of task 02.5.
-pub(crate) const NO_CARD: &str = "the user cannot approve calls yet; do not try this call again";
-
 async fn terminated() {
     #[cfg(unix)]
     {
@@ -67,11 +66,19 @@ async fn terminated() {
     std::future::pending().await
 }
 
+/// What the status bar says about the model.
+pub struct Status<'a> {
+    pub name: String,
+    pub window: Option<u32>,
+    pub ready: &'a dyn Fn() -> bool,
+}
+
 pub async fn run(
     client: &dyn CoreClient,
     language: Language,
     first: Option<String>,
     opts: SessionOpts,
+    model: Status<'_>,
 ) -> io::Result<()> {
     let other = |e: CoreError| io::Error::other(e.to_string());
     let mode = opts.mode;
@@ -94,6 +101,9 @@ pub async fn run(
     let mut keys = EventStream::new();
     let mut app = App::new(language);
     app.set_mode(mode);
+    app.set_model(&model.name, model.window);
+    // The server may restart on its own: look now and then.
+    let mut ticks = tokio::time::interval(Duration::from_secs(1));
     let mut action = first.map_or(Action::None, |text| app.submit(text));
     // Killing the program must not leave the terminal in raw mode.
     let mut ended = std::pin::pin!(terminated());
@@ -106,10 +116,7 @@ pub async fn run(
                     .await
                     .map_err(other)?,
                 Action::Interrupt => client.interrupt(id.clone()).await.map_err(other)?,
-                Action::Refuse(approval) => {
-                    let decision = Decision::Deny {
-                        instruction: Some(NO_CARD.into()),
-                    };
+                Action::Decide(approval, decision) => {
                     // Gone if an interrupt got there first.
                     match client
                         .respond_approval(id.clone(), approval, decision)
@@ -119,14 +126,17 @@ pub async fn run(
                         Err(error) => return Err(other(error)),
                     }
                 }
+                Action::Mode(mode) => client.set_mode(id.clone(), mode).await.map_err(other)?,
                 Action::None => {}
             }
             flush(&mut terminal, &mut app)?;
             terminal.draw(|frame| draw(frame, &app))?;
+            app.drawn();
             tokio::select! {
                 key = keys.next() => match key {
                     Some(Ok(TermEvent::Key(key))) if key.kind != KeyEventKind::Release => {
                         let mut next = Some(key);
+                        let mut burst = false;
                         while let Some(key) = next.take() {
                             // The Windows console does not mark pastes: an Enter with
                             // more input already waiting is one of them.
@@ -141,10 +151,18 @@ pub async fn run(
                                         next = Some(key);
                                     } else {
                                         action = app.pasted_key(key);
+                                        burst = true;
                                         next = Some(after);
                                     }
                                 }
-                                _ => action = app.key(key),
+                                // The last key of a paste is part of it, except
+                                // the plain Enter that would send what it left.
+                                _ => {
+                                    action = match burst && key.code != KeyCode::Enter {
+                                        true => app.pasted_key(key),
+                                        false => app.key(key),
+                                    };
+                                }
                             }
                         }
                     }
@@ -164,6 +182,7 @@ pub async fn run(
                     }
                 },
                 () = &mut ended => break,
+                _ = ticks.tick() => app.server_ready = (model.ready)(),
             }
         }
         Ok(())

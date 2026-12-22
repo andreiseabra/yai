@@ -6,7 +6,8 @@ use async_trait::async_trait;
 use futures_util::StreamExt;
 use futures_util::stream::BoxStream;
 use yai_protocol::{
-    Answer, ApprovalId, Decision, Event, QuestionId, Session, SessionId, SessionOpts, UserInput,
+    Answer, ApprovalId, Decision, Event, PermissionMode, QuestionId, Session, SessionId,
+    SessionOpts, UserInput,
 };
 
 use crate::{Core, CoreError};
@@ -39,6 +40,8 @@ pub trait CoreClient: Send + Sync {
         question: QuestionId,
         answers: BTreeMap<String, Answer>,
     ) -> Result<(), CoreError>;
+    async fn set_mode(&self, id: SessionId, mode: PermissionMode) -> Result<(), CoreError>;
+
     async fn interrupt(&self, id: SessionId) -> Result<(), CoreError>;
 }
 
@@ -87,6 +90,10 @@ impl CoreClient for InProcess {
         answers: BTreeMap<String, Answer>,
     ) -> Result<(), CoreError> {
         self.0.respond_question(&id, &question, answers)
+    }
+
+    async fn set_mode(&self, id: SessionId, mode: PermissionMode) -> Result<(), CoreError> {
+        self.0.set_mode(&id, mode)
     }
 
     async fn interrupt(&self, id: SessionId) -> Result<(), CoreError> {

@@ -143,6 +143,7 @@ async fn calls_tools_feeds_the_results_back_and_answers() {
     let events = host.events.lock().expect("lock");
     let kinds: Vec<_> = events
         .iter()
+        .filter(|e| !matches!(e, Event::Progress { .. }))
         .map(|e| match e {
             Event::ToolCall { .. } => "call",
             Event::ToolResult { .. } => "result",

@@ -9,8 +9,8 @@ use yai_cli::tui::app::{Action, App};
 use yai_cli::tui::markdown::render;
 use yai_cli::tui::view::{HEIGHT, draw, flush};
 use yai_protocol::{
-    ApprovalId, ApprovalRequest, Event, Language, PermissionMode, ToolCall, ToolCallId, ToolResult,
-    Usage,
+    ApprovalId, ApprovalRequest, Decision, Event, Language, PermissionMode, ToolCall, ToolCallId,
+    ToolResult, Usage,
 };
 
 fn key(app: &mut App, code: KeyCode) -> Action {
@@ -486,7 +486,11 @@ fn ctrl_r_writes_the_history_with_everything_open() {
         after.contains("preciso ler") && after.contains("1: conteúdo"),
         "{after}"
     );
-    assert!(after.matches("pronto").count() == 2, "{after}");
+    assert_eq!(
+        after.lines().filter(|l| *l == "pronto").count(),
+        2,
+        "{after}"
+    );
 }
 
 #[test]
@@ -507,25 +511,6 @@ fn the_task_list_stays_above_the_input_while_work_remains() {
     result(&mut app, "2", "ok", false, None);
     terminal.draw(|frame| draw(frame, &app)).expect("draw");
     assert!(!plain(terminal.backend().buffer()).contains("Mudar"));
-}
-
-#[test]
-fn an_approval_is_refused_until_the_card_exists() {
-    let mut app = app();
-    let id = ApprovalId("7".into());
-    let action = app.event(Event::ApprovalNeeded {
-        request: ApprovalRequest {
-            id: id.clone(),
-            call: ToolCall {
-                id: ToolCallId("1".into()),
-                name: "write_file".into(),
-                arguments: json!({"path": "a"}),
-            },
-            summary: "Escrever a".into(),
-            allow_always_pattern: None,
-        },
-    });
-    assert_eq!(action, Action::Refuse(id));
 }
 
 #[test]
@@ -552,4 +537,237 @@ fn a_refused_command_is_shown_as_written() {
     });
     let shown = screen(&mut terminal, &mut app);
     assert!(shown.contains("rm *a* _b_"), "{shown}");
+}
+
+fn approval(app: &mut App, id: &str, name: &str, args: serde_json::Value, pattern: Option<&str>) {
+    app.event(Event::ApprovalNeeded {
+        request: ApprovalRequest {
+            id: ApprovalId(id.into()),
+            call: ToolCall {
+                id: ToolCallId(id.into()),
+                name: name.into(),
+                arguments: args,
+            },
+            summary: String::new(),
+            allow_always_pattern: pattern.map(Into::into),
+        },
+    });
+}
+
+fn decide(id: &str, decision: Decision) -> Action {
+    Action::Decide(ApprovalId(id.into()), decision)
+}
+
+/// An app whose card can be answered at once.
+fn eager() -> App {
+    let mut app = app();
+    app.guard = std::time::Duration::ZERO;
+    app
+}
+
+#[test]
+fn the_card_shows_the_whole_command_and_the_exact_rule() {
+    let mut app = eager();
+    let mut terminal = terminal(60);
+    approval(
+        &mut app,
+        "1",
+        "run_command",
+        json!({"cmd": "cargo test\nrm -rf build"}),
+        Some("Shell(cargo test *)"),
+    );
+    let shown = screen(&mut terminal, &mut app);
+    insta::assert_snapshot!("card", shown);
+    assert_eq!(key(&mut app, KeyCode::Enter), Action::None);
+    assert_eq!(key(&mut app, KeyCode::Char('x')), Action::None);
+    assert_eq!(
+        key(&mut app, KeyCode::Char('1')),
+        decide("1", Decision::AllowOnce)
+    );
+    assert_eq!(key(&mut app, KeyCode::Char('1')), Action::None);
+    assert_eq!(app.input().0, "1", "with no card, keys are text again");
+}
+
+#[test]
+fn remember_exists_only_when_a_rule_can_be_shown() {
+    let mut app = eager();
+    approval(
+        &mut app,
+        "1",
+        "run_command",
+        json!({"cmd": "find . -exec rm {} ;"}),
+        None,
+    );
+    assert_eq!(key(&mut app, KeyCode::Char('2')), Action::None);
+    approval(
+        &mut app,
+        "2",
+        "run_command",
+        json!({"cmd": "npm test"}),
+        Some("Shell(npm test *)"),
+    );
+    key(&mut app, KeyCode::Char('1'));
+    let always = Decision::AllowAlways {
+        pattern: "Shell(npm test *)".into(),
+    };
+    assert_eq!(key(&mut app, KeyCode::Char('2')), decide("2", always));
+}
+
+#[test]
+fn refusing_takes_an_instruction() {
+    let mut app = eager();
+    approval(
+        &mut app,
+        "1",
+        "write_file",
+        json!({"path": "a", "content": "novo\n"}),
+        None,
+    );
+    assert_eq!(key(&mut app, KeyCode::Char('3')), Action::None);
+    write(&mut app, "use b");
+    let expected = Decision::Deny {
+        instruction: Some("use b".into()),
+    };
+    assert_eq!(key(&mut app, KeyCode::Enter), decide("1", expected));
+    approval(&mut app, "2", "run_command", json!({"cmd": "ls"}), None);
+    key(&mut app, KeyCode::Char('3'));
+    assert_eq!(
+        key(&mut app, KeyCode::Enter),
+        decide("2", Decision::Deny { instruction: None })
+    );
+}
+
+#[test]
+fn a_card_that_just_appeared_ignores_keys_typed_ahead() {
+    let mut app = app();
+    approval(&mut app, "1", "run_command", json!({"cmd": "ls"}), None);
+    assert_eq!(key(&mut app, KeyCode::Char('1')), Action::None);
+}
+
+#[test]
+fn an_interrupt_drops_the_card() {
+    let mut app = eager();
+    app.paste("oi");
+    key(&mut app, KeyCode::Enter);
+    approval(&mut app, "1", "run_command", json!({"cmd": "ls"}), None);
+    assert_eq!(key(&mut app, KeyCode::Esc), Action::Interrupt);
+    app.event(Event::Interrupted);
+    assert_eq!(key(&mut app, KeyCode::Char('1')), Action::None);
+    assert_eq!(app.input().0, "1");
+}
+
+#[test]
+fn shift_tab_changes_the_mode_shown_in_the_status_bar() {
+    let mut app = app();
+    let mut terminal = terminal(80);
+    app.set_model("Tucano", Some(8_000));
+    app.set_mode(PermissionMode::Manual);
+    app.event(Event::Progress {
+        context_tokens: 2_000,
+        tokens_per_second: Some(23),
+    });
+    let shown = screen(&mut terminal, &mut app);
+    assert!(
+        shown.contains("Tucano · Manual · contexto 25% · 23 tok/s · pronto"),
+        "{shown}"
+    );
+    for (mode, name) in [
+        (PermissionMode::AcceptEdits, "Aceitar edições"),
+        (PermissionMode::Plan, "Planejar"),
+        (PermissionMode::Manual, "Manual"),
+    ] {
+        assert_eq!(
+            press(&mut app, KeyCode::BackTab, KeyModifiers::SHIFT),
+            Action::Mode(mode)
+        );
+        assert!(screen(&mut terminal, &mut app).contains(name));
+    }
+    app.set_mode(PermissionMode::FullAccess);
+    assert!(screen(&mut terminal, &mut app).contains("ACESSO TOTAL"));
+    assert_eq!(
+        press(&mut app, KeyCode::BackTab, KeyModifiers::SHIFT),
+        Action::Mode(PermissionMode::Manual)
+    );
+    app.server_ready = false;
+    assert!(screen(&mut terminal, &mut app).contains("reiniciando"));
+}
+
+#[test]
+fn the_card_hides_nothing_of_what_will_run() {
+    let mut app = eager();
+    let mut terminal = terminal(60);
+    approval(
+        &mut app,
+        "1",
+        "run_command",
+        json!({"cmd": "echo a\u{202e}b\u{200b}c", "background": true, "timeout": 600}),
+        Some("Shell(echo a\u{202e}b)"),
+    );
+    let shown = screen(&mut terminal, &mut app);
+    assert!(shown.contains("echo a\\u{202e}b\\u{200b}c"), "{shown}");
+    assert!(
+        shown.contains("background") && shown.contains("600"),
+        "{shown}"
+    );
+    assert_eq!(
+        key(&mut app, KeyCode::Char('2')),
+        Action::None,
+        "what cannot be shown is not remembered"
+    );
+
+    let mut app = eager();
+    let path = format!("docs/{}/../../segredo", "a".repeat(120));
+    let content = format!("{}fim-do-arquivo\n", "linha\n".repeat(100));
+    approval(
+        &mut app,
+        "1",
+        "write_file",
+        json!({"path": path, "content": content}),
+        None,
+    );
+    let all = screen(&mut terminal, &mut app).replace(['\n', ' '], "");
+    assert!(all.contains("/../../segredo") && all.contains("fim-do-arquivo"));
+}
+
+#[test]
+fn wide_emoji_do_not_push_text_off_the_line() {
+    let mut app = eager();
+    let mut terminal = terminal(20);
+    app.paste(&format!("{}fim", "\u{2764}\u{fe0f}".repeat(30)));
+    assert!(screen(&mut terminal, &mut app).contains("fim"));
+}
+
+#[test]
+fn typing_ahead_or_pasting_never_answers() {
+    let mut app = app();
+    app.guard = std::time::Duration::from_millis(80);
+    approval(&mut app, "1", "run_command", json!({"cmd": "ls"}), None);
+    let wait = || std::thread::sleep(std::time::Duration::from_millis(50));
+    for _ in 0..3 {
+        wait();
+        assert_eq!(
+            key(&mut app, KeyCode::Char('1')),
+            Action::None,
+            "still typing"
+        );
+    }
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    let one = KeyEvent::new(KeyCode::Char('1'), KeyModifiers::NONE);
+    assert_eq!(app.pasted_key(one), Action::None);
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    assert_eq!(
+        key(&mut app, KeyCode::Char('1')),
+        decide("1", Decision::AllowOnce)
+    );
+}
+
+#[test]
+fn a_queued_request_is_shown_when_its_turn_comes() {
+    let mut app = eager();
+    let mut terminal = terminal(60);
+    approval(&mut app, "1", "run_command", json!({"cmd": "um"}), None);
+    approval(&mut app, "2", "run_command", json!({"cmd": "dois"}), None);
+    assert!(!screen(&mut terminal, &mut app).contains("dois"));
+    key(&mut app, KeyCode::Char('1'));
+    assert!(screen(&mut terminal, &mut app).contains("dois"));
 }

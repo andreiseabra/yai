@@ -3412,6 +3412,7 @@ dependencies = [
  "syntect",
  "terminal-colorsaurus",
  "tokio",
+ "unicode-segmentation",
  "unicode-width",
  "yai-core",
  "yai-inference",

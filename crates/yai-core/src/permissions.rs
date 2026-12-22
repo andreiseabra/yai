@@ -555,6 +555,10 @@ impl Permissions {
     /// The rule to offer as "don't ask again", only when it says exactly what it
     /// releases.
     pub fn pattern_for(&self, tool: &str, args: &Value) -> Option<String> {
+        // The rule would not say whether the command stays running.
+        if args.get("background") == Some(&Value::Bool(true)) {
+            return None;
+        }
         match kind(tool) {
             Kind::Shell if !at_root(args) => None,
             Kind::Shell => {

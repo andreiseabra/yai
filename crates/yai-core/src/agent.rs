@@ -21,7 +21,8 @@ use crate::{Core, CoreError, Pending, Reply, TurnGuard};
 /// The project a session works on.
 pub(crate) struct Project {
     workspace: Workspace,
-    mode: PermissionMode,
+    /// Changed by the user between calls, even during a turn.
+    mode: Mutex<PermissionMode>,
     output_schema: Option<Value>,
     on_question: OnQuestion,
     language: Language,
@@ -65,17 +66,9 @@ impl Project {
             .deny_reading(move |path| lock(&rules).denies_read(path));
         Ok(Self {
             workspace,
-            mode: opts.mode,
+            mode: Mutex::new(opts.mode),
             output_schema: opts.output_schema.clone(),
-            // These modes do not stop for the user.
-            on_question: match opts.mode {
-                PermissionMode::Auto | PermissionMode::DontAsk
-                    if opts.on_question == OnQuestion::Ask =>
-                {
-                    OnQuestion::Skip
-                }
-                _ => opts.on_question,
-            },
+            on_question: opts.on_question,
             language: opts.language,
             root,
             permissions,
@@ -84,6 +77,14 @@ impl Project {
 }
 
 impl Project {
+    pub(crate) fn set_mode(&self, mode: PermissionMode) {
+        *self.mode.lock().unwrap_or_else(PoisonError::into_inner) = mode;
+    }
+
+    fn mode(&self) -> PermissionMode {
+        *self.mode.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     pub(crate) fn root(&self) -> &Path {
         &self.root
     }
@@ -159,7 +160,7 @@ impl Host for SessionHost<'_> {
     }
 
     fn decide(&self, call: &ToolCall) -> PermissionRule {
-        lock(&self.project.permissions).decide(self.project.mode, &call.name, &call.arguments)
+        lock(&self.project.permissions).decide(self.project.mode(), &call.name, &call.arguments)
     }
 
     async fn approve(&self, call: &ToolCall) -> Decision {
@@ -194,7 +195,15 @@ impl Host for SessionHost<'_> {
 
     async fn ask(&self, questions: Vec<Question>) -> Option<Answers> {
         use yai_agent::questions::{first_of_each, skip_all};
-        let policy = self.project.on_question;
+        // These modes do not stop for the user; the mode may have just changed.
+        let policy = match self.project.mode() {
+            PermissionMode::Auto | PermissionMode::DontAsk
+                if self.project.on_question == OnQuestion::Ask =>
+            {
+                OnQuestion::Skip
+            }
+            _ => self.project.on_question,
+        };
         match policy {
             OnQuestion::First => return Some(first_of_each(&questions)),
             OnQuestion::Skip => return Some(skip_all(&questions)),

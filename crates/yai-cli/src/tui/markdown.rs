@@ -6,7 +6,8 @@ use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use syntect::parsing::{ParseState, ScopeStack, SyntaxSet};
-use unicode_width::UnicodeWidthChar;
+use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use super::theme;
 
@@ -16,6 +17,21 @@ static SYNTAXES: LazyLock<SyntaxSet> = LazyLock::new(SyntaxSet::load_defaults_ne
 pub fn printable(text: &str) -> String {
     text.replace('\t', "    ")
         .replace(|c: char| c.is_control() && c != '\n', "?")
+}
+
+/// For what the user approves: a character that draws nothing or reorders the
+/// line is spelled out, or it would run without having been seen.
+pub fn visible(text: &str) -> String {
+    let mut out = String::new();
+    for c in printable(text).chars() {
+        let blank = matches!(c, '\u{3164}' | '\u{ffa0}' | '\u{2800}');
+        if c != '\n' && (c.width() == Some(0) || blank) {
+            out.extend(c.escape_unicode());
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 #[derive(Default)]
@@ -60,22 +76,23 @@ impl Writer {
     /// Breaks at spaces; a word wider than the line breaks anywhere.
     fn push(&mut self, text: &str, style: Style) {
         for word in text.split_inclusive(' ') {
-            let width: usize = word.trim_end().chars().filter_map(|c| c.width()).sum();
+            let width = word.trim_end().width();
             if self.used > 0 && width <= self.width && self.used + width > self.width {
                 self.end_line();
             }
             let mut piece = String::new();
-            for c in word.chars() {
-                let w = c.width().unwrap_or(0);
+            // By grapheme, as the screen measures them.
+            for c in word.graphemes(true) {
+                let w = c.width();
                 if self.used + w > self.width {
-                    if c == ' ' {
+                    if c == " " {
                         continue;
                     }
                     self.add(std::mem::take(&mut piece), style);
                     self.end_line();
                 }
                 if w <= self.width {
-                    piece.push(c);
+                    piece.push_str(c);
                     self.used += w;
                 }
             }

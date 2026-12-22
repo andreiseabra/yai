@@ -1,12 +1,14 @@
 //! `yai` and `yai "request"`: loads the model and opens the TUI.
 
 use std::io::{IsTerminal, stdin, stdout};
+use std::path::Path;
 use std::process::ExitCode;
 
 use yai_cli::tui;
 use yai_core::config::Config;
 use yai_core::{Core, InProcess, LocalOptions};
-use yai_protocol::{Language, OnQuestion, SessionOpts};
+use yai_protocol::{Language, OnQuestion, PermissionMode, SessionOpts};
+use yai_runtime::profiles::Catalog;
 
 use crate::models;
 
@@ -40,9 +42,14 @@ pub fn run(
     let Some(workspace) = folder else {
         return fail("the folder's path cannot be used".into());
     };
+    let versioned = under_git(Path::new(&workspace));
     let opts = SessionOpts {
         workspace,
-        mode: config.permission_mode.unwrap_or_default(),
+        mode: config.permission_mode.unwrap_or(match versioned {
+            true => PermissionMode::Manual,
+            // Nothing there to undo with: start read-only.
+            false => PermissionMode::Plan,
+        }),
         language,
         // The question card is task 02.11.
         on_question: OnQuestion::Skip,
@@ -68,17 +75,52 @@ pub fn run(
     // A screen redrawn in place needs a terminal that can do it.
     let dumb = std::env::var_os("TERM").is_some_and(|term| term == "dumb");
     let plain = plain || dumb || !stdin().is_terminal() || !stdout().is_terminal();
+    let model = core.model().cloned();
+    let entry = model.as_ref().and_then(|model| {
+        let catalog = Catalog::builtin().ok()?;
+        catalog.model(&model.id).map(|m| m.display_name.clone())
+    });
+    let ready = || model.as_ref().is_none_or(|model| model.url().is_some());
+    let status = tui::run::Status {
+        name: entry
+            .or_else(|| model.as_ref().map(|model| model.id.clone()))
+            .unwrap_or_default(),
+        window: model.as_ref().map(|model| model.context),
+        ready: &ready,
+    };
     let client = InProcess(core);
     let result = runtime.block_on(async {
         if plain {
             let input = stdin().lock();
             tui::plain::run(&client, language, first, opts, input, &mut stdout()).await
         } else {
-            tui::run::run(&client, language, first, opts).await
+            tui::run::run(&client, language, first, opts, status).await
         }
     });
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => fail(error.to_string()),
+    }
+}
+
+/// Whether the folder or one above it is a git repository.
+fn under_git(folder: &Path) -> bool {
+    folder
+        .ancestors()
+        .any(|folder| folder.join(".git").exists())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_without_git_is_told_apart() {
+        let root = std::env::temp_dir().join(format!("yai-git-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("sub")).expect("dir");
+        assert!(!under_git(&root.join("sub")));
+        std::fs::create_dir_all(root.join(".git")).expect("dir");
+        assert!(under_git(&root.join("sub")));
+        let _ = std::fs::remove_dir_all(root);
     }
 }

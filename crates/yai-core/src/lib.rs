@@ -17,8 +17,9 @@ use futures_util::StreamExt;
 use tokio::task::AbortHandle;
 use yai_inference::{ChatChunk, ChatRequest, FinishReason, InferenceBackend};
 use yai_protocol::{
-    ApprovalId, ApprovalRequest, Decision, Event, Message, QuestionId, QuestionRequest, Role,
-    SessionId, SessionOpts, ToolCall, ToolCallId, ToolResult, Usage, UserInput,
+    ApprovalId, ApprovalRequest, Decision, Event, Message, PermissionMode, QuestionId,
+    QuestionRequest, Role, SessionId, SessionOpts, ToolCall, ToolCallId, ToolResult, Usage,
+    UserInput,
 };
 
 pub use client::{CoreClient, InProcess};
@@ -543,6 +544,15 @@ impl Core {
         // Nobody may be waiting any more; the answer is then moot.
         let _ = waiting.send(decision);
         Ok(())
+    }
+
+    /// The mode of the calls not yet decided.
+    fn set_mode(&self, id: &SessionId, mode: PermissionMode) -> Result<(), CoreError> {
+        self.inner.with(id, |session| {
+            if let Some(project) = &session.project {
+                project.set_mode(mode);
+            }
+        })
     }
 
     fn respond_question(

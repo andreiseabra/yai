@@ -6,6 +6,7 @@ pub mod questions;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
+use std::time::Instant;
 
 use async_trait::async_trait;
 use futures_util::StreamExt;
@@ -249,6 +250,13 @@ fn answer<H: Host>(
     });
 }
 
+/// Too short a stretch says nothing about the speed.
+fn speed(tokens: u64, since: Instant) -> Option<u32> {
+    let seconds = since.elapsed().as_secs_f64();
+    // Rounded and never negative.
+    (seconds >= 0.2).then(|| (tokens as f64 / seconds).round() as u32)
+}
+
 /// One turn: from the user's message to the model's final answer.
 pub async fn run_turn<H: Host>(
     backend: &dyn InferenceBackend,
@@ -278,8 +286,13 @@ pub async fn run_turn<H: Host>(
         let mut text = String::new();
         let mut calls = Vec::new();
         let mut truncated = false;
+        let mut started = None;
         while let Some(chunk) = stream.next().await {
-            match chunk? {
+            let chunk = chunk?;
+            if !matches!(chunk, ChatChunk::Done { .. }) {
+                started.get_or_insert_with(Instant::now);
+            }
+            match chunk {
                 ChatChunk::Token(token) => {
                     text.push_str(&token);
                     host.emit(Event::Token { text: token });
@@ -293,8 +306,12 @@ pub async fn run_turn<H: Host>(
                     usage.input += used.input;
                     usage.output += used.output;
                     usage.reasoning += used.reasoning;
+                    host.emit(Event::Progress {
+                        context_tokens: u32::try_from(used.input.saturating_add(used.output))
+                            .unwrap_or(u32::MAX),
+                        tokens_per_second: started.and_then(|since| speed(used.output, since)),
+                    });
                 }
-                // Thinking has no event of its own yet.
                 ChatChunk::Reasoning(text) => host.emit(Event::Reasoning { text }),
             }
         }

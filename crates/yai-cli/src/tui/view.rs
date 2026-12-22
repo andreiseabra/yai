@@ -6,15 +6,16 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Paragraph, Widget};
 use ratatui::{Frame, Terminal};
-use unicode_width::UnicodeWidthChar;
+use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::UnicodeWidthStr;
 
-use super::app::{App, Block};
+use super::app::{App, Block, Card};
 use super::markdown::render;
 use super::theme;
-use yai_protocol::Language;
+use yai_protocol::{Language, PermissionMode};
 
 /// Rows of the redrawn area: the open text, the input and a hint.
-pub const HEIGHT: u16 = 14;
+pub const HEIGHT: u16 = 15;
 const TASK_ROWS: usize = 4;
 const INPUT_ROWS: usize = 4;
 
@@ -113,6 +114,35 @@ fn lines(block: &Block, app: &App, width: u16, open: bool) -> Vec<Line<'static>>
             }
             lines
         }
+        Block::Request {
+            summary,
+            preview,
+            pattern,
+        } => {
+            let title = app.text("Aprovação necessária", "Approval needed");
+            let mut lines: Vec<Line> = wrap_input(&format!("{title}: {summary}"), width, 0)
+                .0
+                .into_iter()
+                .map(|row| Line::styled(row, theme::accent().patch(theme::strong())))
+                .collect();
+            for line in preview {
+                let style = match line.chars().next() {
+                    Some('+') => theme::added(),
+                    Some('-') => theme::danger(),
+                    _ => Style::new(),
+                };
+                lines.extend(indented(line, style, width));
+            }
+            if let Some(pattern) = pattern {
+                let label = app.text("Regra oferecida", "Offered rule");
+                lines.extend(indented(
+                    &format!("{label}: {pattern}"),
+                    theme::muted(),
+                    width,
+                ));
+            }
+            lines
+        }
         Block::Open(all) => {
             let title = app.text("── histórico completo ──", "── full history ──");
             let mut lines = vec![Line::styled(title.to_owned(), theme::muted())];
@@ -147,20 +177,24 @@ fn wrap_input(text: &str, width: u16, cursor: usize) -> (Vec<String>, (usize, u1
     let width = width.max(1);
     let mut rows = vec![String::new()];
     let (mut column, mut at) = (0u16, (0, 0));
-    for (i, c) in text.char_indices() {
-        let w = c.width().and_then(|w| u16::try_from(w).ok()).unwrap_or(0);
-        if c != '\n' && column + w > width {
+    for (i, c) in text.grapheme_indices(true) {
+        let newline = c == "\n";
+        let w = match newline {
+            true => 0,
+            false => u16::try_from(c.width()).unwrap_or(0),
+        };
+        if !newline && column + w > width {
             rows.push(String::new());
             column = 0;
         }
-        if i == cursor {
+        if (i..i + c.len()).contains(&cursor) {
             at = (rows.len() - 1, column);
         }
-        if c == '\n' {
+        if newline {
             rows.push(String::new());
             column = 0;
         } else if let Some(row) = rows.last_mut() {
-            row.push(c);
+            row.push_str(c);
             column += w;
         }
     }
@@ -202,6 +236,86 @@ fn task_lines(app: &App) -> Vec<Line<'static>> {
     lines
 }
 
+fn status_line(app: &App) -> Line<'static> {
+    let (before, mode, after) = app.status();
+    let style = match app.mode {
+        PermissionMode::FullAccess | PermissionMode::Auto => theme::danger(),
+        PermissionMode::AcceptEdits => theme::added(),
+        PermissionMode::Plan => theme::accent(),
+        _ => theme::strong(),
+    };
+    Line::from(vec![
+        Span::styled(before, theme::muted()),
+        Span::styled(mode, style),
+        Span::styled(after, theme::muted()),
+    ])
+}
+
+/// The options; what they are about is in the scrollback right above.
+fn draw_card(frame: &mut Frame, app: &App, card: &Card) {
+    let area = frame.area();
+    let width = area.width;
+    let mut lines: Vec<Line> = wrap_input(&card.summary, width, 0)
+        .0
+        .into_iter()
+        .take(2)
+        .map(|row| Line::styled(row, theme::accent().patch(theme::strong())))
+        .collect();
+    let mut options = vec![app.text("1. Sim", "1. Yes").to_owned()];
+    if let Some(pattern) = &card.pattern {
+        let label = app.text(
+            "2. Sim, e não perguntar de novo",
+            "2. Yes, and don't ask again",
+        );
+        options.push(format!("{label}: {pattern}"));
+    }
+    options.push(
+        app.text(
+            "3. Não, e dizer o que fazer em vez disso",
+            "3. No, and say what to do instead",
+        )
+        .to_owned(),
+    );
+    for option in options {
+        lines.extend(wrap_input(&option, width, 0).0.into_iter().map(Line::from));
+    }
+    let hint = match &card.refusing {
+        Some(text) => {
+            let ask = app.text(
+                "O que fazer em vez disso (Enter envia):",
+                "What to do instead (Enter sends):",
+            );
+            lines.push(Line::styled(ask.to_owned(), theme::strong()));
+            lines.extend(
+                wrap_input(&format!("› {text}"), width, 0)
+                    .0
+                    .into_iter()
+                    .map(Line::from),
+            );
+            app.text("Esc interrompe", "Esc interrupts")
+        }
+        None => app.text(
+            "Esc interrompe · Shift+Tab muda o modo",
+            "Esc interrupts · Shift+Tab changes the mode",
+        ),
+    };
+    // The end matters most: the options and what is being typed.
+    let room = usize::from(area.height.saturating_sub(2));
+    let skip = lines.len().saturating_sub(room);
+    lines.drain(..skip);
+    lines.push(Line::styled(hint.to_owned(), theme::muted()));
+    lines.push(status_line(app));
+    let used = u16::try_from(lines.len())
+        .unwrap_or(area.height)
+        .min(area.height);
+    let bottom = Rect {
+        y: area.y + area.height - used,
+        height: used,
+        ..area
+    };
+    frame.render_widget(Paragraph::new(lines), bottom);
+}
+
 pub fn draw(frame: &mut Frame, app: &App) {
     let area = frame.area();
     let row = |y: u16, height: u16| Rect {
@@ -209,6 +323,9 @@ pub fn draw(frame: &mut Frame, app: &App) {
         height,
         ..area
     };
+    if let Some(card) = app.card() {
+        return draw_card(frame, app, card);
+    }
     let (text, cursor) = app.input();
     let inner = area.width.saturating_sub(2);
     let (rows, (line, column)) = wrap_input(text, inner, cursor);
@@ -233,7 +350,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
     // The task list stays right above the input while work remains.
     let tasks = task_lines(app);
     let task_rows = u16::try_from(tasks.len()).unwrap_or(0);
-    let room = area.height.saturating_sub(input_rows + 2 + task_rows);
+    let room = area.height.saturating_sub(input_rows + 3 + task_rows);
     let open = render(app.pending(), area.width);
     let tail = open.len().min(usize::from(room));
     let tail_rows = u16::try_from(tail).unwrap_or(0);
@@ -267,6 +384,10 @@ pub fn draw(frame: &mut Frame, app: &App) {
     };
     frame.render_widget(
         Paragraph::new(hint),
+        row(area.height.saturating_sub(2), 1.min(area.height)),
+    );
+    frame.render_widget(
+        Paragraph::new(status_line(app)),
         row(area.height.saturating_sub(1), 1.min(area.height)),
     );
     let x = area.x.saturating_add(2).saturating_add(column);

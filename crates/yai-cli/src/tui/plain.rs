@@ -8,8 +8,10 @@ use yai_protocol::{Decision, Event, Language, SessionOpts, UserInput};
 
 use super::app::warning;
 use super::markdown::printable;
-use super::run::NO_CARD;
 use super::tools;
+
+/// Told to the model: linear text has no card to answer.
+const NO_CARD: &str = "the user cannot approve calls here; do not try this call again";
 
 /// One turn per input line, until `/sair`, `/exit` or the end of the input.
 pub async fn run(

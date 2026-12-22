@@ -158,6 +158,7 @@ async fn stream_json_is_one_event_per_line() {
     let kinds: Vec<&str> = events
         .iter()
         .map(|e| e["type"].as_str().expect("type"))
+        .filter(|kind| *kind != "progress")
         .collect();
     assert_eq!(
         kinds,
@@ -171,8 +172,11 @@ async fn stream_json_is_one_event_per_line() {
             "result"
         ]
     );
-    assert_eq!(events[6]["result"], "dois");
-    assert_eq!(events[0]["session_id"], events[6]["session_id"]);
+    assert_eq!(events[events.len() - 1]["result"], "dois");
+    assert_eq!(
+        events[0]["session_id"],
+        events[events.len() - 1]["session_id"]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

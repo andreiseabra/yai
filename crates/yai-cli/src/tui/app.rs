@@ -2,12 +2,12 @@
 //! come in, actions and finished text go out.
 
 use std::collections::VecDeque;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use yai_protocol::{ApprovalId, Event, Language, PermissionMode, ToolCallId};
+use yai_protocol::{ApprovalId, Decision, Event, Language, PermissionMode, ToolCallId};
 
-use super::markdown::printable;
+use super::markdown::{printable, visible};
 use super::tools::{self, Task};
 
 /// A code block longer than this goes out in pieces.
@@ -19,8 +19,8 @@ pub enum Action {
     Send(String),
     Interrupt,
     Quit,
-    /// There is no approval card yet.
-    Refuse(ApprovalId),
+    Decide(ApprovalId, Decision),
+    Mode(PermissionMode),
 }
 
 /// Finished text, on its way to the scrollback.
@@ -39,9 +39,33 @@ pub enum Block {
         seconds: u64,
         text: String,
     },
+    /// What a card is about.
+    Request {
+        summary: String,
+        preview: Vec<String>,
+        pattern: Option<String>,
+    },
     /// The history written out again, everything open.
     Open(Vec<Block>),
 }
+
+/// A call waiting for the user (`docs/plano/10-permissoes.md` §3.4).
+pub struct Card {
+    id: ApprovalId,
+    /// The rule offered as "don't ask again".
+    pub pattern: Option<String>,
+    pub summary: String,
+    /// Since it was last drawn for the first time or typed at.
+    since: Instant,
+    /// Written above the options when it reaches the front.
+    request: Option<Block>,
+    drawn: bool,
+    /// Writing what to do instead.
+    pub refusing: Option<String>,
+}
+
+/// A longer rule would not fit the card.
+const MAX_PATTERN: usize = 200;
 
 /// What Ctrl+R keeps, in bytes of text.
 const MAX_HISTORY: usize = 1 << 20;
@@ -57,7 +81,7 @@ impl Block {
                 ..
             } => summary.len() + output.len() + diff.as_ref().map_or(0, String::len),
             Self::Thought { text, .. } => text.len(),
-            Self::Open(_) => 0,
+            Self::Request { .. } | Self::Open(_) => 0,
         }
     }
 }
@@ -80,6 +104,15 @@ pub struct App {
     calls: Vec<(ToolCallId, String)>,
     pub tasks: Vec<Task>,
     thought: Option<(Instant, String)>,
+    cards: VecDeque<Card>,
+    /// Keys typed before the card could be read do not answer it.
+    pub guard: Duration,
+    pub mode: PermissionMode,
+    model: String,
+    window: Option<u32>,
+    context: u32,
+    speed: Option<u32>,
+    pub server_ready: bool,
 }
 
 impl App {
@@ -98,11 +131,124 @@ impl App {
             calls: Vec::new(),
             tasks: Vec::new(),
             thought: None,
+            cards: VecDeque::new(),
+            guard: Duration::from_millis(600),
+            mode: PermissionMode::default(),
+            model: String::new(),
+            window: None,
+            context: 0,
+            speed: None,
+            server_ready: true,
         }
     }
 
     pub fn set_mode(&mut self, mode: PermissionMode) {
+        self.mode = mode;
         self.warning = warning(mode, self.language);
+    }
+
+    /// `name` is the display name; `window` the context size in tokens.
+    pub fn set_model(&mut self, name: &str, window: Option<u32>) {
+        self.model = printable(name);
+        self.window = window.filter(|window| *window > 0);
+    }
+
+    pub fn card(&self) -> Option<&Card> {
+        self.cards.front()
+    }
+
+    /// Model, mode, share of the window, speed and server.
+    pub fn status(&self) -> (String, &'static str, String) {
+        let before = match self.model.as_str() {
+            "" => String::new(),
+            name => format!("{name} · "),
+        };
+        let mut after = String::new();
+        if let Some(window) = self.window {
+            let used = u64::from(self.context) * 100 / u64::from(window);
+            let label = self.text("contexto", "context");
+            after.push_str(&format!(" · {label} {used}%"));
+        }
+        if let Some(speed) = self.speed {
+            after.push_str(&format!(" · {speed} tok/s"));
+        }
+        let server = match self.server_ready {
+            true => self.text("pronto", "ready"),
+            false => self.text("reiniciando", "restarting"),
+        };
+        after.push_str(&format!(" · {server}"));
+        (before, mode_name(self.mode, self.language), after)
+    }
+
+    /// In full above the options, where nothing is cut.
+    fn show_request(&mut self) {
+        if let Some(block) = self.cards.front_mut().and_then(|c| c.request.take()) {
+            self.finished.push(block);
+        }
+    }
+
+    /// The screen was drawn: the card can be read from now on.
+    pub fn drawn(&mut self) {
+        if let Some(card) = self.cards.front_mut()
+            && !card.drawn
+        {
+            card.drawn = true;
+            card.since = Instant::now();
+        }
+    }
+
+    fn answer_card(&mut self, decision: Decision) -> Action {
+        match self.cards.pop_front() {
+            Some(card) => {
+                if let Some(next) = self.cards.front_mut() {
+                    next.since = Instant::now();
+                }
+                self.show_request();
+                Action::Decide(card.id, decision)
+            }
+            None => Action::None,
+        }
+    }
+
+    fn card_key(&mut self, key: KeyEvent) -> Action {
+        let guard = self.guard;
+        let Some(card) = self.cards.front_mut() else {
+            return Action::None;
+        };
+        if key.code == KeyCode::Esc {
+            return Action::Interrupt;
+        }
+        if let Some(text) = &mut card.refusing {
+            match key.code {
+                KeyCode::Char(c) => text.push_str(&printable(c.encode_utf8(&mut [0; 4]))),
+                KeyCode::Backspace => {
+                    text.pop();
+                }
+                KeyCode::Enter => {
+                    let instruction = Some(text.trim().to_owned()).filter(|t| !t.is_empty());
+                    return self.answer_card(Decision::Deny { instruction });
+                }
+                _ => {}
+            }
+            return Action::None;
+        }
+        // Whoever is still typing has not read it: the wait starts over.
+        if card.since.elapsed() < guard {
+            card.since = Instant::now();
+            return Action::None;
+        }
+        match key.code {
+            KeyCode::Char('1') => self.answer_card(Decision::AllowOnce),
+            KeyCode::Char('2') => match card.pattern.clone() {
+                Some(pattern) => self.answer_card(Decision::AllowAlways { pattern }),
+                None => Action::None,
+            },
+            KeyCode::Char('3') => {
+                card.refusing = Some(String::new());
+                Action::None
+            }
+            _ => Action::None,
+        }
     }
 
     pub fn text<'a>(&self, pt: &'a str, en: &'a str) -> &'a str {
@@ -126,6 +272,13 @@ impl App {
     }
 
     pub fn paste(&mut self, text: &str) {
+        // A paste never answers a card; it may be the instruction of a refusal.
+        if let Some(card) = self.cards.front_mut() {
+            if let Some(all) = &mut card.refusing {
+                all.push_str(&printable(text).replace('\n', " "));
+            }
+            return;
+        }
         let text = printable(&text.replace("\r\n", "\n").replace('\r', "\n"));
         self.input.insert_str(self.cursor, &text);
         self.cursor += text.len();
@@ -150,6 +303,19 @@ impl App {
             return Action::None;
         }
         self.leaving = false;
+        if key.code == KeyCode::BackTab {
+            // Automatic joins the cycle when its reviewer exists.
+            let next = match self.mode {
+                PermissionMode::Manual => PermissionMode::AcceptEdits,
+                PermissionMode::AcceptEdits => PermissionMode::Plan,
+                _ => PermissionMode::Manual,
+            };
+            self.set_mode(next);
+            return Action::Mode(next);
+        }
+        if !self.cards.is_empty() && !control {
+            return self.card_key(key);
+        }
         if control && key.code == KeyCode::Char('r') {
             if !self.history.is_empty() {
                 let all = self.history.iter().cloned().collect();
@@ -285,16 +451,34 @@ impl App {
                 });
             }
             Event::ApprovalNeeded { request } => {
-                let what = tools::summary(&request.call, self.language);
-                let why = self.text(
-                    "precisa de aprovação, e o cartão ainda não existe (em breve). Para liberar \
-                     edições: --permission-mode acceptEdits",
-                    "needs approval, and the card does not exist yet (coming soon). To allow \
-                     edits: --permission-mode acceptEdits",
-                );
-                let note = format!("{what}: {why}");
-                self.push(Block::Note(note));
-                return Action::Refuse(request.id);
+                self.end_text();
+                let summary = visible(&tools::summary(&request.call, self.language));
+                // A rule that cannot be shown exactly, and in full, is not offered.
+                let pattern = request
+                    .allow_always_pattern
+                    .filter(|p| p.chars().count() <= MAX_PATTERN && visible(p) == *p);
+                let block = Block::Request {
+                    summary: summary.clone(),
+                    preview: tools::preview(&request.call),
+                    pattern: pattern.clone(),
+                };
+                self.cards.push_back(Card {
+                    id: request.id,
+                    pattern,
+                    summary,
+                    since: Instant::now(),
+                    request: Some(block),
+                    drawn: false,
+                    refusing: None,
+                });
+                self.show_request();
+            }
+            Event::Progress {
+                context_tokens,
+                tokens_per_second,
+            } => {
+                self.context = context_tokens;
+                self.speed = tokens_per_second.or(self.speed);
             }
             Event::PermissionDenied { call } => {
                 let what = tools::summary(&call, self.language);
@@ -335,6 +519,7 @@ impl App {
         self.busy = false;
         self.end_text();
         self.calls.clear();
+        self.cards.clear();
     }
 
     /// Moves whole blocks out of the open text, so it stays small.
@@ -422,6 +607,13 @@ impl App {
     /// A key that arrived glued to others, as a paste does where the terminal
     /// does not mark it: there, Enter is part of the text.
     pub fn pasted_key(&mut self, key: KeyEvent) -> Action {
+        if let Some(card) = self.cards.front_mut() {
+            card.since = Instant::now();
+            if let (Some(text), KeyCode::Char(c)) = (&mut card.refusing, key.code) {
+                text.push_str(&printable(c.encode_utf8(&mut [0; 4])));
+            }
+            return Action::None;
+        }
         if key.code == KeyCode::Enter {
             self.paste("\n");
             return Action::None;
@@ -482,6 +674,21 @@ pub fn warning(mode: PermissionMode, language: Language) -> Option<&'static str>
         Language::PtBr => pt,
         Language::En => en,
     })
+}
+
+pub fn mode_name(mode: PermissionMode, language: Language) -> &'static str {
+    let (pt, en) = match mode {
+        PermissionMode::Plan => ("Planejar", "Plan"),
+        PermissionMode::Manual => ("Manual", "Manual"),
+        PermissionMode::AcceptEdits => ("Aceitar edições", "Accept edits"),
+        PermissionMode::Auto => ("Automático", "Auto"),
+        PermissionMode::DontAsk => ("Não perguntar", "Don't ask"),
+        PermissionMode::FullAccess => ("Acesso total", "Full access"),
+    };
+    match language {
+        Language::PtBr => pt,
+        Language::En => en,
+    }
 }
 
 /// Position of the `column`-th character of the line in `start..end`.

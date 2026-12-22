@@ -300,6 +300,14 @@ pub enum Event {
     ToolResult {
         result: ToolResult,
     },
+    /// After each answer of the model, for the status bar.
+    Progress {
+        /// Tokens the conversation now takes in the context window.
+        context_tokens: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        tokens_per_second: Option<u32>,
+    },
     ApprovalNeeded {
         request: ApprovalRequest,
     },

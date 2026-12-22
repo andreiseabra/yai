@@ -1,0 +1,24 @@
+---
+source: crates/yai-cli/tests/tui.rs
+expression: shown
+---
+Aprovação necessária: Rodar cargo test…
+  cargo test
+  rm -rf build
+  Regra oferecida: Shell(cargo test *)
+
+
+
+
+
+
+
+
+
+
+Rodar cargo test…
+1. Sim
+2. Sim, e não perguntar de novo: Shell(cargo test *)
+3. Não, e dizer o que fazer em vez disso
+Esc interrompe · Shift+Tab muda o modo
+Manual · pronto

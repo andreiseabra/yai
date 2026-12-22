@@ -3,7 +3,7 @@
 use serde_json::Value;
 use yai_protocol::{Language, ToolCall};
 
-use super::markdown::printable;
+use super::markdown::{printable, visible};
 
 const MAX_CHARS: usize = 100;
 
@@ -58,6 +58,56 @@ pub fn summary(call: &ToolCall, language: Language) -> String {
         Language::En => en,
     };
     one_line(format!("{verb} {what}").trim_end())
+}
+
+/// Everything a call would do, for the card: nothing is cut and nothing
+/// invisible stays invisible.
+pub fn preview(call: &ToolCall) -> Vec<String> {
+    let text = |key: &str| {
+        call.arguments
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+    };
+    let flag = |key: &str| call.arguments.get(key) == Some(&Value::Bool(true));
+    let marked = |mark: &str, content: &str| {
+        visible(content)
+            .lines()
+            .map(|line| format!("{mark}{line}"))
+            .collect::<Vec<_>>()
+    };
+    let path = || vec![format!("path: {}", visible(text("path")))];
+    match call.name.as_str() {
+        "run_command" => {
+            let mut lines = marked("", text("cmd"));
+            let cwd = text("cwd");
+            if !matches!(cwd, "" | ".") {
+                lines.push(format!("(cwd: {})", visible(cwd)));
+            }
+            if flag("background") {
+                lines.push("(background: true)".into());
+            }
+            if let Some(seconds) = call.arguments.get("timeout") {
+                lines.push(format!("(timeout: {seconds})"));
+            }
+            lines
+        }
+        "edit_file" => {
+            let mut lines = path();
+            lines.extend(marked("-", text("old_string")));
+            lines.extend(marked("+", text("new_string")));
+            if flag("replace_all") {
+                lines.push("(replace_all)".into());
+            }
+            lines
+        }
+        "write_file" => {
+            let mut lines = path();
+            lines.extend(marked("+", text("content")));
+            lines
+        }
+        _ => marked("", &call.arguments.to_string()),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
