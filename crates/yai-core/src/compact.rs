@@ -3,7 +3,7 @@
 
 use futures_util::StreamExt;
 use yai_inference::{ChatChunk, ChatRequest};
-use yai_protocol::{Language, Message, Role, SessionId};
+use yai_protocol::{ContextUse, Language, Message, Role, SessionId};
 
 use crate::input::Mark;
 use crate::{Core, CoreError, Inner, message};
@@ -18,23 +18,6 @@ const RESULT_CHARS: usize = 600;
 const SUMMARY_TOKENS: u32 = 800;
 /// Less than this to summarise is not worth a request.
 const WORTH: usize = 3;
-
-/// How much of the window the conversation takes, in estimated tokens.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct ContextUse {
-    pub system: u32,
-    pub conversation: u32,
-    pub tool_results: u32,
-    /// Where compaction starts; 0 when it never does.
-    pub limit: u32,
-    pub window: u32,
-}
-
-impl ContextUse {
-    pub fn total(&self) -> u32 {
-        self.system + self.conversation + self.tool_results
-    }
-}
 
 fn tokens(chars: usize) -> u32 {
     u32::try_from(chars / CHARS).unwrap_or(u32::MAX)

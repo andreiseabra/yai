@@ -1,0 +1,477 @@
+//! [`CoreClient`] over the server's API: what `yai --connect` talks through.
+
+use std::collections::{BTreeMap, HashMap};
+use std::net::{Ipv4Addr, SocketAddr};
+use std::path::Path;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use futures_util::StreamExt;
+use futures_util::stream::{self, BoxStream};
+use http_body_util::{BodyExt, Full};
+use hyper::body::Bytes;
+use hyper::{Method, Request, header};
+use hyper_util::rt::TokioIo;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use tokio::net::TcpStream;
+use tokio::sync::{mpsc, watch};
+use tokio::task::AbortHandle;
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use yai_core::{CoreClient, CoreError, SessionError};
+use yai_protocol::*;
+
+use crate::token::{Token, random};
+
+/// How long the server may take to answer that it is there.
+const HELLO: Duration = Duration::from_secs(10);
+
+#[derive(Debug, thiserror::Error)]
+pub enum ConnectError {
+    #[error("the address must be http://127.0.0.1:<port>")]
+    Url,
+    #[error("there is no token for a server on this port")]
+    NoToken,
+    #[error("what answers on this port does not know the token")]
+    Untrusted,
+    #[error("the server did not answer: {0}")]
+    Unreachable(String),
+}
+
+/// Cheap to clone; clones share the streams being opened.
+#[derive(Clone)]
+pub struct Remote {
+    addr: SocketAddr,
+    token: Token,
+    /// Event streams still being opened, by session.
+    opening: Arc<Mutex<HashMap<SessionId, Vec<watch::Receiver<bool>>>>>,
+}
+
+/// The port of an address of this machine. The token goes nowhere else.
+fn port_of(url: &str) -> Option<u16> {
+    let rest = url.strip_prefix("http://")?;
+    let rest = rest.strip_suffix('/').unwrap_or(rest);
+    let (host, port) = rest.rsplit_once(':')?;
+    let ours = host == "127.0.0.1" || host.eq_ignore_ascii_case("localhost");
+    let digits = !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit());
+    (ours && digits).then(|| port.parse().ok()).flatten()
+}
+
+/// A session id as one segment of a path, whatever it holds.
+fn segment(id: &SessionId) -> String {
+    id.0.bytes()
+        .map(|b| match b {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' => char::from(b).to_string(),
+            b => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+fn lost(error: impl std::fmt::Display) -> CoreError {
+    CoreError::Remote(format!("lost the server: {error}"))
+}
+
+/// The server's refusal as the error the core would have given.
+fn error_of(refusal: ApiError) -> CoreError {
+    let ApiError { code, message } = refusal;
+    match code.as_str() {
+        "unknown_session" => CoreError::UnknownSession,
+        "busy" => CoreError::Busy,
+        "in_use" => CoreError::Session(SessionError::InUse),
+        "no_such_approval" => CoreError::NoSuchApproval,
+        "no_such_question" => CoreError::NoSuchQuestion,
+        "invalid_answer" => CoreError::InvalidAnswer(message),
+        "full_access_disabled" => CoreError::FullAccessDisabled,
+        "invalid_rule" => CoreError::Rule(message),
+        "project" => CoreError::Project(message),
+        "turn" => CoreError::Turn(message),
+        _ => CoreError::Remote(message),
+    }
+}
+
+/// Ends the connection with the request: that is how the server learns that
+/// nobody waits for the answer any more.
+struct Hangup(AbortHandle);
+
+impl Drop for Hangup {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+impl Remote {
+    /// Finds the token of the server at `url` under `home` and checks that it
+    /// answers.
+    pub async fn connect(url: &str, home: &Path) -> Result<Self, ConnectError> {
+        let port = port_of(url).ok_or(ConnectError::Url)?;
+        let token = Token::read(home, port).map_err(|_| ConnectError::NoToken)?;
+        let remote = Self {
+            addr: (Ipv4Addr::LOCALHOST, port).into(),
+            token,
+            opening: Arc::default(),
+        };
+        let hello = async {
+            remote.verify().await?;
+            remote
+                .health()
+                .await
+                .map_err(|e| ConnectError::Unreachable(e.to_string()))
+        };
+        match tokio::time::timeout(HELLO, hello).await {
+            Ok(Ok(_)) => Ok(remote),
+            Ok(Err(error)) => Err(error),
+            Err(_) => Err(ConnectError::Unreachable("timed out".into())),
+        }
+    }
+
+    /// The server proves it has the token before being shown it: after one was
+    /// killed, its port may be anyone's.
+    async fn verify(&self) -> Result<(), ConnectError> {
+        let unreachable = |e: CoreError| ConnectError::Unreachable(e.to_string());
+        let nonce = random().map_err(|e| ConnectError::Unreachable(e.to_string()))?;
+        let path = format!("/api/handshake?nonce={nonce}");
+        let bytes = self
+            .exchange(Method::GET, path, Vec::new(), false)
+            .await
+            .map_err(unreachable)?;
+        let answer = serde_json::from_slice::<HandshakeResponse>(&bytes);
+        let proven = answer.is_ok_and(|a| self.token.proves(self.addr.port(), &nonce, &a.proof));
+        proven.then_some(()).ok_or(ConnectError::Untrusted)
+    }
+
+    pub async fn health(&self) -> Result<Health, CoreError> {
+        self.get("/api/health".into()).await
+    }
+
+    fn bearer(&self) -> String {
+        format!("Bearer {}", self.token.reveal())
+    }
+
+    /// One request on a connection of its own; the body of a success.
+    async fn call(&self, method: Method, path: String, body: Vec<u8>) -> Result<Bytes, CoreError> {
+        self.exchange(method, path, body, true).await
+    }
+
+    async fn exchange(
+        &self,
+        method: Method,
+        path: String,
+        body: Vec<u8>,
+        with_token: bool,
+    ) -> Result<Bytes, CoreError> {
+        let stream = TcpStream::connect(self.addr).await.map_err(lost)?;
+        let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
+            .await
+            .map_err(lost)?;
+        let connection = tokio::spawn(async move {
+            // What goes wrong here also fails the request.
+            let _ = connection.await;
+        });
+        let _hangup = Hangup(connection.abort_handle());
+        let mut request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::HOST, self.addr.to_string())
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Full::new(Bytes::from(body)))
+            .map_err(lost)?;
+        if with_token {
+            let value = self.bearer().parse().map_err(lost)?;
+            request.headers_mut().insert(header::AUTHORIZATION, value);
+        }
+        let response = sender.send_request(request).await.map_err(lost)?;
+        let status = response.status();
+        let bytes = response.into_body().collect().await.map_err(lost)?;
+        let bytes = bytes.to_bytes();
+        if status.is_success() {
+            return Ok(bytes);
+        }
+        Err(match serde_json::from_slice(&bytes) {
+            Ok(refusal) => error_of(refusal),
+            Err(_) => CoreError::Remote(format!("the server answered {status}")),
+        })
+    }
+
+    async fn get<T: DeserializeOwned>(&self, path: String) -> Result<T, CoreError> {
+        let bytes = self.call(Method::GET, path, Vec::new()).await?;
+        serde_json::from_slice(&bytes).map_err(lost)
+    }
+
+    async fn post<T: DeserializeOwned>(
+        &self,
+        path: String,
+        body: &impl Serialize,
+    ) -> Result<T, CoreError> {
+        let body = serde_json::to_vec(body).map_err(lost)?;
+        let bytes = self.call(Method::POST, path, body).await?;
+        serde_json::from_slice(&bytes).map_err(lost)
+    }
+
+    /// For what answers with no body.
+    async fn tell(
+        &self,
+        method: Method,
+        path: String,
+        body: &impl Serialize,
+    ) -> Result<(), CoreError> {
+        let body = serde_json::to_vec(body).map_err(lost)?;
+        self.call(method, path, body).await.map(|_| ())
+    }
+
+    fn opening(&self) -> MutexGuard<'_, HashMap<SessionId, Vec<watch::Receiver<bool>>>> {
+        self.opening.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Waits until the streams asked for are open: what happens next must not
+    /// be missed, as in process.
+    async fn subscribed(&self, id: &SessionId) {
+        let waiting = match self.opening().get_mut(id) {
+            // Kept there until open: a caller may give up while waiting.
+            Some(opening) => {
+                opening.retain(|ready| !*ready.borrow() && ready.has_changed().is_ok());
+                opening.clone()
+            }
+            None => return,
+        };
+        for mut ready in waiting {
+            // A stream that failed to open says so through itself.
+            let _ = ready.wait_for(|ready| *ready).await;
+        }
+    }
+
+    fn path(id: &SessionId, what: &str) -> String {
+        format!("/api/sessions/{}/{what}", segment(id))
+    }
+}
+
+/// Reads the event stream into `events` until either side goes away.
+async fn listen(
+    addr: SocketAddr,
+    bearer: String,
+    path: String,
+    events: mpsc::UnboundedSender<Event>,
+    ready: watch::Sender<bool>,
+) {
+    let lost = |why: String| Event::Error {
+        message: format!("lost the server: {why}"),
+    };
+    let open = async {
+        let mut request = format!("ws://{addr}{path}")
+            .into_client_request()
+            .map_err(|e| e.to_string())?;
+        let value = bearer.parse().map_err(|_| "invalid token".to_owned())?;
+        request.headers_mut().insert(header::AUTHORIZATION, value);
+        let stream = TcpStream::connect(addr).await.map_err(|e| e.to_string())?;
+        tokio_tungstenite::client_async(request, stream)
+            .await
+            .map_err(|e| e.to_string())
+    };
+    let mut socket = tokio::select! {
+        opened = open => match opened {
+            Ok((socket, _)) => socket,
+            Err(why) => {
+                let _ = events.send(lost(why));
+                return;
+            }
+        },
+        () = events.closed() => return,
+    };
+    ready.send_replace(true);
+    loop {
+        let message = tokio::select! {
+            message = socket.next() => message,
+            () = events.closed() => return,
+        };
+        match message {
+            Some(Ok(Message::Text(text))) => {
+                let event = serde_json::from_str(&text);
+                let event = event.unwrap_or_else(|e| lost(format!("unreadable event: {e}")));
+                if events.send(event).is_err() {
+                    return;
+                }
+            }
+            // The server says there is nothing more.
+            Some(Ok(Message::Close(_))) => return,
+            Some(Ok(_)) => {}
+            Some(Err(error)) => {
+                let _ = events.send(lost(error.to_string()));
+                return;
+            }
+            None => {
+                let _ = events.send(lost("the connection ended".into()));
+                return;
+            }
+        }
+    }
+}
+
+#[async_trait]
+impl CoreClient for Remote {
+    async fn start_session(&self, opts: SessionOpts) -> Result<SessionId, CoreError> {
+        let started: SessionRef = self.post("/api/sessions".into(), &opts).await?;
+        Ok(started.id)
+    }
+
+    async fn resume_session(
+        &self,
+        id: SessionId,
+        opts: SessionOpts,
+    ) -> Result<SessionId, CoreError> {
+        let resumed: SessionRef = self.post(Self::path(&id, "resume"), &opts).await?;
+        Ok(resumed.id)
+    }
+
+    async fn sessions(&self) -> Result<Vec<Session>, CoreError> {
+        self.get("/api/sessions".into()).await
+    }
+
+    async fn send(&self, id: SessionId, input: UserInput) -> Result<(), CoreError> {
+        self.subscribed(&id).await;
+        self.tell(Method::POST, Self::path(&id, "messages"), &input)
+            .await
+    }
+
+    fn events(&self, id: SessionId) -> BoxStream<'static, Event> {
+        let (sender, receiver) = mpsc::unbounded_channel();
+        let (ready, waiting) = watch::channel(false);
+        let path = Self::path(&id, "events");
+        self.opening().entry(id).or_default().push(waiting);
+        tokio::spawn(listen(self.addr, self.bearer(), path, sender, ready));
+        stream::unfold(receiver, |mut receiver| async move {
+            receiver.recv().await.map(|event| (event, receiver))
+        })
+        .boxed()
+    }
+
+    async fn respond_approval(
+        &self,
+        id: SessionId,
+        request: ApprovalId,
+        decision: Decision,
+    ) -> Result<(), CoreError> {
+        self.subscribed(&id).await;
+        let body = ApprovalResponse {
+            request_id: request,
+            decision,
+        };
+        self.tell(Method::POST, Self::path(&id, "approvals"), &body)
+            .await
+    }
+
+    async fn respond_question(
+        &self,
+        id: SessionId,
+        question: QuestionId,
+        answers: BTreeMap<String, Answer>,
+    ) -> Result<(), CoreError> {
+        self.subscribed(&id).await;
+        let body = QuestionResponse {
+            question_id: question,
+            answers,
+        };
+        self.tell(Method::POST, Self::path(&id, "questions"), &body)
+            .await
+    }
+
+    async fn set_mode(&self, id: SessionId, mode: PermissionMode) -> Result<(), CoreError> {
+        let body = SetModeRequest { mode };
+        self.tell(Method::PUT, Self::path(&id, "mode"), &body).await
+    }
+
+    async fn suggest(
+        &self,
+        id: SessionId,
+        max_tokens: u32,
+        forced: bool,
+    ) -> Result<Option<String>, CoreError> {
+        let body = SuggestRequest { max_tokens, forced };
+        let answer: SuggestResponse = self.post(Self::path(&id, "suggest"), &body).await?;
+        Ok(answer.suggestion)
+    }
+
+    async fn compact(&self, id: SessionId) -> Result<Option<(u32, u32)>, CoreError> {
+        self.subscribed(&id).await;
+        let answer: CompactResponse = self.post(Self::path(&id, "compact"), &()).await?;
+        Ok(answer.sizes.map(|s| (s.before_tokens, s.after_tokens)))
+    }
+
+    async fn context_use(&self, id: SessionId) -> Result<ContextUse, CoreError> {
+        self.get(Self::path(&id, "context")).await
+    }
+
+    async fn files(&self, id: SessionId) -> Result<Vec<String>, CoreError> {
+        let answer: FilesResponse = self.get(Self::path(&id, "files")).await?;
+        Ok(answer.files)
+    }
+
+    async fn shell(&self, id: SessionId, command: String) -> Result<ToolResult, CoreError> {
+        let body = ShellRequest { command };
+        self.post(Self::path(&id, "shell"), &body).await
+    }
+
+    async fn memory(&self, id: SessionId) -> Result<String, CoreError> {
+        let answer: TextBody = self.get(Self::path(&id, "memory")).await?;
+        Ok(answer.text)
+    }
+
+    async fn agents(&self, id: SessionId) -> Result<String, CoreError> {
+        let answer: TextBody = self.get(Self::path(&id, "agents")).await?;
+        Ok(answer.text)
+    }
+
+    async fn mcp(&self, id: SessionId) -> Result<String, CoreError> {
+        let answer: TextBody = self.get(Self::path(&id, "mcp")).await?;
+        Ok(answer.text)
+    }
+
+    async fn remember(&self, id: SessionId, text: String) -> Result<(), CoreError> {
+        let body = TextBody { text };
+        self.tell(Method::POST, Self::path(&id, "memory"), &body)
+            .await
+    }
+
+    async fn turns(&self, id: SessionId) -> Result<Vec<PastTurn>, CoreError> {
+        self.get(Self::path(&id, "turns")).await
+    }
+
+    async fn rewind(
+        &self,
+        id: SessionId,
+        index: usize,
+        restore: bool,
+    ) -> Result<String, CoreError> {
+        let body = RewindRequest {
+            index: u32::try_from(index).unwrap_or(u32::MAX),
+            restore,
+        };
+        let answer: TextBody = self.post(Self::path(&id, "rewind"), &body).await?;
+        Ok(answer.text)
+    }
+
+    async fn interrupt(&self, id: SessionId) -> Result<(), CoreError> {
+        self.subscribed(&id).await;
+        self.tell(Method::POST, Self::path(&id, "interrupt"), &())
+            .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_loopback_addresses_give_a_port() {
+        assert_eq!(port_of("http://127.0.0.1:80/"), Some(80));
+        assert_eq!(port_of("http://localhost:7"), Some(7));
+        for url in [
+            "http://[::1]:7",
+            "http://127.0.0.1:+7",
+            "127.0.0.1:7",
+            "http://127.0.0.1:",
+        ] {
+            assert_eq!(port_of(url), None, "{url}");
+        }
+    }
+}

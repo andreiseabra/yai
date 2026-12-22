@@ -52,8 +52,7 @@ fn help_is_in_portuguese_unless_english_is_asked_for() {
 #[test]
 fn what_is_not_ready_says_so_instead_of_doing_something_else() {
     for args in [
-        &["serve"][..],
-        &["--connect", "http://x", "hw"],
+        &["--connect", "http://x", "hw"][..],
         &["--permission-mode", "plan", "hw"],
     ] {
         let output = yai(args, &[]);

@@ -3,6 +3,9 @@
 //! These are the wire types used between the core, the server and every client.
 //! Running `cargo test -p yai-protocol` regenerates their TypeScript bindings.
 
+mod api;
+pub use api::*;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ts_rs::TS;

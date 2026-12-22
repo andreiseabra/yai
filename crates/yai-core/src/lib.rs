@@ -37,14 +37,14 @@ use yai_protocol::{
 };
 
 pub use client::{CoreClient, InProcess};
-pub use compact::ContextUse;
-pub use input::{Attachment, Existing, PastTurn};
+pub use input::{Attachment, Existing};
 pub use local::{
     LocalModel, LocalOptions, Tuning, calibration_candidates, fastest, has_model, pick_model,
     save_tuning,
 };
 pub use sessions::SessionError;
 pub use yai_inference::ChatChunk;
+pub use yai_protocol::{ContextUse, PastTurn};
 
 #[derive(Debug, thiserror::Error)]
 pub enum CoreError {
@@ -66,6 +66,9 @@ pub enum CoreError {
     Rule(String),
     #[error("could not open the project: {0}")]
     Project(String),
+    /// Said by a server, or about reaching it.
+    #[error("{0}")]
+    Remote(String),
     #[error("the model failed: {0}")]
     Turn(String),
     #[error("no model installed; the one for this machine is {suggested}")]
@@ -482,7 +485,10 @@ impl Core {
             .resuming
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        if self.inner.with(&id, |_| ()).is_ok() {
+        if let Ok(project) = self.inner.with(&id, |session| session.project.clone()) {
+            if let Some(project) = project {
+                self.reopen(&id, &project, opts)?;
+            }
             return Ok(id);
         }
         let home = self.home()?;
@@ -522,6 +528,31 @@ impl Core {
         Ok(self.open_session(session, Some(id)))
     }
 
+    /// A session still open takes the mode and rules of whoever picks it up
+    /// now: what an earlier caller allowed does not carry over.
+    fn reopen(
+        &self,
+        id: &SessionId,
+        current: &agent::Project,
+        opts: SessionOpts,
+    ) -> Result<(), CoreError> {
+        let opts = SessionOpts {
+            workspace: current.root().to_string_lossy().into_owned(),
+            language: current.language(),
+            ..opts
+        };
+        let mut project = agent::Project::open(&opts, Some(self.home()?))?;
+        project.as_session(id);
+        self.inner.with(id, |session| {
+            // The running turn keeps the permissions it started with.
+            if session.turn.is_some() {
+                return Err(CoreError::Busy);
+            }
+            session.project = Some(Arc::new(project));
+            Ok(())
+        })?
+    }
+
     /// Saved sessions, the most recently used first.
     fn saved_sessions(&self) -> Result<Vec<yai_protocol::Session>, CoreError> {
         Ok(sessions::list(self.home()?)?)
@@ -548,6 +579,18 @@ impl Core {
             .entry(id.clone())
             .or_insert(session);
         id
+    }
+
+    /// Stops a running turn nobody is watching. A question waits for whoever
+    /// comes back.
+    pub fn abandon(&self, id: &SessionId) {
+        let running = self
+            .inner
+            .with(id, |s| s.turn.is_some() && s.question.is_none());
+        if running.unwrap_or(false) {
+            // The session was there a moment ago.
+            let _ = self.interrupt(id);
+        }
     }
 
     fn subscribe(&self, id: &SessionId) -> mpsc::UnboundedReceiver<Event> {

@@ -101,6 +101,26 @@ Política padrão do sandbox (modo Manual em diante):
 
 Etapas: modos e regras básicos + confinamento de caminho na Etapa 01 (tarefas 01.4–01.5); sandbox de SO, modos Automático/Não perguntar, política e auditoria na Etapa 04.
 
+### 4.1 O token do `yai-server`
+
+Quem tem o token de `yai serve` conduz o agente, **inclusive aprovando os próprios pedidos**. **O isolamento do token depende do sandbox**: não há outra barreira entre um programa que roda como o usuário e o arquivo.
+
+| Proteção | Onde vale |
+|---|---|
+| Ferramentas de arquivo e busca não abrem `<yai>/server-auth/` | todos os SOs |
+| Ferramentas MCP com argumento que leve a essa pasta, ou a uma pasta que a contenha, são negadas antes de qualquer regra `allow` | todos os SOs |
+| Comandos isolados não leem a pasta, mesmo movendo uma pasta acima dela | macOS e Linux com bubblewrap |
+| Comandos isolados não conectam às portas com token, mesmo que o tenham obtido por outro caminho | **só macOS** |
+| O cliente só envia o token depois de o servidor provar que o conhece (HMAC de um nonce) | todos os SOs |
+
+Limitações conhecidas:
+- Comandos sem sandbox (Windows, Linux sem bubblewrap, `unsandboxed` aprovado, Acesso total), hooks e servidores MCP rodam como o usuário e podem ler o arquivo.
+- No Linux o sandbox compartilha a rede: um comando que obtenha o token alcança o servidor.
+- As portas são lidas quando o comando começa: um servidor iniciado depois não é bloqueado para ele.
+- O sandbox esconde só a pasta do próprio `YAI_HOME` e `~/.yai`. O token de um servidor com outro `YAI_HOME` fica legível.
+- A negação por argumento MCP olha caminhos escritos nos argumentos; não vê o que o servidor MCP faz por conta própria.
+- No Windows o arquivo depende das permissões do perfil do usuário, então `yai serve` não inicia com `YAI_HOME` fora dele.
+
 ## 5. Ações que nenhum modo aprova sozinho
 
 Mesmo em **Automático**, estas ações pedem confirmação explícita (e em **Acesso total**, ainda são registradas com destaque):

@@ -550,3 +550,46 @@ fn installing_skills_is_always_asked() {
     }
     check(&p, Auto, shell("yai skills list"), Allow);
 }
+
+#[test]
+fn no_rule_or_mode_hands_the_servers_token_to_an_mcp_tool() {
+    let base = std::env::temp_dir().join(format!("yai-mcp-token-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let (root, yai) = (base.join("project"), base.join("yai"));
+    fs::create_dir_all(&root).expect("dir");
+    fs::create_dir_all(yai.join("server-auth")).expect("dir");
+    fs::write(yai.join("server-auth/7.token"), "t").expect("token");
+    let mut permissions = Permissions::load(&root, &yai).expect("load");
+    permissions.add(Allow, "Mcp(fs)").expect("rule");
+    let home = std::env::home_dir().expect("home");
+    let text = |path: PathBuf| path.to_string_lossy().into_owned();
+    let token = text(yai.join("server-auth/7.token"));
+    for args in [
+        json!({ "path": token }),
+        json!({ "path": text(yai.join("server-auth")) }),
+        json!({ "path": text(yai.clone()) }),
+        json!({ "path": text(base.clone()) }),
+        json!({ "path": "/" }),
+        json!({ "path": "../yai/server-auth/7.token" }),
+        json!({ "path": "../yai/SERVER-AUTH/7.token" }),
+        json!({ "uri": format!("file://{token}") }),
+        json!({ "options": { "paths": ["a.rs", "../yai"] } }),
+        json!({ "path": text(home.join(".yai/server-auth/7.token")) }),
+        json!({ "path": "~/.yai" }),
+        json!({ "path": "~" }),
+    ] {
+        for mode in [Manual, Auto, DontAsk, FullAccess] {
+            let decision = permissions.decide(mode, "mcp__fs__read", &args);
+            assert_eq!(decision, Deny, "{mode:?} {args}");
+        }
+    }
+    for args in [
+        json!({ "path": "src/main.rs" }),
+        json!({ "path": "." }),
+        json!({ "query": "what is a server-auth token?", "limit": 3 }),
+        json!({ "text": "" }),
+    ] {
+        let decision = permissions.decide(Manual, "mcp__fs__read", &args);
+        assert_eq!(decision, Allow, "{args}");
+    }
+}

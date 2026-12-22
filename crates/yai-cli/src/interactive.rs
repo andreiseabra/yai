@@ -2,21 +2,22 @@
 
 use std::io::{BufRead, Write};
 use std::io::{IsTerminal, stdin, stdout};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use yai_core::permissions;
 
 use yai_cli::tui;
 use yai_core::config::Config;
-use yai_core::{Core, InProcess, LocalOptions};
+use yai_core::{Core, CoreClient, InProcess, LocalOptions};
 use yai_protocol::{Language, OnQuestion, PermissionMode, SessionOpts};
 use yai_runtime::profiles::Catalog;
 
-use crate::models;
+use crate::{connect, models};
 
 pub fn run(
     first: Option<String>,
     plain: bool,
+    connect: Option<&str>,
     config: &Config,
     rules: (Vec<String>, Vec<String>),
     language: Language,
@@ -63,54 +64,35 @@ pub fn run(
     // A screen redrawn in place needs a terminal that can do it.
     let dumb = std::env::var_os("TERM").is_some_and(|term| term == "dumb");
     let plain = plain || dumb || !stdin().is_terminal() || !stdout().is_terminal();
-    // The interface opens first. With nothing to load, the load itself says why.
-    let later = !plain && yai_core::has_model(&home, config.model.as_deref());
-    let options = LocalOptions {
-        home,
-        model: config.model.clone(),
-        guard: vec![guard.into(), "__guard".into()],
-        tuning: None,
-    };
-    let core = if later {
-        Core::local_in_background(options, crate::chat::describe)
-    } else {
-        eprintln!(
-            "{}",
-            match language {
-                Language::PtBr => "Carregando o modelo…",
-                Language::En => "Loading the model…",
-            }
-        );
-        match Core::local(options) {
-            Ok(core) => core,
-            Err(error) => return fail(crate::chat::describe(error)),
+    // In process, or a server that is already running.
+    let mut local = None;
+    let (client, status): (Box<dyn CoreClient>, Box<dyn Fn() -> tui::run::Status>) = match connect {
+        Some(url) => {
+            let remote = match runtime.block_on(connect::open(url, &home, language)) {
+                Ok(remote) => remote,
+                Err((code, message)) => {
+                    eprintln!("{message}");
+                    return ExitCode::from(code);
+                }
+            };
+            let (remote, status) = connect::watch(&runtime, remote);
+            (Box::new(remote), Box::new(status))
+        }
+        None => {
+            let core = match start(home, guard, plain, config, language) {
+                Ok(core) => core,
+                Err(message) => return fail(message),
+            };
+            local = Some(core.clone());
+            (Box::new(InProcess(core.clone())), Box::new(status_of(core)))
         }
     };
-    let watched = core.clone();
-    let status = move || {
-        let model = watched.model();
-        let name = model.map(|model| {
-            let entry = Catalog::builtin()
-                .ok()
-                .and_then(|catalog| catalog.model(&model.id).map(|m| m.display_name.clone()));
-            entry.unwrap_or_else(|| model.id.clone())
-        });
-        let failed = watched.load_error();
-        tui::run::Status {
-            name: name.unwrap_or_default(),
-            window: model.map(|model| model.context),
-            ready: model.is_some_and(|model| model.url().is_some()),
-            loading: model.is_none() && failed.is_none(),
-            failed: failed.map(str::to_owned),
-        }
-    };
-    let client = InProcess(core);
     let result = runtime.block_on(async {
         if plain {
             let input = stdin().lock();
             let by_hand = stdin().is_terminal();
             tui::plain::run(
-                &client,
+                client.as_ref(),
                 language,
                 first,
                 opts,
@@ -124,14 +106,66 @@ pub fn run(
                 on_question: OnQuestion::Ask,
                 ..opts
             };
-            tui::run::run(&client, language, first, opts, &status, config.suggestions).await
+            let client = client.as_ref();
+            tui::run::run(client, language, first, opts, &status, config.suggestions).await
         }
     });
     // While the server is still up: reopening the session skips the prefill.
-    runtime.block_on(client.0.save_cache());
+    if let Some(core) = local {
+        runtime.block_on(core.save_cache());
+    }
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => fail(error.to_string()),
+    }
+}
+
+/// Loads the model in this process.
+fn start(
+    home: PathBuf,
+    guard: PathBuf,
+    plain: bool,
+    config: &Config,
+    language: Language,
+) -> Result<Core, String> {
+    // The interface opens first. With nothing to load, the load itself says why.
+    let later = !plain && yai_core::has_model(&home, config.model.as_deref());
+    let options = LocalOptions {
+        home,
+        model: config.model.clone(),
+        guard: vec![guard.into(), "__guard".into()],
+        tuning: None,
+    };
+    if later {
+        return Ok(Core::local_in_background(options, crate::chat::describe));
+    }
+    eprintln!(
+        "{}",
+        match language {
+            Language::PtBr => "Carregando o modelo…",
+            Language::En => "Loading the model…",
+        }
+    );
+    Core::local(options).map_err(crate::chat::describe)
+}
+
+fn status_of(core: Core) -> impl Fn() -> tui::run::Status {
+    move || {
+        let model = core.model();
+        let name = model.map(|model| {
+            let entry = Catalog::builtin()
+                .ok()
+                .and_then(|catalog| catalog.model(&model.id).map(|m| m.display_name.clone()));
+            entry.unwrap_or_else(|| model.id.clone())
+        });
+        let failed = core.load_error();
+        tui::run::Status {
+            name: name.unwrap_or_default(),
+            window: model.map(|model| model.context),
+            ready: model.is_some_and(|model| model.url().is_some()),
+            loading: model.is_none() && failed.is_none(),
+            failed: failed.map(str::to_owned),
+        }
     }
 }
 

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::json;
-use yai_protocol::{SessionId, ToolCall, ToolCallId, ToolResult};
+use yai_protocol::{PastTurn, SessionId, ToolCall, ToolCallId, ToolResult};
 
 use crate::{Core, CoreError, Inner, Session, agent};
 
@@ -35,15 +35,6 @@ pub enum Existing {
     Text(String),
     /// There, but not to be shown: denied, too large or not text.
     Hidden,
-}
-
-/// A message of the user that can be gone back to.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PastTurn {
-    /// As typed, without what was attached to it.
-    pub text: String,
-    /// Files changed since it was sent.
-    pub files: Vec<String>,
 }
 
 /// Where the conversation and the files were when a message was sent.

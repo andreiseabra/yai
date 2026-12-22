@@ -11,7 +11,7 @@ use yai_core::config::Config;
 use yai_core::{Core, InProcess, LocalOptions};
 use yai_protocol::{Language, OnQuestion, PermissionMode, SessionOpts};
 
-use crate::models;
+use crate::{connect, models};
 
 /// Beyond this, the request should name a file instead.
 const MAX_STDIN: u64 = 10 * 1024 * 1024;
@@ -165,7 +165,7 @@ fn leave_on_second_signal() {
 }
 
 /// Ends with 130 on Ctrl+C and 143 when asked to terminate.
-async fn signal() -> u8 {
+pub(crate) async fn signal() -> u8 {
     #[cfg(unix)]
     {
         use tokio::signal::unix::{SignalKind, signal};
@@ -205,6 +205,23 @@ pub fn run(sub: &ArgMatches, global: &ArgMatches, config: &Config, language: Lan
         Ok(runtime) => runtime,
         Err(error) => return fail(exec::FAILED, error.to_string()),
     };
+    if let Some(url) = global.get_one::<String>("connect") {
+        let remote = match runtime.block_on(connect::open(url, &home, language)) {
+            Ok(remote) => remote,
+            Err((code, message)) => return fail(code, message),
+        };
+        // The same exit code as a model that does not load here.
+        if let Ok(yai_protocol::Health {
+            error: Some(error), ..
+        }) = runtime.block_on(remote.health())
+        {
+            return fail(exec::UNAVAILABLE, error);
+        }
+        leave_on_second_signal();
+        let (out, err) = (&mut std::io::stdout(), &mut std::io::stderr());
+        let code = runtime.block_on(exec::run(&remote, options, out, err, signal()));
+        return ExitCode::from(code);
+    }
     let core = match Core::local(LocalOptions {
         home,
         model: config.model.clone(),

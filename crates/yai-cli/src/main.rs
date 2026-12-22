@@ -6,6 +6,7 @@ mod bench;
 mod chat;
 mod cli;
 mod config;
+mod connect;
 mod doctor;
 mod eval;
 mod headless;
@@ -13,6 +14,7 @@ mod interactive;
 mod mcp;
 mod mcp_serve;
 mod models;
+mod serve;
 mod server;
 mod skills;
 mod update;
@@ -117,11 +119,11 @@ fn dispatch(matches: &ArgMatches, language: Language) -> ExitCode {
         .unwrap_or(matches);
     for name in cli::NOT_YET {
         let followed = match matches.subcommand_name() {
-            Some("exec") => headless::follows(name),
+            Some("exec") => name == "connect" || headless::follows(name),
             Some("acp") => name == "permission-mode",
             None => matches!(
                 name,
-                "permission-mode" | "allowed-tools" | "disallowed-tools"
+                "permission-mode" | "allowed-tools" | "disallowed-tools" | "connect"
             ),
             _ => false,
         };
@@ -136,8 +138,23 @@ fn dispatch(matches: &ArgMatches, language: Language) -> ExitCode {
         eprintln!("yai {name}: o pedido não pode vir antes do comando");
         return ExitCode::from(2);
     }
+    if deepest.value_source("connect") == Some(ValueSource::CommandLine)
+        && deepest.value_source("model") == Some(ValueSource::CommandLine)
+    {
+        eprintln!(
+            "{}",
+            match language {
+                Language::PtBr => "--model não vale com --connect: o modelo é o do servidor",
+                Language::En => "--model does not go with --connect: the server has its own",
+            }
+        );
+        return ExitCode::from(2);
+    }
     if deepest.value_source("model") == Some(ValueSource::CommandLine)
-        && !matches!(name, None | Some("acp" | "chat" | "eval" | "exec"))
+        && !matches!(
+            name,
+            None | Some("acp" | "chat" | "eval" | "exec" | "serve")
+        )
     {
         eprintln!("--model não vale para `yai {}`", name.unwrap_or_default());
         return ExitCode::from(2);
@@ -223,6 +240,7 @@ fn dispatch(matches: &ArgMatches, language: Language) -> ExitCode {
             language,
         ),
         Some(("exec", sub)) => headless::run(sub, deepest, &config, language),
+        Some(("serve", _)) => serve::run(&config, language),
         Some(("chat", sub)) => chat::run(config.model.as_deref(), &text(sub, "text")),
         Some(("server", sub)) => match sub.subcommand() {
             Some(("start", m)) => server::run(&["start", &text(m, "id")]),
@@ -236,6 +254,7 @@ fn dispatch(matches: &ArgMatches, language: Language) -> ExitCode {
                 Ok(rules) => interactive::run(
                     matches.get_one::<String>("prompt").cloned(),
                     matches.get_flag("plain"),
+                    matches.get_one::<String>("connect").map(String::as_str),
                     &config,
                     rules,
                     language,

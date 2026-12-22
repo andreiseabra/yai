@@ -18,14 +18,7 @@ pub const NOT_YET: [&str; 10] = [
 ];
 
 /// Commands that exist in the plan and do nothing yet.
-const SOON: [(&str, &str, &str); 2] = [
-    (
-        "serve",
-        "API para o app, o celular e acesso remoto",
-        "API for the app, the phone and remote use",
-    ),
-    ("pair", "Parear o celular", "Pair a phone"),
-];
+const SOON: [(&str, &str, &str); 1] = [("pair", "Parear o celular", "Pair a phone")];
 
 pub fn command(language: Language) -> Command {
     let t = move |pt: &'static str, en: &'static str| match language {
@@ -473,6 +466,13 @@ pub fn command(language: Language) -> Command {
                     )),
             ),
         )
+        .subcommand(sub(
+            "serve",
+            t(
+                "API local para o app e para `--connect`",
+                "Local API for the app and for `--connect`",
+            ),
+        ))
         .subcommand(sub(
             "acp",
             t("Servidor para editores (ACP)", "Server for editors (ACP)"),

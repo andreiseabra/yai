@@ -12,12 +12,17 @@ pub(crate) enum Access {
     Write,
 }
 
+/// Where `yai-server` leaves its token, under Yai's folder: with it, the agent
+/// could approve its own actions.
+pub(crate) const SERVER_AUTH: &str = "server-auth";
+
 /// Folders under the home directory with keys, passwords or browsing data.
 pub(crate) const PRIVATE: &[&str] = &[
     ".ssh",
     ".gnupg",
     ".password-store",
     ".yai/credentials",
+    ".yai/server-auth",
     ".yai/trusted.json",
     ".yai/mcp.json",
     ".yai/checkpoints",
@@ -236,6 +241,10 @@ impl Workspace {
         if cfg!(windows) && relative.to_string_lossy().contains(':') {
             return Err(outside());
         }
+        // Before the rules: it is Yai's, whatever they say.
+        if self.is_server_auth(&real) {
+            return Err(ToolError(format!("{path} belongs to Yai and is protected")));
+        }
         if access == Access::Read && self.is_denied(&real) {
             return Err(ToolError(format!(
                 "reading {path} is denied by a permission rule"
@@ -256,6 +265,14 @@ impl Workspace {
             )));
         }
         Ok(real)
+    }
+
+    /// The server's token, wherever Yai's folder is.
+    pub(crate) fn is_server_auth(&self, real: &Path) -> bool {
+        self.home.as_ref().is_some_and(|home| {
+            let home = canonical(home).unwrap_or_else(|_| home.clone());
+            parts(real).starts_with(&parts(&home.join(SERVER_AUTH)))
+        })
     }
 
     /// Approvals and settings in Yai's own folder.

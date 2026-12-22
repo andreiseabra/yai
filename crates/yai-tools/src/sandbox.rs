@@ -4,6 +4,8 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::confine::SERVER_AUTH;
+
 /// Where build tools keep what they fetched, under the home folder. Narrow on
 /// purpose: a folder with programs that run later would outlive the sandbox.
 const CACHES: &[&str] = &[
@@ -109,7 +111,40 @@ pub(crate) struct Wrapper {
 /// Only this machine is reachable: the proxy, and the servers a test starts.
 const NETWORK: &str = "(deny network*)\n\
     (allow network-bind network-inbound (local ip \"localhost:*\"))\n\
-    (allow network-outbound (remote ip \"localhost:*\"))\n";
+    (allow network* (remote ip \"localhost:*\"))\n";
+
+/// The ports of the servers that left a token in either of Yai's folders. One
+/// started after the command is not among them.
+fn server_ports(home: Option<&Path>, yai: Option<&Path>) -> Vec<u16> {
+    let folders = [
+        yai.map(|yai| yai.join(SERVER_AUTH)),
+        home.map(|home| home.join(".yai").join(SERVER_AUTH)),
+    ];
+    let mut ports: Vec<u16> = folders
+        .into_iter()
+        .flatten()
+        .filter_map(|folder| std::fs::read_dir(folder).ok())
+        .flat_map(|entries| entries.flatten())
+        .filter_map(|entry| {
+            let name = entry.file_name();
+            name.to_str()?.strip_suffix(".token")?.parse().ok()
+        })
+        .collect();
+    ports.sort_unstable();
+    ports.dedup();
+    ports
+}
+
+/// The real location of what may not exist yet: links are followed in the
+/// part that does.
+fn resolved(path: &Path) -> PathBuf {
+    path.ancestors()
+        .find_map(|existing| {
+            let rest = path.strip_prefix(existing).ok()?;
+            Some(existing.canonicalize().ok()?.join(rest))
+        })
+        .unwrap_or_else(|| path.to_owned())
+}
 
 /// `None` where there is no way to isolate here.
 /// Whether commands can be isolated on this system.
@@ -126,6 +161,15 @@ pub(crate) fn wrapper(root: &Path, home: Option<&Path>, yai: Option<&Path>) -> O
         if !open {
             text.push_str(NETWORK);
         }
+        // Last, so that nothing above opens them again: `yai-server` obeys
+        // whoever holds its token, and a command may have got it elsewhere.
+        // It wins because it names a narrower operation than the allow above
+        // (`network*`): between two of the same one, the system kept the allow.
+        for port in server_ports(home, yai) {
+            text.push_str(&format!(
+                "(deny network-outbound (remote ip \"localhost:{port}\"))\n"
+            ));
+        }
         return Some(Wrapper {
             program: "/usr/bin/sandbox-exec".into(),
             args: vec!["-p".into(), text],
@@ -134,6 +178,11 @@ pub(crate) fn wrapper(root: &Path, home: Option<&Path>, yai: Option<&Path>) -> O
         });
     }
     if cfg!(target_os = "linux") {
+        // A mount covers only what exists: a server started after the command
+        // must find its folder already hidden.
+        if let Some(yai) = yai.filter(|yai| yai.is_dir()) {
+            private_folder(&yai.join(SERVER_AUTH));
+        }
         return Some(Wrapper {
             program: bubblewrap()?.to_owned(),
             args: mounts(root, home, yai),
@@ -142,6 +191,14 @@ pub(crate) fn wrapper(root: &Path, home: Option<&Path>, yai: Option<&Path>) -> O
         });
     }
     None
+}
+
+fn private_folder(folder: &Path) {
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    // Already there, or nowhere to make it: the server makes its own.
+    let _ = builder.create(folder);
 }
 
 /// Where `bwrap` is, when it can really make a sandbox here: some systems have
@@ -266,8 +323,13 @@ fn mounts(root: &Path, home: Option<&Path>, yai: Option<&Path>) -> Vec<String> {
         // folder on the way to a protected one is made a mount point too.
         let own = root.join(".yai");
         // Nor may a folder above Yai's own be moved away.
-        let yai_parent = yai
-            .filter(|yai| yai.starts_with(&root))
+        let real_yai = yai.map(resolved);
+        let yai_parent = real_yai
+            .as_deref()
+            .filter(|yai| {
+                let cached = |home: &PathBuf| CACHES.iter().any(|c| yai.starts_with(home.join(c)));
+                yai.starts_with(&root) || home.as_ref().is_some_and(cached)
+            })
             .and_then(Path::parent);
         let mut pinned: Vec<PathBuf> = repositories
             .iter()
@@ -305,7 +367,8 @@ fn mounts(root: &Path, home: Option<&Path>, yai: Option<&Path>) -> Vec<String> {
         .iter()
         .flat_map(|home| [home.join(".docker/run"), home.join(".1password")]);
     let log = yai.iter().flat_map(|yai| LOG.map(|name| yai.join(name)));
-    for path in both(secrets.chain(sockets).chain(log).collect()) {
+    let token = yai.map(|yai| yai.join(SERVER_AUTH));
+    for path in both(secrets.chain(sockets).chain(log).chain(token).collect()) {
         let path = real(&path);
         if path.is_dir() {
             args.extend(["--tmpfs".into(), path.to_string_lossy().into_owned()]);
@@ -338,6 +401,7 @@ pub(crate) fn profile(root: &Path, home: Option<&Path>, yai: Option<&Path>) -> S
         let folder = real(yai);
         hidden.extend(LOG.map(|name| folder.join(name)));
         hidden.extend(LOG.map(|name| yai.join(name)));
+        hidden.extend([folder.join(SERVER_AUTH), yai.join(SERVER_AUTH)]);
     }
     let each = |filter: &str, paths: &[PathBuf]| {
         paths
@@ -358,12 +422,17 @@ pub(crate) fn profile(root: &Path, home: Option<&Path>, yai: Option<&Path>) -> S
         protected.extend(GIT_RUNS.iter().map(|name| git.join(name)));
         pinned.push(git);
     }
-    if let Some(yai) = yai.filter(|yai| yai.starts_with(&root)) {
-        pinned.extend(
-            yai.ancestors()
-                .take_while(|a| *a != root)
-                .map(Path::to_owned),
-        );
+    // The same for Yai's folders wherever they can be moved from: the project,
+    // a temporary folder or a cache, under their real names.
+    let writable_really: Vec<PathBuf> = writable.iter().map(|path| resolved(path)).collect();
+    let folders = [
+        yai.map(Path::to_owned),
+        home.as_ref().map(|h| h.join(".yai")),
+    ];
+    for folder in folders.into_iter().flatten().map(|f| resolved(&f)) {
+        if writable_really.iter().any(|area| folder.starts_with(area)) {
+            pinned.extend(folder.ancestors().map(Path::to_owned));
+        }
     }
     protected.extend(yai.map(Path::to_owned));
 

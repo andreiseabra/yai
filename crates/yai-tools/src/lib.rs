@@ -159,10 +159,13 @@ impl Workspace {
         self
     }
 
+    /// Also what the searches leave out.
     fn is_denied(&self, path: &Path) -> bool {
-        self.denied
-            .as_ref()
-            .is_some_and(|denied| denied(&self.display(path)))
+        self.is_server_auth(path)
+            || self
+                .denied
+                .as_ref()
+                .is_some_and(|denied| denied(&self.display(path)))
     }
 
     /// Records that the model knows the content now in `path`.

@@ -10,8 +10,7 @@ use yai_protocol::{
     SessionOpts, ToolResult, UserInput,
 };
 
-use crate::ContextUse;
-use crate::{Core, CoreError, PastTurn};
+use crate::{ContextUse, Core, CoreError, PastTurn};
 
 #[async_trait]
 pub trait CoreClient: Send + Sync {

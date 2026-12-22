@@ -213,6 +213,36 @@ fn walks_folders(flag: &str) -> bool {
     }
 }
 
+/// A path's components with case folded, as some file systems ignore it.
+fn folded(path: &Path) -> Vec<String> {
+    path.components()
+        .map(|part| part.as_os_str().to_string_lossy().to_lowercase())
+        .collect()
+}
+
+fn percent_decoded(text: &str) -> String {
+    let mut bytes = Vec::with_capacity(text.len());
+    let mut rest = text.as_bytes();
+    while let Some((&first, tail)) = rest.split_first() {
+        let code = (first == b'%')
+            .then(|| tail.get(..2))
+            .flatten()
+            .and_then(|hex| std::str::from_utf8(hex).ok())
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        match code {
+            Some(byte) => {
+                bytes.push(byte);
+                rest = &tail[2..];
+            }
+            None => {
+                bytes.push(first);
+                rest = tail;
+            }
+        }
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
 /// Where `path` leads, following links in the part of it that exists.
 fn real(path: &Path) -> PathBuf {
     let mut existing = path;
@@ -373,7 +403,11 @@ impl Permissions {
     /// A word of a command that stays inside the project and away from keys.
     fn stays_inside(&self, word: &str) -> bool {
         let path = real(&self.root.join(word));
-        is_literal(word) && path.starts_with(real(&self.root)) && !is_private_path(&path)
+        // The server's token, should Yai's folder be inside the project.
+        let token = path
+            .components()
+            .any(|c| c.as_os_str().eq_ignore_ascii_case("server-auth"));
+        is_literal(word) && path.starts_with(real(&self.root)) && !is_private_path(&path) && !token
     }
 
     /// A single command that changes nothing and shows only project files.
@@ -566,6 +600,67 @@ impl Permissions {
         })
     }
 
+    /// Whether any text in `args`, taken as a path, is the folder of the
+    /// server's token, something in it or a folder that holds it.
+    fn reaches_token(&self, args: &Value) -> bool {
+        let home = std::env::home_dir();
+        let folders: Vec<Vec<String>> = [
+            self.user_dir.clone(),
+            home.as_ref().map(|home| home.join(".yai")),
+        ]
+        .into_iter()
+        .flatten()
+        .map(|folder| folded(&real(&folder.join("server-auth"))))
+        .collect();
+        let mut values = vec![args];
+        while let Some(value) = values.pop() {
+            match value {
+                Value::Array(all) => values.extend(all),
+                Value::Object(map) => values.extend(map.values()),
+                Value::String(text) if !text.is_empty() => {
+                    let path = folded(&self.named(text, home.as_deref()));
+                    let touches =
+                        |f: &Vec<String>| f.starts_with(&path) || path.starts_with(f.as_slice());
+                    if folders.iter().any(touches) {
+                        return true;
+                    }
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+
+    /// Where a path or `file:` address written in an argument leads.
+    fn named(&self, text: &str, home: Option<&Path>) -> PathBuf {
+        let text = match text.strip_prefix("file://") {
+            Some(address) => percent_decoded(address),
+            None => text.to_owned(),
+        };
+        let in_home = match text.as_str() {
+            "~" => Some(""),
+            other => other.strip_prefix("~/"),
+        };
+        let path = match (in_home, home) {
+            (Some(rest), Some(home)) => home.join(rest),
+            _ => self.root.join(&text),
+        };
+        // Links first, as the system does; `..` of what does not exist after.
+        path.canonicalize().unwrap_or_else(|_| {
+            let mut tidy = PathBuf::new();
+            for part in path.components() {
+                match part {
+                    Component::ParentDir => {
+                        tidy.pop();
+                    }
+                    Component::CurDir => {}
+                    part => tidy.push(part),
+                }
+            }
+            real(&tidy)
+        })
+    }
+
     /// Deny, then ask, then allow; with no rule, the mode decides.
     pub fn decide(&self, mode: PermissionMode, tool: &str, args: &Value) -> PermissionRule {
         self.judge(mode, tool, args).0
@@ -583,6 +678,11 @@ impl Permissions {
             PermissionMode::DontAsk | PermissionMode::Plan => PermissionRule::Deny,
             _ => PermissionRule::Ask,
         };
+        // Whoever reads the server's token can approve its own actions, and an
+        // MCP server is outside the sandbox: no rule or mode opens this.
+        if tool.starts_with("mcp__") && self.reaches_token(args) {
+            return (PermissionRule::Deny, "the server's token".to_owned());
+        }
         for (action, name) in [(PermissionRule::Deny, "deny"), (PermissionRule::Ask, "ask")] {
             // No rule makes Plan change anything.
             if action == PermissionRule::Ask
