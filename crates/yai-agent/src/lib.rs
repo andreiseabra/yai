@@ -225,7 +225,12 @@ async fn execute<H: Host>(
 const NOBODY: &str = "there is nobody to answer this question";
 
 /// Appends the result of a call and tells the listeners.
-fn answer<H: Host>(host: &H, call: &ToolCall, outcome: Result<String, String>) {
+fn answer<H: Host>(
+    host: &H,
+    call: &ToolCall,
+    outcome: Result<String, String>,
+    diff: Option<String>,
+) {
     let is_error = outcome.is_err();
     let content = outcome.unwrap_or_else(|error| error);
     host.push(Message {
@@ -239,6 +244,7 @@ fn answer<H: Host>(host: &H, call: &ToolCall, outcome: Result<String, String>) {
             call_id: call.id.clone(),
             content,
             is_error,
+            diff,
         },
     });
 }
@@ -289,7 +295,7 @@ pub async fn run_turn<H: Host>(
                     usage.reasoning += used.reasoning;
                 }
                 // Thinking has no event of its own yet.
-                ChatChunk::Reasoning(_) => {}
+                ChatChunk::Reasoning(text) => host.emit(Event::Reasoning { text }),
             }
         }
         if calls.is_empty() {
@@ -333,6 +339,7 @@ pub async fn run_turn<H: Host>(
                         "not run: this same call was made {} times in a row; try a different approach",
                         counts[next]
                     )),
+                    None,
                 );
                 next += 1;
                 continue;
@@ -351,7 +358,11 @@ pub async fn run_turn<H: Host>(
                 return Err(AgentError::Unanswered);
             }
             for (call, outcome) in batch.iter().zip(outcomes) {
-                answer(host, call, outcome);
+                let diff = match reads_only(call) {
+                    true => None,
+                    false => workspace.take_diff(),
+                };
+                answer(host, call, outcome, diff);
             }
             next += together;
         }

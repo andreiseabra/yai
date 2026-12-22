@@ -224,6 +224,10 @@ pub struct ToolResult {
     pub call_id: ToolCallId,
     pub content: String,
     pub is_error: bool,
+    /// What an edit changed, as a unified diff, for the user's screen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub diff: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -284,6 +288,10 @@ pub struct UserInput {
 #[ts(export)]
 pub enum Event {
     Token {
+        text: String,
+    },
+    /// The model thinking, apart from its answer.
+    Reasoning {
         text: String,
     },
     ToolCall {

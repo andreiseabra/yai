@@ -125,6 +125,7 @@ fn events() {
                 call_id: ToolCallId("c1".into()),
                 content: "1: fn main() {}".into(),
                 is_error: false,
+                diff: None,
             },
         },
         json!({"type": "tool_result", "result":

@@ -71,7 +71,7 @@ fn prompts(sub: &ArgMatches, input: String) -> Result<Vec<String>, String> {
 
 /// The parser keeps only one side of the command when a list is split around
 /// it, and a lost `deny` is silent: refuse instead.
-fn rules(global: &ArgMatches, name: &str) -> Result<Vec<String>, String> {
+pub(crate) fn rules(global: &ArgMatches, name: &str) -> Result<Vec<String>, String> {
     let values: Vec<String> = global
         .get_many::<String>(name)
         .into_iter()

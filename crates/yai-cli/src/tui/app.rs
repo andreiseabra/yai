@@ -1,10 +1,14 @@
 //! State of the TUI. It draws nothing and does no I/O: keys and agent events
 //! come in, actions and finished text go out.
 
+use std::collections::VecDeque;
+use std::time::Instant;
+
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use yai_protocol::{Event, Language};
+use yai_protocol::{ApprovalId, Event, Language, PermissionMode, ToolCallId};
 
 use super::markdown::printable;
+use super::tools::{self, Task};
 
 /// A code block longer than this goes out in pieces.
 const MAX_OPEN_LINES: usize = 100;
@@ -15,6 +19,8 @@ pub enum Action {
     Send(String),
     Interrupt,
     Quit,
+    /// There is no approval card yet.
+    Refuse(ApprovalId),
 }
 
 /// Finished text, on its way to the scrollback.
@@ -23,6 +29,37 @@ pub enum Block {
     You(String),
     Answer(String),
     Note(String),
+    Tool {
+        summary: String,
+        output: String,
+        diff: Option<String>,
+        is_error: bool,
+    },
+    Thought {
+        seconds: u64,
+        text: String,
+    },
+    /// The history written out again, everything open.
+    Open(Vec<Block>),
+}
+
+/// What Ctrl+R keeps, in bytes of text.
+const MAX_HISTORY: usize = 1 << 20;
+
+impl Block {
+    fn size(&self) -> usize {
+        match self {
+            Self::You(text) | Self::Answer(text) | Self::Note(text) => text.len(),
+            Self::Tool {
+                summary,
+                output,
+                diff,
+                ..
+            } => summary.len() + output.len() + diff.as_ref().map_or(0, String::len),
+            Self::Thought { text, .. } => text.len(),
+            Self::Open(_) => 0,
+        }
+    }
 }
 
 pub struct App {
@@ -31,10 +68,18 @@ pub struct App {
     /// Byte position in `input`, always on a character boundary.
     cursor: usize,
     pub busy: bool,
+    /// Said on screen while the session asks for no approval.
+    pub warning: Option<&'static str>,
     /// Ctrl+C was pressed once.
     pub leaving: bool,
     pending: String,
     finished: Vec<Block>,
+    history: VecDeque<Block>,
+    kept: usize,
+    /// Calls without a result yet, by id.
+    calls: Vec<(ToolCallId, String)>,
+    pub tasks: Vec<Task>,
+    thought: Option<(Instant, String)>,
 }
 
 impl App {
@@ -44,10 +89,20 @@ impl App {
             input: String::new(),
             cursor: 0,
             busy: false,
+            warning: None,
             leaving: false,
             pending: String::new(),
             finished: Vec::new(),
+            history: VecDeque::new(),
+            kept: 0,
+            calls: Vec::new(),
+            tasks: Vec::new(),
+            thought: None,
         }
+    }
+
+    pub fn set_mode(&mut self, mode: PermissionMode) {
+        self.warning = warning(mode, self.language);
     }
 
     pub fn text<'a>(&self, pt: &'a str, en: &'a str) -> &'a str {
@@ -79,7 +134,7 @@ impl App {
     /// Starts a turn with `text`, as if it had been typed and sent.
     pub fn submit(&mut self, text: String) -> Action {
         self.busy = true;
-        self.finished.push(Block::You(printable(&text)));
+        self.push(Block::You(printable(&text)));
         Action::Send(text)
     }
 
@@ -95,6 +150,13 @@ impl App {
             return Action::None;
         }
         self.leaving = false;
+        if control && key.code == KeyCode::Char('r') {
+            if !self.history.is_empty() {
+                let all = self.history.iter().cloned().collect();
+                self.finished.push(Block::Open(all));
+            }
+            return Action::None;
+        }
         let before = self.input[..self.cursor].chars().next_back();
         let after = self.input[self.cursor..].chars().next();
         let line_start = self.input[..self.cursor].rfind('\n').map_or(0, |i| i + 1);
@@ -159,9 +221,89 @@ impl App {
         Action::None
     }
 
-    pub fn event(&mut self, event: Event) {
+    /// Finished text: to the scrollback now, and to the history.
+    fn push(&mut self, block: Block) {
+        self.kept += block.size();
+        self.history.push_back(block.clone());
+        while self.kept > MAX_HISTORY && self.history.len() > 1 {
+            if let Some(old) = self.history.pop_front() {
+                self.kept -= old.size();
+            }
+        }
+        self.finished.push(block);
+    }
+
+    /// The thinking is over when anything else arrives.
+    fn end_thought(&mut self) {
+        if let Some((since, text)) = self.thought.take() {
+            let seconds = since.elapsed().as_secs();
+            self.push(Block::Thought {
+                seconds,
+                text: printable(&text),
+            });
+        }
+    }
+
+    /// What is written so far goes out before something else is shown.
+    fn end_text(&mut self) {
+        self.end_thought();
+        if !self.pending.trim().is_empty() {
+            let rest = std::mem::take(&mut self.pending);
+            self.push(Block::Answer(rest));
+        }
+        self.pending.clear();
+    }
+
+    pub fn event(&mut self, event: Event) -> Action {
         match event {
+            Event::Reasoning { text } => {
+                let (_, all) = self
+                    .thought
+                    .get_or_insert_with(|| (Instant::now(), String::new()));
+                if all.len() < MAX_HISTORY {
+                    all.push_str(&text);
+                }
+            }
+            Event::ToolCall { call } => {
+                self.end_text();
+                if call.name == "todo_write"
+                    && let Some(tasks) = tools::tasks(&call)
+                {
+                    self.tasks = tasks;
+                }
+                let summary = tools::summary(&call, self.language);
+                self.calls.push((call.id, summary));
+            }
+            Event::ToolResult { result } => {
+                let found = self.calls.iter().position(|(id, _)| *id == result.call_id);
+                let summary = found.map_or_else(String::new, |i| self.calls.remove(i).1);
+                self.push(Block::Tool {
+                    summary,
+                    output: printable(&result.content),
+                    diff: result.diff.as_deref().map(printable),
+                    is_error: result.is_error,
+                });
+            }
+            Event::ApprovalNeeded { request } => {
+                let what = tools::summary(&request.call, self.language);
+                let why = self.text(
+                    "precisa de aprovação, e o cartão ainda não existe (em breve). Para liberar \
+                     edições: --permission-mode acceptEdits",
+                    "needs approval, and the card does not exist yet (coming soon). To allow \
+                     edits: --permission-mode acceptEdits",
+                );
+                let note = format!("{what}: {why}");
+                self.push(Block::Note(note));
+                return Action::Refuse(request.id);
+            }
+            Event::PermissionDenied { call } => {
+                let what = tools::summary(&call, self.language);
+                let why = self.text("negado pelas permissões", "denied by the permissions");
+                let note = format!("{what}: {why}");
+                self.push(Block::Note(note));
+            }
             Event::Token { text } => {
+                self.end_thought();
                 self.pending.push_str(&text);
                 self.commit_complete();
             }
@@ -172,30 +314,27 @@ impl App {
                         "(resposta cortada no limite de tokens)",
                         "(answer cut at the token limit)",
                     );
-                    self.finished.push(Block::Note(note.to_owned()));
+                    self.push(Block::Note(note.to_owned()));
                 }
             }
             Event::Interrupted => {
                 self.end_turn();
                 let note = self.text("interrompido", "interrupted").to_owned();
-                self.finished.push(Block::Note(note));
+                self.push(Block::Note(note));
             }
             Event::Error { message } => {
                 self.end_turn();
-                self.finished
-                    .push(Block::Note(format!("✗ {}", printable(&message))));
+                self.push(Block::Note(format!("✗ {}", printable(&message))));
             }
             _ => {}
         }
+        Action::None
     }
 
     fn end_turn(&mut self) {
         self.busy = false;
-        if !self.pending.trim().is_empty() {
-            let rest = std::mem::take(&mut self.pending);
-            self.finished.push(Block::Answer(rest));
-        }
-        self.pending.clear();
+        self.end_text();
+        self.calls.clear();
     }
 
     /// Moves whole blocks out of the open text, so it stays small.
@@ -252,7 +391,7 @@ impl App {
             let done: String = self.pending.drain(..cut).collect();
             // A lone blank line would only add space on screen.
             if !done.trim().is_empty() {
-                self.finished.push(Block::Answer(done));
+                self.push(Block::Answer(done));
             }
         } else if lines > MAX_OPEN_LINES {
             match fence {
@@ -265,11 +404,11 @@ impl App {
                         .to_owned();
                     let done = format!("{}{marker}\n", &self.pending[..at]);
                     self.pending.replace_range(..at, &header);
-                    self.finished.push(Block::Answer(done));
+                    self.push(Block::Answer(done));
                 }
                 None => {
                     let done = self.pending.drain(..at).collect();
-                    self.finished.push(Block::Answer(done));
+                    self.push(Block::Answer(done));
                 }
             }
         }
@@ -324,6 +463,25 @@ fn is_item(line: &str) -> bool {
         true => after_number.starts_with(['.', ')']),
         false => line.starts_with(['-', '*', '+']),
     }
+}
+
+/// The modes that run things without asking (`docs/plano/10-permissoes.md` §2).
+pub fn warning(mode: PermissionMode, language: Language) -> Option<&'static str> {
+    let (pt, en) = match mode {
+        PermissionMode::FullAccess => (
+            "⚠ ACESSO TOTAL: comandos rodam sem perguntar",
+            "⚠ FULL ACCESS: commands run without asking",
+        ),
+        PermissionMode::Auto => (
+            "⚠ Automático: ações rodam sem perguntar",
+            "⚠ Auto: actions run without asking",
+        ),
+        _ => return None,
+    };
+    Some(match language {
+        Language::PtBr => pt,
+        Language::En => en,
+    })
 }
 
 /// Position of the `column`-th character of the line in `start..end`.

@@ -1,0 +1,30 @@
+---
+source: crates/yai-cli/tests/tui.rs
+expression: shown
+---
+Vou ler.
+
+● Ler src/main.rs (1–120)
+
+● Editar a.rs
+  @@ -1 +1 @@
+  -x?
+  +y
+
+✗ Rodar cargo test…
+  boom
+
+
+
+
+
+
+
+
+
+
+
+
+
+›
+Enter envia · Ctrl+C sai

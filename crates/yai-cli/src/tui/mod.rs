@@ -7,4 +7,5 @@ pub mod palette;
 pub mod plain;
 pub mod run;
 pub mod theme;
+pub mod tools;
 pub mod view;

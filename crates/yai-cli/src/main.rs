@@ -103,7 +103,14 @@ fn dispatch(matches: &ArgMatches, language: Language) -> ExitCode {
         .last()
         .unwrap_or(matches);
     for name in cli::NOT_YET {
-        let followed = matches.subcommand_name() == Some("exec") && headless::follows(name);
+        let followed = match matches.subcommand_name() {
+            Some("exec") => headless::follows(name),
+            None => matches!(
+                name,
+                "permission-mode" | "allowed-tools" | "disallowed-tools"
+            ),
+            _ => false,
+        };
         if !followed && deepest.value_source(name) == Some(ValueSource::CommandLine) {
             return soon(&format!("--{name}"), language);
         }
@@ -127,6 +134,9 @@ fn dispatch(matches: &ArgMatches, language: Language) -> ExitCode {
     }
     let flags = Config {
         model: deepest.get_one::<String>("model").cloned(),
+        permission_mode: deepest
+            .get_one::<yai_protocol::PermissionMode>("permission-mode")
+            .copied(),
         ..Config::default()
     };
     let folder = std::env::current_dir().unwrap_or_default();
@@ -153,12 +163,23 @@ fn dispatch(matches: &ArgMatches, language: Language) -> ExitCode {
             _ => server::run(&["install"]),
         },
         Some((name, _)) => soon(&format!("yai {name}"), language),
-        None => interactive::run(
-            matches.get_one::<String>("prompt").cloned(),
-            matches.get_flag("plain"),
-            &config,
-            language,
-        ),
+        None => {
+            let rules = headless::rules(matches, "allowed-tools")
+                .and_then(|allow| Ok((allow, headless::rules(matches, "disallowed-tools")?)));
+            match rules {
+                Ok(rules) => interactive::run(
+                    matches.get_one::<String>("prompt").cloned(),
+                    matches.get_flag("plain"),
+                    &config,
+                    rules,
+                    language,
+                ),
+                Err(message) => {
+                    eprintln!("{message}");
+                    ExitCode::from(2)
+                }
+            }
+        }
     }
 }
 

@@ -88,6 +88,10 @@ pub fn inline_code() -> Style {
     accent()
 }
 
+pub fn added() -> Style {
+    painted(|p| p.status_success).unwrap_or_default()
+}
+
 pub fn danger() -> Style {
     painted(|p| p.status_danger).unwrap_or_else(strong)
 }

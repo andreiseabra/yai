@@ -530,3 +530,38 @@ fn a_miss_in_a_very_large_file_answers_quickly() {
         started.elapsed()
     );
 }
+
+#[test]
+fn an_edit_leaves_its_diff_for_the_screen_once() {
+    let case = Case::with("diff", "m.rs", MAIN);
+    assert_eq!(case.ws.take_diff(), None);
+    case.edit("m.rs", "let x = 1;", "let x = 2;");
+    let diff = case.ws.take_diff().expect("diff");
+    assert!(diff.contains("-    let x = 1;\n+    let x = 2;"), "{diff}");
+    assert_eq!(case.ws.take_diff(), None);
+    case.write("big.txt", &"linha\n".repeat(1_000));
+    assert!(case.ws.take_diff().expect("diff").lines().count() <= 201);
+}
+
+#[test]
+fn a_huge_line_does_not_make_a_huge_diff() {
+    let case = Case::with("min", "a.json", &format!("[{}0]\n", "0,".repeat(20_000)));
+    case.write("a.json", &format!("[{}1]\n", "1,".repeat(20_000)));
+    let diff = case.ws.take_diff().expect("diff");
+    assert!(diff.len() <= 20_000 && diff.contains('…'), "{}", diff.len());
+}
+
+/// A turn that was stopped may still finish writing.
+#[test]
+fn each_turn_has_its_own_diff_slot() {
+    let case = Case::with("turns", "m.rs", MAIN);
+    let turn = |ws: &Workspace| ws.clone().cancelled_by(Default::default());
+    let old = turn(&case.ws);
+    run(
+        &old,
+        "edit_file",
+        &json!({"path": "m.rs", "old_string": "let x = 1;", "new_string": "let x = 9;"}),
+    )
+    .expect("edit");
+    assert_eq!(turn(&case.ws).take_diff(), None);
+}

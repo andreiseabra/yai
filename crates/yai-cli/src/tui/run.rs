@@ -12,7 +12,7 @@ use ratatui::backend::CrosstermBackend;
 use ratatui::{Terminal, TerminalOptions, Viewport};
 use terminal_colorsaurus::{QueryOptions, ThemeMode, theme_mode};
 use yai_core::{CoreClient, CoreError};
-use yai_protocol::{Language, SessionOpts, UserInput};
+use yai_protocol::{Decision, Language, SessionOpts, UserInput};
 
 use super::app::{Action, App};
 use super::theme::{self, Level};
@@ -52,6 +52,9 @@ impl Drop for Raw {
     }
 }
 
+/// Told to the model when a call would need the card of task 02.5.
+pub(crate) const NO_CARD: &str = "the user cannot approve calls yet; do not try this call again";
+
 async fn terminated() {
     #[cfg(unix)]
     {
@@ -68,16 +71,11 @@ pub async fn run(
     client: &dyn CoreClient,
     language: Language,
     first: Option<String>,
+    opts: SessionOpts,
 ) -> io::Result<()> {
     let other = |e: CoreError| io::Error::other(e.to_string());
-    // No tools until the approval card exists (tasks 02.4 and 02.5).
-    let id = client
-        .start_session(SessionOpts {
-            language,
-            ..SessionOpts::default()
-        })
-        .await
-        .map_err(other)?;
+    let mode = opts.mode;
+    let id = client.start_session(opts).await.map_err(other)?;
     let mut events = client.events(id.clone());
     // Asked before raw mode and the key reader, which would eat the answer.
     let level = Level::detect(|name| std::env::var(name).ok());
@@ -95,6 +93,7 @@ pub async fn run(
     )?;
     let mut keys = EventStream::new();
     let mut app = App::new(language);
+    app.set_mode(mode);
     let mut action = first.map_or(Action::None, |text| app.submit(text));
     // Killing the program must not leave the terminal in raw mode.
     let mut ended = std::pin::pin!(terminated());
@@ -107,6 +106,19 @@ pub async fn run(
                     .await
                     .map_err(other)?,
                 Action::Interrupt => client.interrupt(id.clone()).await.map_err(other)?,
+                Action::Refuse(approval) => {
+                    let decision = Decision::Deny {
+                        instruction: Some(NO_CARD.into()),
+                    };
+                    // Gone if an interrupt got there first.
+                    match client
+                        .respond_approval(id.clone(), approval, decision)
+                        .await
+                    {
+                        Ok(()) | Err(CoreError::NoSuchApproval) => {}
+                        Err(error) => return Err(other(error)),
+                    }
+                }
                 Action::None => {}
             }
             flush(&mut terminal, &mut app)?;
@@ -143,10 +155,12 @@ pub async fn run(
                 },
                 event = events.next() => {
                     let Some(event) = event else { break };
-                    app.event(event);
+                    action = app.event(event);
                     // Many tokens arrive between two frames: draw once for all.
-                    while let Some(Some(event)) = events.next().now_or_never() {
-                        app.event(event);
+                    while action == Action::None
+                        && let Some(Some(event)) = events.next().now_or_never()
+                    {
+                        action = app.event(event);
                     }
                 },
                 () = &mut ended => break,

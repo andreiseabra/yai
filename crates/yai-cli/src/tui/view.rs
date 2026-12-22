@@ -2,6 +2,7 @@
 
 use ratatui::backend::Backend;
 use ratatui::layout::{Position, Rect};
+use ratatui::style::Style;
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Paragraph, Widget};
 use ratatui::{Frame, Terminal};
@@ -10,12 +11,37 @@ use unicode_width::UnicodeWidthChar;
 use super::app::{App, Block};
 use super::markdown::render;
 use super::theme;
+use yai_protocol::Language;
 
 /// Rows of the redrawn area: the open text, the input and a hint.
-pub const HEIGHT: u16 = 10;
+pub const HEIGHT: u16 = 14;
+const TASK_ROWS: usize = 4;
 const INPUT_ROWS: usize = 4;
 
-fn lines(block: &Block, app: &App, width: u16) -> Vec<Line<'static>> {
+/// Plain text in one style, wrapped and indented.
+fn indented(text: &str, style: Style, width: u16) -> impl Iterator<Item = Line<'static>> {
+    wrap_input(text, width.saturating_sub(2), text.len())
+        .0
+        .into_iter()
+        .map(move |row| Line::styled(format!("  {row}"), style))
+}
+
+fn diff_lines(diff: &str, width: u16) -> Vec<Line<'static>> {
+    diff.lines()
+        .flat_map(|line| {
+            let style = match line.chars().next() {
+                Some('+') => theme::added(),
+                Some('-') => theme::danger(),
+                Some('@') => theme::muted(),
+                _ => Style::new(),
+            };
+            indented(line, style, width)
+        })
+        .collect()
+}
+
+/// `open` shows what is collapsed by default.
+fn lines(block: &Block, app: &App, width: u16, open: bool) -> Vec<Line<'static>> {
     let mut lines = match block {
         Block::You(text) => {
             let mut lines = vec![Line::styled(
@@ -31,14 +57,70 @@ fn lines(block: &Block, app: &App, width: u16) -> Vec<Line<'static>> {
             lines
         }
         Block::Answer(text) => render(text, width),
+        // As written: a command in it must not be read as markdown.
         Block::Note(text) => {
             let style = if text.starts_with('✗') {
                 theme::danger()
             } else {
                 theme::muted()
             };
-            let lines = render(text, width);
-            lines.into_iter().map(|line| line.style(style)).collect()
+            let rows = wrap_input(text, width, 0).0;
+            rows.into_iter()
+                .map(|row| Line::styled(row, style))
+                .collect()
+        }
+        Block::Tool {
+            summary,
+            output,
+            diff,
+            is_error,
+        } => {
+            let (mark, style) = match is_error {
+                true => ("✗", theme::danger()),
+                false => ("●", theme::accent()),
+            };
+            let mut lines: Vec<Line> = wrap_input(summary, width.saturating_sub(2), 0)
+                .0
+                .into_iter()
+                .enumerate()
+                .map(|(i, row)| {
+                    let mark = if i == 0 { mark } else { " " };
+                    Line::from(vec![
+                        Span::styled(format!("{mark} "), style),
+                        Span::raw(row),
+                    ])
+                })
+                .collect();
+            if let Some(diff) = diff {
+                lines.extend(diff_lines(diff, width));
+            }
+            if open {
+                lines.extend(indented(output, theme::muted(), width));
+            } else if *is_error {
+                let first = output.lines().next().unwrap_or_default();
+                lines.extend(indented(first, theme::danger(), width));
+            }
+            lines
+        }
+        Block::Thought { seconds, text } => {
+            let note = match app.language {
+                Language::PtBr => format!("pensou por {seconds} s"),
+                Language::En => format!("thought for {seconds} s"),
+            };
+            let mut lines = vec![Line::styled(note, theme::muted())];
+            if open {
+                lines.extend(indented(text, theme::muted(), width));
+            }
+            lines
+        }
+        Block::Open(all) => {
+            let title = app.text("── histórico completo ──", "── full history ──");
+            let mut lines = vec![Line::styled(title.to_owned(), theme::muted())];
+            lines.push(Line::default());
+            for block in all {
+                lines.extend(self::lines(block, app, width, true));
+            }
+            return lines;
         }
     };
     lines.push(Line::default());
@@ -50,7 +132,7 @@ pub fn flush<B: Backend>(terminal: &mut Terminal<B>, app: &mut App) -> Result<()
     let width = terminal.size()?.width;
     for block in app.take_finished() {
         // A piece at a time: the height of one insert is a `u16`.
-        for piece in lines(&block, app, width).chunks(500) {
+        for piece in lines(&block, app, width, false).chunks(500) {
             let height = u16::try_from(piece.len()).unwrap_or(500);
             terminal.insert_before(height, |buffer| {
                 Paragraph::new(Text::from(piece.to_vec())).render(buffer.area, buffer);
@@ -92,6 +174,34 @@ fn wrap_input(text: &str, width: u16, cursor: usize) -> (Vec<String>, (usize, u1
     (rows, at)
 }
 
+fn task_lines(app: &App) -> Vec<Line<'static>> {
+    if app.tasks.iter().all(|task| task.done) {
+        return Vec::new();
+    }
+    // A long list starts where the work is.
+    let first = app.tasks.iter().position(|t| !t.done).unwrap_or(0);
+    let first = first.min(app.tasks.len().saturating_sub(TASK_ROWS));
+    let mut lines: Vec<Line> = app
+        .tasks
+        .iter()
+        .skip(first)
+        .take(TASK_ROWS)
+        .map(|task| {
+            let (mark, style) = match (task.done, task.doing) {
+                (true, _) => ("✓", theme::muted()),
+                (_, true) => ("▸", theme::accent()),
+                _ => ("○", Style::new()),
+            };
+            Line::styled(format!("{mark} {}", task.text), style)
+        })
+        .collect();
+    let hidden = app.tasks.len().saturating_sub(first + TASK_ROWS);
+    if hidden > 0 {
+        lines.push(Line::styled(format!("… +{hidden}"), theme::muted()));
+    }
+    lines
+}
+
 pub fn draw(frame: &mut Frame, app: &App) {
     let area = frame.area();
     let row = |y: u16, height: u16| Rect {
@@ -120,7 +230,10 @@ pub fn draw(frame: &mut Frame, app: &App) {
 
     // The end of the open text, right above the input.
     let input_rows = u16::try_from(shown).unwrap_or(1);
-    let room = area.height.saturating_sub(input_rows + 2);
+    // The task list stays right above the input while work remains.
+    let tasks = task_lines(app);
+    let task_rows = u16::try_from(tasks.len()).unwrap_or(0);
+    let room = area.height.saturating_sub(input_rows + 2 + task_rows);
     let open = render(app.pending(), area.width);
     let tail = open.len().min(usize::from(room));
     let tail_rows = u16::try_from(tail).unwrap_or(0);
@@ -129,7 +242,8 @@ pub fn draw(frame: &mut Frame, app: &App) {
         Paragraph::new(open[open.len() - tail..].to_vec()),
         row(y, tail_rows),
     );
-    frame.render_widget(Paragraph::new(input), row(room + 1, input_rows));
+    frame.render_widget(Paragraph::new(tasks), row(room, task_rows));
+    frame.render_widget(Paragraph::new(input), row(room + task_rows + 1, input_rows));
 
     let hint = if app.leaving {
         app.text("Ctrl+C de novo para sair", "Ctrl+C again to quit")
@@ -147,11 +261,15 @@ pub fn draw(frame: &mut Frame, app: &App) {
     } else {
         hint
     };
+    let hint = match app.warning {
+        Some(warning) => Line::styled(warning, theme::danger()),
+        None => Line::styled(hint.to_owned(), theme::muted()),
+    };
     frame.render_widget(
-        Paragraph::new(Line::styled(hint.to_owned(), theme::muted())),
+        Paragraph::new(hint),
         row(area.height.saturating_sub(1), 1.min(area.height)),
     );
     let x = area.x.saturating_add(2).saturating_add(column);
-    let y = area.y + room + 1 + u16::try_from(line - first).unwrap_or(0);
+    let y = area.y + room + task_rows + 1 + u16::try_from(line - first).unwrap_or(0);
     frame.set_cursor_position(Position::new(x.min(area.right().saturating_sub(1)), y));
 }

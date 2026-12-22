@@ -1,0 +1,20 @@
+---
+source: crates/yai-cli/tests/tui.rs
+expression: shown
+---
+● Atualizar as tarefas
+
+
+
+
+
+
+
+
+
+
+✓ Ler
+▸ Mudar
+
+›
+Enter envia · Ctrl+C sai

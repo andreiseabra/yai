@@ -46,6 +46,8 @@ pub struct Workspace {
     denied: Option<Denied>,
     /// Set to stop what is running.
     cancel: Option<Arc<AtomicBool>>,
+    /// What the last edit changed, until someone takes it.
+    diff: Arc<Mutex<Option<String>>>,
 }
 
 impl Workspace {
@@ -62,12 +64,23 @@ impl Workspace {
             home: checkpoint::default_home(),
             denied: None,
             cancel: None,
+            diff: Arc::default(),
         }
+    }
+
+    /// The unified diff of the last edit, once. Edits run one at a time.
+    pub fn take_diff(&self) -> Option<String> {
+        self.diff
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
     }
 
     /// Once `flag` is set, a running command is stopped and nothing is written.
     pub fn cancelled_by(mut self, flag: Arc<AtomicBool>) -> Self {
         self.cancel = Some(flag);
+        // A turn that was stopped may still be writing: its diff stays with it.
+        self.diff = Arc::default();
         self
     }
 

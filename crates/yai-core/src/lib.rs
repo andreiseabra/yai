@@ -583,6 +583,7 @@ impl Core {
                 session.save();
                 session.emit(Event::ToolResult {
                     result: ToolResult {
+                        diff: None,
                         call_id: call,
                         content,
                         is_error: false,

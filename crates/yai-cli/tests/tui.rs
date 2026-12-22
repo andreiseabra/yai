@@ -4,10 +4,14 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
 use ratatui::{Terminal, TerminalOptions, Viewport};
+use serde_json::json;
 use yai_cli::tui::app::{Action, App};
 use yai_cli::tui::markdown::render;
 use yai_cli::tui::view::{HEIGHT, draw, flush};
-use yai_protocol::{Event, Language, Usage};
+use yai_protocol::{
+    ApprovalId, ApprovalRequest, Event, Language, PermissionMode, ToolCall, ToolCallId, ToolResult,
+    Usage,
+};
 
 fn key(app: &mut App, code: KeyCode) -> Action {
     app.key(KeyEvent::new(code, KeyModifiers::NONE))
@@ -279,6 +283,7 @@ async fn plain_mode_prints_linear_text_and_cleans_it() {
         &client,
         Language::PtBr,
         Some("primeira".into()),
+        Default::default(),
         input,
         &mut out,
     )
@@ -398,4 +403,153 @@ fn colours_follow_the_terminal_and_come_from_the_tokens() {
     );
     assert_eq!(color(Level::Ansi, shade), Some(Color::Indexed(shade.ansi)));
     assert_eq!(color(Level::None, shade), None);
+}
+
+fn call(app: &mut App, id: &str, name: &str, arguments: serde_json::Value) -> Action {
+    app.event(Event::ToolCall {
+        call: ToolCall {
+            id: ToolCallId(id.into()),
+            name: name.into(),
+            arguments,
+        },
+    })
+}
+
+fn result(app: &mut App, id: &str, content: &str, is_error: bool, diff: Option<&str>) {
+    app.event(Event::ToolResult {
+        result: ToolResult {
+            call_id: ToolCallId(id.into()),
+            content: content.into(),
+            is_error,
+            diff: diff.map(Into::into),
+        },
+    });
+}
+
+#[test]
+fn tool_calls_are_one_line_and_edits_show_the_diff() {
+    let mut app = app();
+    let mut terminal = terminal(60);
+    token(&mut app, "Vou ler.");
+    call(
+        &mut app,
+        "1",
+        "read_file",
+        json!({"path": "src/main.rs", "offset": 1, "limit": 120}),
+    );
+    result(&mut app, "1", "1: segredo do arquivo", false, None);
+    call(
+        &mut app,
+        "2",
+        "edit_file",
+        json!({"path": "a.rs", "old_string": "x", "new_string": "y"}),
+    );
+    result(
+        &mut app,
+        "2",
+        "Edited a.rs",
+        false,
+        Some("@@ -1 +1 @@\n-x\u{1b}\n+y\n"),
+    );
+    call(
+        &mut app,
+        "3",
+        "run_command",
+        json!({"cmd": "cargo test\nrm -rf /"}),
+    );
+    result(&mut app, "3", "boom\ndetalhe", true, None);
+    done(&mut app);
+    let shown = screen(&mut terminal, &mut app);
+    insta::assert_snapshot!("tools", shown);
+    assert!(!shown.contains("segredo"));
+}
+
+#[test]
+fn ctrl_r_writes_the_history_with_everything_open() {
+    let mut app = app();
+    let mut terminal = terminal(60);
+    app.paste("leia");
+    key(&mut app, KeyCode::Enter);
+    app.event(Event::Reasoning {
+        text: "preciso ler".into(),
+    });
+    call(&mut app, "1", "read_file", json!({"path": "a"}));
+    result(&mut app, "1", "1: conteúdo", false, None);
+    token(&mut app, "pronto");
+    done(&mut app);
+    let before = screen(&mut terminal, &mut app);
+    assert!(before.contains("pensou por 0 s"), "{before}");
+    assert!(!before.contains("preciso ler") && !before.contains("conteúdo"));
+    press(&mut app, KeyCode::Char('r'), KeyModifiers::CONTROL);
+    let after = screen(&mut terminal, &mut app);
+    assert!(
+        after.contains("preciso ler") && after.contains("1: conteúdo"),
+        "{after}"
+    );
+    assert!(after.matches("pronto").count() == 2, "{after}");
+}
+
+#[test]
+fn the_task_list_stays_above_the_input_while_work_remains() {
+    let mut app = app();
+    let mut terminal = terminal(60);
+    let todo = |status: &str| {
+        json!({"items": [
+            {"content": "Ler", "status": "completed"},
+            {"content": "Mudar", "status": status},
+        ]})
+    };
+    call(&mut app, "1", "todo_write", todo("in_progress"));
+    result(&mut app, "1", "ok", false, None);
+    let shown = screen(&mut terminal, &mut app);
+    insta::assert_snapshot!("tasks", shown);
+    call(&mut app, "2", "todo_write", todo("completed"));
+    result(&mut app, "2", "ok", false, None);
+    terminal.draw(|frame| draw(frame, &app)).expect("draw");
+    assert!(!plain(terminal.backend().buffer()).contains("Mudar"));
+}
+
+#[test]
+fn an_approval_is_refused_until_the_card_exists() {
+    let mut app = app();
+    let id = ApprovalId("7".into());
+    let action = app.event(Event::ApprovalNeeded {
+        request: ApprovalRequest {
+            id: id.clone(),
+            call: ToolCall {
+                id: ToolCallId("1".into()),
+                name: "write_file".into(),
+                arguments: json!({"path": "a"}),
+            },
+            summary: "Escrever a".into(),
+            allow_always_pattern: None,
+        },
+    });
+    assert_eq!(action, Action::Refuse(id));
+}
+
+#[test]
+fn a_mode_that_skips_approvals_is_always_on_screen() {
+    let mut app = app();
+    let mut terminal = terminal(60);
+    app.set_mode(PermissionMode::FullAccess);
+    assert!(screen(&mut terminal, &mut app).contains("ACESSO TOTAL"));
+    app.paste("oi");
+    key(&mut app, KeyCode::Enter);
+    assert!(screen(&mut terminal, &mut app).contains("ACESSO TOTAL"));
+}
+
+#[test]
+fn a_refused_command_is_shown_as_written() {
+    let mut app = app();
+    let mut terminal = terminal(60);
+    app.event(Event::PermissionDenied {
+        call: ToolCall {
+            id: ToolCallId("1".into()),
+            name: "run_command".into(),
+            arguments: json!({"cmd": "rm *a* _b_"}),
+        },
+    });
+    let shown = screen(&mut terminal, &mut app);
+    assert!(shown.contains("rm *a* _b_"), "{shown}");
 }

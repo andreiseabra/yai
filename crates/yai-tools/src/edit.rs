@@ -10,6 +10,9 @@ use serde::Deserialize;
 
 use crate::confine::Access;
 use crate::read::{MAX_FILE_BYTES, cut};
+use similar::TextDiff;
+use std::time::Duration;
+
 use crate::{ToolError, Workspace, checkpoint, syntax};
 
 const CLOSEST: usize = 3;
@@ -181,7 +184,40 @@ fn save(
         return Err(failed(name, error));
     }
     workspace.remember(path, after.as_bytes());
+    *workspace
+        .diff
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner) = Some(unified(before.unwrap_or_default(), after));
     Ok(())
+}
+
+/// Changed lines with three of context. Minified files have lines of megabytes,
+/// so both each line and the whole are cut.
+fn unified(before: &str, after: &str) -> String {
+    const MAX_LINES: usize = 200;
+    const MAX_BYTES: usize = 16 * 1024;
+    // A file too large for a quick comparison is compared roughly.
+    let diff = TextDiff::configure()
+        .timeout(Duration::from_millis(500))
+        .diff_lines(before, after)
+        .unified_diff()
+        .context_radius(3)
+        .to_string();
+    let total = diff.lines().count();
+    let mut shown = String::new();
+    let mut lines = 0;
+    for line in diff.lines().take(MAX_LINES) {
+        if shown.len() >= MAX_BYTES {
+            break;
+        }
+        shown.push_str(&cut(line));
+        shown.push('\n');
+        lines += 1;
+    }
+    if total > lines {
+        shown.push_str(&format!("… (+{})", total - lines));
+    }
+    shown.trim_end().to_owned()
 }
 
 pub(crate) fn write_file(workspace: &Workspace, args: WriteFile) -> Result<String, ToolError> {
