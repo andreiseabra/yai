@@ -267,13 +267,32 @@ fn is_external(project: &Project, name: &str) -> bool {
         .is_some_and(|mcp| name == "tool_search" || mcp.has(name))
 }
 
-async fn external(project: &Project, call: &ToolCall) -> Result<String, String> {
+async fn external(host: &SessionHost<'_>, call: &ToolCall) -> Result<String, String> {
+    let project = host.project;
     let mcp = project.connect_mcp().await;
     if call.name == "tool_search" {
         let query = call.arguments["query"].as_str().unwrap_or_default();
         return Ok(mcp.search(query));
     }
-    mcp.call(&call.name, &call.arguments).await
+    let ask = |server: String, request| async move {
+        // Nobody is asked by a mode or policy that answers by itself.
+        let alone = matches!(
+            project.mode(),
+            PermissionMode::Auto | PermissionMode::DontAsk
+        );
+        if alone || project.on_question != OnQuestion::Ask {
+            return yai_mcp::Reply::Cancel;
+        }
+        crate::elicit::answer(
+            &server,
+            request,
+            project.language,
+            crate::elicit::browser,
+            |questions| host.ask_user(questions),
+        )
+        .await
+    };
+    mcp.call(&call.name, &call.arguments, ask).await
 }
 
 /// One line for the approval card, without anything that could drive a terminal.
@@ -526,7 +545,7 @@ impl Host for SessionHost<'_> {
     }
 
     async fn external(&self, call: &ToolCall) -> Result<String, String> {
-        external(self.project, call).await
+        external(self, call).await
     }
 
     fn skill(&self, name: &str, file: Option<&str>) -> Result<String, String> {

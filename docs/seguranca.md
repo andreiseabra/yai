@@ -78,6 +78,10 @@ Limite importante: a aprovação vale para o comando declarado, não para o cont
 
 `YAI.md` (o seu, na pasta da Yai, e o do projeto), `AGENTS.md` e `CLAUDE.md` entram nas instruções no começo da sessão, com limite de tamanho. As regras `deny` de leitura valem, inclusive para o destino de um link. As notas de um projeto são convenções, não autorizam nada. Quem pergunta de fora (`yai mcp serve`) não as recebe. Gravar numa dessas notas do projeto sempre pergunta, mesmo aceitando edições. Limite: no modo Auto, um comando de shell dentro do sandbox ainda pode gravá-las.
 
+## Pedidos de servidores MCP
+
+Um servidor pode pedir dados (formulário) ou que você abra uma página. Tudo passa pelo cartão, que diz qual servidor pede. Formulários que pedem senha, chave ou cartão são recusados, mas o filtro é por palavras: não digite segredos ali. Só abre `https` (ou `http` local), com o endereço inteiro e o site à vista, no navegador do sistema. Nos modos que respondem sozinhos, o pedido é cancelado.
+
 ## Limites conhecidos
 
 - **No Linux a rede ainda está aberta.** No macOS o comando só alcança a própria máquina e um proxy da Yai, que só abre HTTPS para os registros de pacotes (crates.io, npm, PyPI). O Go fica de fora porque o proxy dele busca em qualquer domínio. `YAI_ALLOW_DOMAINS=dominio.com,outro.com` acrescenta domínios; `YAI_NETWORK=open` abre a rede. A Yai ainda não pergunta sobre domínio novo. Serviços que já rodam na sua máquina (localhost) continuam alcançáveis.

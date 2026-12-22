@@ -5,6 +5,7 @@ pub mod audit;
 mod client;
 mod compact;
 pub mod config;
+mod elicit;
 mod guarded;
 mod input;
 mod local;

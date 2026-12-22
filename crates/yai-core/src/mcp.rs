@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
-use yai_mcp::{Client, ServerConfig, tool_name};
+use yai_mcp::{Client, Reply, Request, ServerConfig, tool_name};
 use yai_protocol::{PermissionRule, ToolDefinition};
 
 /// Past this the definitions would eat the context: they are looked up instead.
@@ -231,7 +231,17 @@ impl Mcp {
         self.tools.iter().any(|t| t.definition.name == full)
     }
 
-    pub(crate) async fn call(&self, full: &str, arguments: &Value) -> Result<String, String> {
+    /// `ask` answers what the server named asks of the user meanwhile.
+    pub(crate) async fn call<F, Fut>(
+        &self,
+        full: &str,
+        arguments: &Value,
+        ask: F,
+    ) -> Result<String, String>
+    where
+        F: Fn(String, Request) -> Fut,
+        Fut: Future<Output = Reply>,
+    {
         let unknown = || format!("there is no tool `{}`", clean(full, 80));
         let tool = self
             .tools
@@ -254,7 +264,9 @@ impl Mcp {
             )
         };
         client
-            .call(&tool.name, arguments)
+            .call_asking(&tool.name, arguments, |request| {
+                ask(tool.server.clone(), request)
+            })
             .await
             .map(from)
             .map_err(from)

@@ -17,13 +17,18 @@ use rmcp::service::{RoleClient, RunningService};
 use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
 use rmcp::transport::{IntoTransport, StreamableHttpClientTransport, TokioChildProcess};
 use serde_json::Value;
+use tokio::sync::mpsc;
+use tokio::time::Instant;
 
 use crate::config::ServerConfig;
+use crate::elicit::{Handler, Reply, Request};
 use crate::http::Http;
 
 const CONNECT: Duration = Duration::from_secs(30);
 const CALL: Duration = Duration::from_secs(120);
 const TOOLS: usize = 200;
+/// Most a server may ask during one call.
+const REQUESTS: u8 = 3;
 
 #[derive(Debug, Clone)]
 pub struct Tool {
@@ -42,7 +47,10 @@ fn private(url: &str) -> bool {
 }
 
 pub struct Client {
-    service: RunningService<RoleClient, ()>,
+    service: RunningService<RoleClient, Handler>,
+    handler: Handler,
+    /// One call at a time, so a request is known to be of that call.
+    calling: tokio::sync::Mutex<()>,
 }
 
 impl Client {
@@ -106,11 +114,16 @@ impl Client {
         T: IntoTransport<RoleClient, E, A> + Send + 'static,
         E: std::error::Error + Send + Sync + 'static,
     {
-        let service = tokio::time::timeout(CONNECT, serve_client((), transport))
+        let handler = Handler::default();
+        let service = tokio::time::timeout(CONNECT, serve_client(handler.clone(), transport))
             .await
             .map_err(|_| "the server took too long to answer".to_owned())?
             .map_err(|error| error.to_string())?;
-        Ok(Self { service })
+        Ok(Self {
+            service,
+            handler,
+            calling: tokio::sync::Mutex::new(()),
+        })
     }
 
     pub async fn tools(&self) -> Result<Vec<Tool>, String> {
@@ -146,15 +159,58 @@ impl Client {
     }
 
     /// The text the tool answered with; its errors are `Err`.
+    /// Whatever the server asks meanwhile is cancelled.
     pub async fn call(&self, tool: &str, arguments: &Value) -> Result<String, String> {
+        self.call_asking(tool, arguments, |_| async { Reply::Cancel })
+            .await
+    }
+
+    /// As `call`, with `ask` answering what the server asks of the user.
+    pub async fn call_asking<F, Fut>(
+        &self,
+        tool: &str,
+        arguments: &Value,
+        ask: F,
+    ) -> Result<String, String>
+    where
+        F: Fn(Request) -> Fut,
+        Fut: Future<Output = Reply>,
+    {
         let mut request = CallToolRequestParams::new(tool.to_owned());
         if let Some(arguments) = arguments.as_object() {
             request = request.with_arguments(arguments.clone());
         }
-        let result = tokio::time::timeout(CALL, self.service.call_tool(request))
-            .await
-            .map_err(|_| "the tool took too long".to_owned())?
-            .map_err(|error| error.to_string())?;
+        let _one = self.calling.lock().await;
+        let (asker, mut asked) = mpsc::channel(1);
+        self.handler.set(Some(asker));
+        let call = self.service.call_tool(request);
+        tokio::pin!(call);
+        // The time the user takes to answer is not the tool's.
+        let mut deadline = Instant::now() + CALL;
+        let mut requests = 0;
+        let mut refused = false;
+        let result = loop {
+            tokio::select! {
+                result = &mut call => break result.map_err(|error| error.to_string()),
+                Some((request, reply)) = asked.recv() => {
+                    requests += 1;
+                    let answer = if refused || requests > REQUESTS {
+                        Reply::Cancel
+                    } else {
+                        ask(request).await
+                    };
+                    // Once refused, the call asks no more.
+                    refused = refused || !matches!(answer, Reply::Accept(_));
+                    let _ = reply.send(answer);
+                    deadline = Instant::now() + CALL;
+                }
+                () = tokio::time::sleep_until(deadline) => {
+                    break Err("the tool took too long".to_owned());
+                }
+            }
+        };
+        self.handler.set(None);
+        let result = result?;
         let mut parts: Vec<String> = result
             .content
             .iter()
