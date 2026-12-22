@@ -34,6 +34,12 @@ Quando um comando não funciona isolado (Docker, por exemplo), o agente pode ped
 
 Consequências: `git init` e `git clone` por cima da raiz do projeto falham, e `git push` por SSH também.
 
+## O que fica registrado
+
+Cada ação do agente que muda, roda ou envia algo vai para `audit.db`, na pasta da Yai: quando, sessão, pasta, modo, o que decidiu (a regra, o modo ou a sua resposta) e o resultado. Ficam o comando ou o caminho, nunca o conteúdo de arquivos ou dos pedidos. O que parece chave ou senha num comando é trocado por `***`, mas isso vai pelo formato: não digite segredos em comandos. Comandos isolados e as ferramentas de arquivo do agente não leem nem mudam o registro. O arquivo só cresce. `yai audit` mostra (com `--here`, `--session`, `--tool`, `--result` e `--limit`), e `yai audit undo <n>` desfaz a mudança de um arquivo, junto com as posteriores da mesma sessão, se ninguém mexeu neles depois.
+
+Não é prova contra quem usa o computador: um programa rodando fora do isolamento com a sua conta pode apagar o arquivo. Se o registro falhar, a ação segue e a falha aparece no log da Yai. Comandos que você digita com `!` não entram.
+
 ## Limites conhecidos
 
 - **No Linux a rede ainda está aberta.** No macOS o comando só alcança a própria máquina e um proxy da Yai, que só abre HTTPS para os registros de pacotes (crates.io, npm, PyPI). O Go fica de fora porque o proxy dele busca em qualquer domínio. `YAI_ALLOW_DOMAINS=dominio.com,outro.com` acrescenta domínios; `YAI_NETWORK=open` abre a rede. A Yai ainda não pergunta sobre domínio novo. Serviços que já rodam na sua máquina (localhost) continuam alcançáveis.

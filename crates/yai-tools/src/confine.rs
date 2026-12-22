@@ -20,6 +20,8 @@ pub(crate) const PRIVATE: &[&str] = &[
     ".yai/credentials",
     ".yai/trusted.json",
     ".yai/checkpoints",
+    ".yai/audit.db",
+    ".yai/audit.db-journal",
     ".mozilla",
     ".config/google-chrome",
     ".config/chromium",
@@ -265,6 +267,8 @@ impl Workspace {
         };
         let name = inside.to_string_lossy().to_ascii_lowercase();
         name == "trusted.json"
+            || name.starts_with("audit.db")
+            || name.starts_with("checkpoints")
             || (access == Access::Write && name.starts_with("settings") && name.ends_with(".json"))
     }
 

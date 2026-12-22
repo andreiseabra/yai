@@ -1,5 +1,6 @@
 //! `yai` command line interface (`docs/plano/12-cli.md`).
 
+mod audit;
 mod bench;
 mod chat;
 mod cli;
@@ -155,6 +156,7 @@ fn dispatch(matches: &ArgMatches, language: Language) -> ExitCode {
             return doctor::run(&folder, loaded.map_err(|e| e.to_string()), language);
         }
         Some(("about", m)) => return models::about(m.get_flag("licenses"), language),
+        Some(("audit", sub)) => return audit::run(sub, language),
         Some(("config", sub)) => {
             if let Some(("set", m)) = sub.subcommand() {
                 let text = |name: &str| m.get_one::<String>(name).cloned().unwrap_or_default();

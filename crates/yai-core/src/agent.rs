@@ -1,5 +1,6 @@
 //! Connects a session to the agent loop: project, permissions and events.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -11,12 +12,13 @@ use yai_agent::{Answers, Host, Limits};
 use yai_inference::{ChatChunk, ChatRequest, FinishReason};
 use yai_protocol::{
     Decision, Event, Language, Message, OnQuestion, PermissionMode, PermissionRule, Question,
-    QuestionRequest, Role, SessionId, SessionOpts, ToolCall, ToolDefinition, Usage,
+    QuestionRequest, Role, SessionId, SessionOpts, ToolCall, ToolCallId, ToolDefinition,
+    ToolResult, Usage,
 };
-use yai_tools::Workspace;
+use yai_tools::{Checkpoint, Workspace};
 
-use crate::permissions::Permissions;
-use crate::{Core, CoreError, Pending, Reply, TurnGuard};
+use crate::permissions::{self, Permissions};
+use crate::{Core, CoreError, Pending, Reply, TurnGuard, audit};
 
 /// The project a session works on.
 pub(crate) struct Project {
@@ -28,6 +30,9 @@ pub(crate) struct Project {
     language: Language,
     root: PathBuf,
     permissions: Arc<Mutex<Permissions>>,
+    /// Yai's folder, where the audit log is.
+    home: PathBuf,
+    session: String,
 }
 
 fn lock(permissions: &Mutex<Permissions>) -> MutexGuard<'_, Permissions> {
@@ -80,6 +85,8 @@ impl Project {
             language: opts.language,
             root,
             permissions,
+            home: home.to_owned(),
+            session: String::new(),
         })
     }
 }
@@ -114,6 +121,7 @@ impl Project {
     /// Keeps this session's checkpoints under its id, across restarts.
     pub(crate) fn as_session(&mut self, id: &SessionId) {
         self.workspace = self.workspace.clone().as_session(&id.0);
+        self.session.clone_from(&id.0);
     }
 
     /// Sent once, before the first message, in the language that message uses.
@@ -142,9 +150,96 @@ fn summary(call: &ToolCall) -> String {
 struct SessionHost<'a> {
     guard: &'a TurnGuard,
     project: &'a Project,
+    /// Calls written down and not yet answered.
+    logged: Mutex<HashMap<ToolCallId, Logged>>,
+}
+
+struct Logged {
+    action: i64,
+    allowed: bool,
+    /// The session's newest checkpoint before the call.
+    before: Option<u64>,
 }
 
 impl SessionHost<'_> {
+    fn newest_checkpoint(&self) -> Option<Checkpoint> {
+        self.project.workspace.own_checkpoints().ok()?.pop()
+    }
+
+    /// Writes down a call with an effect, before it runs.
+    fn log(&self, call: &ToolCall, allowed: bool, rule: &str) {
+        if !permissions::has_effect(&call.name) {
+            return;
+        }
+        let subject = ["cmd", "path"]
+            .iter()
+            .find_map(|key| call.arguments.get(key)?.as_str())
+            .unwrap_or_default();
+        // The same command does something else in another folder.
+        let mut subject = subject.to_owned();
+        if call.name == "run_command" {
+            let cwd = call.arguments.get("cwd").and_then(Value::as_str);
+            if let Some(cwd) = cwd.filter(|cwd| !matches!(*cwd, "" | "." | "./")) {
+                subject = format!("[in {cwd}] {subject}");
+            }
+            if call.arguments.get("background") == Some(&Value::Bool(true)) {
+                subject = format!("[background] {subject}");
+            }
+        }
+        let mode = serde_json::to_string(&self.project.mode()).unwrap_or_default();
+        let action = audit::Action {
+            session: &self.project.session,
+            workspace: &self.project.root.to_string_lossy(),
+            mode: mode.trim_matches('"'),
+            tool: &call.name,
+            subject: &subject,
+            allowed,
+            rule,
+            flagged: permissions::always_confirmed(&call.name, &call.arguments)
+                || permissions::outside_sandbox(&call.arguments),
+        };
+        match audit::record(&self.project.home, &action) {
+            Ok(action) => {
+                let before = self.newest_checkpoint().map(|c| c.id);
+                self.logged
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .insert(
+                        call.id.clone(),
+                        Logged {
+                            action,
+                            allowed,
+                            before,
+                        },
+                    );
+            }
+            Err(error) => tracing::warn!(%error, "could not write the audit log"),
+        }
+    }
+
+    fn log_result(&self, result: &ToolResult) {
+        let Some(logged) = self
+            .logged
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&result.call_id)
+        else {
+            return;
+        };
+        let outcome = match (logged.allowed, result.is_error) {
+            (false, _) => "denied",
+            (true, true) => "error",
+            (true, false) => "ok",
+        };
+        let checkpoint = self
+            .newest_checkpoint()
+            .filter(|now| Some(now.id) > logged.before);
+        let checkpoint = checkpoint.as_ref().map(|c| (c.id, c.path.as_str()));
+        if let Err(error) = audit::finish(&self.project.home, logged.action, outcome, checkpoint) {
+            tracing::warn!(%error, "could not write the audit log");
+        }
+    }
+
     /// Runs `change` only while this turn is still the session's own.
     fn while_running<T>(&self, change: impl FnOnce(&mut crate::Session) -> T) -> Option<T> {
         let turn = self.guard.turn;
@@ -193,6 +288,9 @@ impl Host for SessionHost<'_> {
     }
 
     fn emit(&self, event: Event) {
+        if let Event::ToolResult { result } = &event {
+            self.log_result(result);
+        }
         self.while_running(|session| {
             if let Event::Token { text } = &event {
                 session.partial.push_str(text);
@@ -202,7 +300,13 @@ impl Host for SessionHost<'_> {
     }
 
     fn decide(&self, call: &ToolCall) -> PermissionRule {
-        lock(&self.project.permissions).decide(self.project.mode(), &call.name, &call.arguments)
+        let (decision, rule) =
+            lock(&self.project.permissions).judge(self.project.mode(), &call.name, &call.arguments);
+        // What asks is written down with the answer.
+        if decision != PermissionRule::Ask {
+            self.log(call, decision == PermissionRule::Allow, &rule);
+        }
+        decision
     }
 
     async fn approve(&self, call: &ToolCall) -> Decision {
@@ -210,7 +314,15 @@ impl Host for SessionHost<'_> {
         if self.interrupted() {
             return refused;
         }
-        let pattern = lock(&self.project.permissions).pattern_for(&call.name, &call.arguments);
+        let (pattern, rule) = {
+            let permissions = lock(&self.project.permissions);
+            (
+                permissions.pattern_for(&call.name, &call.arguments),
+                permissions
+                    .judge(self.project.mode(), &call.name, &call.arguments)
+                    .1,
+            )
+        };
         let core = Core {
             inner: self.guard.inner.clone(),
         };
@@ -224,6 +336,12 @@ impl Host for SessionHost<'_> {
             return refused;
         };
         let decision = answer.await;
+        let (allowed, said) = match &decision {
+            Decision::AllowOnce => (true, "the user allowed once"),
+            Decision::AllowAlways { .. } => (true, "the user allowed always"),
+            Decision::Deny { .. } => (false, "the user refused"),
+        };
+        self.log(call, allowed, &format!("{rule}; {said}"));
         // Only the rule that was offered is remembered, whatever was sent back.
         if let Decision::AllowAlways { pattern: chosen } = &decision
             && Some(chosen) == pattern.as_ref()
@@ -311,7 +429,11 @@ impl Core {
 }
 
 pub(crate) async fn run(guard: &TurnGuard, project: &Project) -> Result<(Usage, bool), String> {
-    let host = SessionHost { guard, project };
+    let host = SessionHost {
+        guard,
+        project,
+        logged: Mutex::default(),
+    };
     let tools = lock(&project.permissions).visible(yai_agent::tools());
     let outcome = yai_agent::run_turn(
         guard.inner.backend.as_ref(),

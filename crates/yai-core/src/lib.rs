@@ -1,6 +1,7 @@
 //! Core library: sessions, agent wiring and permissions.
 
 mod agent;
+pub mod audit;
 mod client;
 mod compact;
 pub mod config;

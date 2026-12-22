@@ -296,3 +296,41 @@ fn the_language_flag_holds_with_a_broken_file() {
     let said = text(&yai_in(&root, &["--lang", "en", "doctor"]).stdout);
     assert!(said.contains("✗ Settings"), "{said}");
 }
+
+#[test]
+fn audit_shows_what_the_agent_did_and_filters_it() {
+    let home = std::env::temp_dir().join(format!("yai-cli-audit-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    let envs = [("YAI_HOME", home.to_str().expect("path"))];
+    let empty = yai(&["audit"], &envs);
+    assert_eq!(empty.status.code(), Some(0), "{}", text(&empty.stderr));
+    assert!(text(&empty.stdout).contains("Nada registrado"));
+
+    let database = rusqlite::Connection::open(home.join("audit.db")).expect("open");
+    database
+        .execute_batch(
+            "INSERT INTO actions
+                (session, workspace, device, mode, tool, subject, allowed, rule, flagged)
+             VALUES
+                ('s1', '/p', 'local', 'manual', 'write_file', 'a.txt', 1, 'mode manual', 0),
+                ('s2', '/p', 'local', 'auto', 'run_command', 'sudo x', 0, 'always confirmed', 1);
+             INSERT INTO outcomes (action, outcome) VALUES (1, 'ok'), (2, 'denied');",
+        )
+        .expect("seed");
+    let all = text(&yai(&["audit"], &envs).stdout);
+    for expected in ["a.txt", "sudo x", "mode manual", "always confirmed", "! "] {
+        assert!(all.contains(expected), "{expected}: {all}");
+    }
+    for filter in [["--result", "denied"], ["--tool", "run_command"]] {
+        let some = text(&yai(&["audit", filter[0], filter[1]], &envs).stdout);
+        assert!(some.contains("sudo x") && !some.contains("a.txt"), "{some}");
+    }
+    let one = text(&yai(&["audit", "--session", "s1"], &envs).stdout);
+    assert!(one.contains("a.txt") && !one.contains("sudo x"), "{one}");
+
+    let nothing = yai(&["audit", "undo", "1"], &envs);
+    assert_eq!(nothing.status.code(), Some(1));
+    assert!(text(&nothing.stderr).contains("não há o que desfazer"));
+    let unknown = yai(&["audit", "undo", "9"], &envs);
+    assert!(text(&unknown.stderr).contains("não existe a ação 9"));
+}

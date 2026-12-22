@@ -23,6 +23,9 @@ const CACHES: &[&str] = &[
 ];
 
 /// Credentials besides the folders the file tools never open.
+/// The audit log in Yai's folder: it holds the commands of every project.
+const LOG: [&str; 2] = ["audit.db", "audit.db-journal"];
+
 const SECRETS: &[&str] = &[
     ".aws",
     ".netrc",
@@ -240,9 +243,15 @@ fn mounts(root: &Path, home: Option<&Path>, yai: Option<&Path>) -> Vec<String> {
         // A mount point cannot be renamed, but a folder above one can: every
         // folder on the way to a protected one is made a mount point too.
         let own = root.join(".yai");
+        // Nor may a folder above Yai's own be moved away.
+        let yai_parent = yai
+            .filter(|yai| yai.starts_with(&root))
+            .and_then(Path::parent);
         let mut pinned: Vec<PathBuf> = repositories
             .iter()
             .chain([&own])
+            .map(PathBuf::as_path)
+            .chain(yai_parent)
             .flat_map(|folder| folder.ancestors().take_while(|a| *a != root))
             .filter(|folder| folder.is_dir())
             .map(Path::to_owned)
@@ -277,7 +286,8 @@ fn mounts(root: &Path, home: Option<&Path>, yai: Option<&Path>) -> Vec<String> {
     let sockets = home
         .iter()
         .flat_map(|home| [home.join(".docker/run"), home.join(".1password")]);
-    for path in both(secrets.chain(sockets).collect()) {
+    let log = yai.iter().flat_map(|yai| LOG.map(|name| yai.join(name)));
+    for path in both(secrets.chain(sockets).chain(log).collect()) {
         let path = real(&path);
         if path.is_dir() {
             args.extend(["--tmpfs".into(), path.to_string_lossy().into_owned()]);
@@ -305,6 +315,12 @@ pub(crate) fn profile(root: &Path, home: Option<&Path>, yai: Option<&Path>) -> S
         let private = crate::confine::PRIVATE.iter().chain(SECRETS);
         hidden.extend(private.map(|path| home.join(path)));
     }
+    if let Some(yai) = yai {
+        // The log may not exist yet: its folder is what can be resolved.
+        let folder = real(yai);
+        hidden.extend(LOG.map(|name| folder.join(name)));
+        hidden.extend(LOG.map(|name| yai.join(name)));
+    }
     let each = |filter: &str, paths: &[PathBuf]| {
         paths
             .iter()
@@ -327,6 +343,13 @@ pub(crate) fn profile(root: &Path, home: Option<&Path>, yai: Option<&Path>) -> S
         }
         protected.extend(GIT_RUNS.iter().map(|name| git.join(name)));
         pinned.push(git);
+    }
+    if let Some(yai) = yai.filter(|yai| yai.starts_with(&root)) {
+        pinned.extend(
+            yai.ancestors()
+                .take_while(|a| *a != root)
+                .map(Path::to_owned),
+        );
     }
     protected.extend(yai.map(Path::to_owned));
 
@@ -399,6 +422,12 @@ mod tests {
         assert!(!write(root.join(".git/config")));
         assert!(!write(root.join(".yai/settings.local.json")));
         assert!(!write(yai.join("trusted.json")));
+        std::fs::write(yai.join("audit.db"), "x").expect("log");
+        assert!(!write(yai.join("audit.db")));
+        assert!(!run(
+            &profile,
+            &format!("cat {}", at(&yai.join("audit.db")))
+        ));
         // Moving the folder away would have taken the rules with it.
         assert!(!run(&profile, &format!("cd {} && mv .git g", at(&root))));
         assert!(!write(root.join(".git/commondir")));

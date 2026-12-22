@@ -273,6 +273,50 @@ pub fn command(language: Language) -> Command {
         )
         .subcommand(sub("doctor", t("Diagnóstico", "Diagnosis")))
         .subcommand(
+            sub("audit", t("O que o agente fez", "What the agent did"))
+                .arg(
+                    Arg::new("session")
+                        .long("session")
+                        .value_name("ID")
+                        .help(t("Só de uma sessão", "Of one session only")),
+                )
+                .arg(
+                    Arg::new("tool")
+                        .long("tool")
+                        .value_name(t("NOME", "NAME"))
+                        .help(t("Só de uma ferramenta", "Of one tool only")),
+                )
+                .arg(
+                    Arg::new("result")
+                        .long("result")
+                        .value_name(t("RESULTADO", "RESULT"))
+                        .value_parser(["ok", "error", "denied"])
+                        .help(t("Só com este resultado", "With this result only")),
+                )
+                .arg(
+                    Arg::new("here")
+                        .long("here")
+                        .action(ArgAction::SetTrue)
+                        .help(t("Só desta pasta", "Of this folder only")),
+                )
+                .arg(
+                    Arg::new("limit")
+                        .long("limit")
+                        .value_name("N")
+                        .value_parser(clap::value_parser!(usize))
+                        .default_value("50")
+                        .help(t("Quantas (0: todas)", "How many (0: all)")),
+                )
+                .subcommand(
+                    sub("undo", t("Desfazer uma mudança", "Undo a change")).arg(
+                        Arg::new("id")
+                            .required(true)
+                            .value_parser(clap::value_parser!(i64))
+                            .help(t("Número da ação", "Number of the action")),
+                    ),
+                ),
+        )
+        .subcommand(
             sub("about", t("Sobre a Yai", "About Yai")).arg(
                 Arg::new("licenses")
                     .long("licenses")

@@ -160,7 +160,15 @@ pub(crate) fn record(
         id.checked_add(1)
             .ok_or_else(|| io::Error::other("no checkpoint numbers left"))
     };
-    let mut id = next(ids(folder)?.last().copied().unwrap_or(0))?;
+    // A number is never used twice, so that whoever kept one (the audit log)
+    // cannot undo a later change by it.
+    let counter = folder.join("last");
+    let used = match read_copy(&counter) {
+        Ok(bytes) => String::from_utf8_lossy(&bytes).trim().parse().unwrap_or(0),
+        Err(error) if error.kind() == ErrorKind::NotFound => 0,
+        Err(error) => return Err(error),
+    };
+    let mut id = next(ids(folder)?.last().copied().unwrap_or(0).max(used))?;
     // Another session may be taking the same number.
     loop {
         match create(
@@ -175,6 +183,8 @@ pub(crate) fn record(
     // The checkpoint exists once its description does.
     let temporary = folder.join(format!("{id}.tmp"));
     create(&temporary, &serde_json::to_vec(&entry)?)?;
+    let _ = fs::remove_file(&counter);
+    create(&counter, id.to_string().as_bytes())?;
     fs::rename(temporary, folder.join(format!("{id}.json")))?;
     Ok(id)
 }

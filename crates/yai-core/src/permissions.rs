@@ -47,6 +47,8 @@ enum Target {
 #[derive(Debug)]
 struct Rule {
     action: PermissionRule,
+    /// As written in the settings.
+    text: String,
     target: Target,
     /// The text between parentheses.
     spec: Option<String>,
@@ -107,6 +109,7 @@ impl Rule {
         };
         Ok(Self {
             action,
+            text: text.to_owned(),
             target,
             spec: spec.map(str::to_owned),
             path,
@@ -240,8 +243,22 @@ fn at_root(args: &Value) -> bool {
 }
 
 /// Whether a command asks to run without the sandbox.
-fn outside_sandbox(args: &Value) -> bool {
+pub(crate) fn outside_sandbox(args: &Value) -> bool {
     args.get("unsandboxed") == Some(&Value::Bool(true))
+}
+
+/// Whether no rule or mode short of full access may let the call run unseen.
+pub(crate) fn always_confirmed(tool: &str, args: &Value) -> bool {
+    kind(tool) == Kind::Shell
+        && args
+            .get("cmd")
+            .and_then(Value::as_str)
+            .is_some_and(crate::guarded::must_confirm)
+}
+
+/// Whether the call changes, runs or sends something, and so is logged.
+pub(crate) fn has_effect(tool: &str) -> bool {
+    kind(tool) != Kind::Read
 }
 
 /// The rules of a session.
@@ -502,43 +519,53 @@ impl Permissions {
 
     /// Deny, then ask, then allow; with no rule, the mode decides.
     pub fn decide(&self, mode: PermissionMode, tool: &str, args: &Value) -> PermissionRule {
-        for action in [PermissionRule::Deny, PermissionRule::Ask] {
-            if self
+        self.judge(mode, tool, args).0
+    }
+
+    /// The decision and what made it, for the audit log.
+    pub fn judge(
+        &self,
+        mode: PermissionMode,
+        tool: &str,
+        args: &Value,
+    ) -> (PermissionRule, String) {
+        // Nobody is there to answer, or nothing may change.
+        let confirmed = match mode {
+            PermissionMode::DontAsk | PermissionMode::Plan => PermissionRule::Deny,
+            _ => PermissionRule::Ask,
+        };
+        for (action, name) in [(PermissionRule::Deny, "deny"), (PermissionRule::Ask, "ask")] {
+            if let Some(rule) = self
                 .rules
                 .iter()
-                .any(|r| r.action == action && self.matches(r, tool, args))
+                .find(|r| r.action == action && self.matches(r, tool, args))
             {
-                // Nobody is there to answer.
-                return if mode == PermissionMode::DontAsk {
+                let decision = if mode == PermissionMode::DontAsk {
                     PermissionRule::Deny
                 } else {
                     action
                 };
+                return (decision, format!("{name} rule {}", rule.text));
             }
         }
-        let guarded = kind(tool) == Kind::Shell
-            && args
-                .get("cmd")
-                .and_then(Value::as_str)
-                .is_some_and(crate::guarded::must_confirm);
-        if guarded && mode != PermissionMode::FullAccess {
-            return match mode {
-                PermissionMode::DontAsk | PermissionMode::Plan => PermissionRule::Deny,
-                _ => PermissionRule::Ask,
-            };
-        }
-        // Outside the sandbox nothing holds the command back: no rule or mode
-        // short of full access lets it run without the user seeing it.
-        if outside_sandbox(args) && mode != PermissionMode::FullAccess {
-            return match mode {
-                PermissionMode::DontAsk | PermissionMode::Plan => PermissionRule::Deny,
-                _ => PermissionRule::Ask,
-            };
+        if mode != PermissionMode::FullAccess {
+            if always_confirmed(tool, args) {
+                return (confirmed, "always confirmed".to_owned());
+            }
+            // Outside the sandbox nothing holds the command back: no rule or
+            // mode short of full access lets it run without the user seeing it.
+            if outside_sandbox(args) {
+                return (confirmed, "outside the sandbox".to_owned());
+            }
         }
         if self.allowed(tool, args) {
-            return PermissionRule::Allow;
+            return (PermissionRule::Allow, "allow rule or read-only".to_owned());
         }
-        self.by_mode(mode, tool, args)
+        let name = serde_json::to_string(&mode).unwrap_or_default();
+        (
+            self.by_mode(mode, tool, args),
+            format!("mode {}", name.trim_matches('"')),
+        )
     }
 
     fn by_mode(&self, mode: PermissionMode, tool: &str, args: &Value) -> PermissionRule {

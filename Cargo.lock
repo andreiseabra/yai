@@ -4661,6 +4661,7 @@ dependencies = [
  "portable-pty",
  "pulldown-cmark",
  "ratatui",
+ "rusqlite",
  "serde",
  "serde_json",
  "syntect",
