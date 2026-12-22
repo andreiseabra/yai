@@ -27,6 +27,9 @@ const MAX_PENDING: usize = 64 * 1024;
 /// The most `read_file` accepts, so the whole file stays readable.
 const MAX_LOG_BYTES: u64 = 20 << 20;
 const MAX_JOBS: usize = 8;
+/// Size of the terminal; wide, so lines are not wrapped.
+const ROWS: u16 = 50;
+const COLUMNS: u16 = 1000;
 const TICK: Duration = Duration::from_millis(20);
 /// Time for the last output to arrive after the shell is gone.
 const DRAIN: Duration = Duration::from_millis(500);
@@ -173,6 +176,90 @@ fn clean(raw: &[u8]) -> String {
     out
 }
 
+/// ConPTY sends what a screen would show, and may move the cursor instead of
+/// writing line breaks and spaces. This writes them back.
+#[derive(Default)]
+struct Screen {
+    row: usize,
+    column: usize,
+    /// The start of an escape sequence whose end has not arrived.
+    held: Vec<u8>,
+}
+
+impl Screen {
+    fn feed(&mut self, bytes: &[u8]) -> Vec<u8> {
+        let mut data = std::mem::take(&mut self.held);
+        data.extend_from_slice(bytes);
+        let mut out = Vec::with_capacity(data.len());
+        let mut at = 0;
+        while at < data.len() {
+            let byte = data[at];
+            if byte == 0x1b {
+                let length = match data.get(at + 1) {
+                    Some(b'[') => data[at + 2..]
+                        .iter()
+                        .position(|b| (0x40..=0x7e).contains(b))
+                        .map(|end| end + 3),
+                    Some(b']') => data[at + 2..]
+                        .iter()
+                        .position(|&b| b == 0x07 || b == b'\\')
+                        .map(|end| end + 3),
+                    Some(_) => Some(2),
+                    None => None,
+                };
+                let Some(length) = length else {
+                    // A sequence that never ends is not one worth waiting for.
+                    if data.len() - at < 256 {
+                        self.held = data[at..].to_vec();
+                    }
+                    break;
+                };
+                let sequence = &data[at..at + length];
+                match sequence {
+                    [_, b'[', parameters @ .., b'H' | b'f'] => self.go(parameters, &mut out),
+                    _ => out.extend_from_slice(sequence),
+                }
+                at += length;
+                continue;
+            }
+            match byte {
+                b'\n' => {
+                    self.row = (self.row + 1).min(usize::from(ROWS) - 1);
+                    self.column = 0;
+                }
+                b'\r' => self.column = 0,
+                // Bytes that continue a character do not take a column.
+                _ if byte >= 0x20 && byte & 0xc0 != 0x80 => self.column += 1,
+                _ => {}
+            }
+            out.push(byte);
+            at += 1;
+        }
+        out
+    }
+
+    /// Cursor position, `row;column` counted from 1.
+    fn go(&mut self, parameters: &[u8], out: &mut Vec<u8>) {
+        let mut numbers = parameters.split(|&b| b == b';').map(|number| {
+            std::str::from_utf8(number)
+                .ok()
+                .and_then(|n| n.parse::<usize>().ok())
+                .unwrap_or(1)
+        });
+        let row = numbers.next().unwrap_or(1).clamp(1, usize::from(ROWS)) - 1;
+        let column = numbers.next().unwrap_or(1).clamp(1, usize::from(COLUMNS)) - 1;
+        if row > self.row {
+            out.extend(std::iter::repeat_n(b'\n', row - self.row));
+            self.column = 0;
+        }
+        if row >= self.row && column > self.column {
+            out.extend(std::iter::repeat_n(b' ', column - self.column));
+        }
+        self.row = row;
+        self.column = column;
+    }
+}
+
 /// Gathers the output until the terminal closes.
 fn collect(
     mut reader: Box<dyn Read + Send>,
@@ -182,6 +269,7 @@ fn collect(
     let lock = || output.lock().unwrap_or_else(PoisonError::into_inner);
     let mut pending = Vec::new();
     let mut chunk = [0; 8192];
+    let mut screen = Screen::default();
     loop {
         let read = match reader.read(&mut chunk) {
             Ok(0) | Err(_) => break,
@@ -191,7 +279,11 @@ fn collect(
         if cfg!(windows) && chunk[..read].windows(4).any(|w| w == b"\x1b[6n") {
             let _ = writer.write_all(b"\x1b[1;1R").and_then(|()| writer.flush());
         }
-        pending.extend_from_slice(&chunk[..read]);
+        if cfg!(windows) {
+            pending.extend(screen.feed(&chunk[..read]));
+        } else {
+            pending.extend_from_slice(&chunk[..read]);
+        }
         let mut start = 0;
         while let Some(end) = pending[start..].iter().position(|&b| b == b'\n') {
             lock().push(&pending[start..start + end]);
@@ -455,9 +547,8 @@ pub(crate) fn run_command(workspace: &Workspace, args: RunCommand) -> Result<Str
     let file = Log(path.clone());
     let pair = native_pty_system()
         .openpty(PtySize {
-            rows: 50,
-            // Wide, so lines are not wrapped.
-            cols: 1000,
+            rows: ROWS,
+            cols: COLUMNS,
             pixel_width: 0,
             pixel_height: 0,
         })
@@ -581,6 +672,17 @@ mod tests {
             assert!(!is_secret(name, "/x"), "{name}");
         }
         assert!(!is_secret("HTTP_PROXY", "http://proxy:3128"));
+    }
+
+    #[test]
+    fn cursor_jumps_become_line_breaks_and_spaces() {
+        let mut screen = Screen::default();
+        let raw = b"\x1b[2J\x1b[Ha      b\x1b[3;1Hc\x1b[3;5Hd\r\n";
+        // Cut in the middle of a sequence, as reads from a terminal can be.
+        let mut out = screen.feed(&raw[..16]);
+        out.extend(screen.feed(&raw[16..]));
+        let lines: Vec<String> = out.split(|&b| b == b'\n').map(clean).collect();
+        assert_eq!(lines, ["a      b", "", "c   d", ""]);
     }
 
     #[test]
