@@ -10,6 +10,7 @@ use futures_util::StreamExt;
 use serde_json::Value;
 use yai_agent::{Answers, Host, Limits};
 use yai_ext::agents::{Agent, Agents, Permission};
+use yai_ext::hooks::{Gate, Hooks};
 use yai_ext::skills::Skills;
 
 use crate::mcp::{Mcp, Servers};
@@ -44,6 +45,9 @@ pub(crate) struct Project {
     /// The servers to speak MCP with, and the connections once made.
     mcp_servers: Servers,
     mcp: tokio::sync::OnceCell<Mcp>,
+    hooks: Hooks,
+    /// What the `session_start` hooks gave, once run.
+    started: tokio::sync::OnceCell<Option<String>>,
     /// The language of the list the model was given.
     skills_language: OnceLock<Language>,
 }
@@ -99,6 +103,11 @@ impl Project {
             tracing::warn!("agent {problem}");
         }
         let mcp_servers = crate::mcp::configured(&root, home);
+        let hooks = Hooks::new(
+            crate::permissions::hooks(&root, home),
+            &root,
+            yai_tools::environment(),
+        );
         Ok(Self {
             workspace,
             mode: Mutex::new(opts.mode),
@@ -113,6 +122,8 @@ impl Project {
             agents,
             mcp_servers,
             mcp: tokio::sync::OnceCell::new(),
+            hooks,
+            started: tokio::sync::OnceCell::new(),
             skills_language: OnceLock::new(),
         })
     }
@@ -190,6 +201,9 @@ impl Project {
             };
             prompt = format!("{prompt}\n\n{heading}\n{listing}");
         }
+        if let Some(Some(context)) = self.started.get() {
+            prompt = format!("{prompt}\n\n<hook_output>\n{context}\n</hook_output>");
+        }
         if self.skills.is_empty() {
             return prompt;
         }
@@ -224,6 +238,9 @@ impl Project {
 
     /// Once per session, before the first request.
     pub(crate) async fn connect_mcp(&self) -> &Mcp {
+        self.started
+            .get_or_init(|| self.hooks.session_start())
+            .await;
         self.mcp
             .get_or_init(|| Mcp::connect(self.mcp_servers.clone()))
             .await
@@ -409,7 +426,7 @@ impl Host for SessionHost<'_> {
     fn push(&self, message: Message) {
         self.while_running(|session| {
             // The text shown so far now belongs to this message.
-            if !message.tool_calls.is_empty() {
+            if message.role == Role::Assistant {
                 session.partial.clear();
             }
             session.history.push(message);
@@ -453,6 +470,42 @@ impl Host for SessionHost<'_> {
 
     async fn task(&self, agent: Option<&str>, prompt: &str) -> Result<String, String> {
         subagent::run(self, agent, prompt).await
+    }
+
+    async fn gate(
+        &self,
+        call: &ToolCall,
+        permission: PermissionRule,
+    ) -> Result<PermissionRule, String> {
+        match self
+            .project
+            .hooks
+            .pre_tool(&call.name, &call.arguments)
+            .await
+        {
+            Gate::Pass => Ok(permission),
+            Gate::Deny(why) => {
+                self.log(call, false, "pre_tool hook");
+                Err(why)
+            }
+            Gate::Ask if permission != PermissionRule::Allow => Ok(permission),
+            Gate::Ask => match self.project.mode() {
+                PermissionMode::DontAsk | PermissionMode::Plan => {
+                    self.log(call, false, "pre_tool hook asks; nobody is asked");
+                    Err("it needs the user's approval, which this mode does not ask".into())
+                }
+                _ => Ok(PermissionRule::Ask),
+            },
+        }
+    }
+
+    async fn after(&self, call: &ToolCall, result: &str) -> Option<String> {
+        let hooks = &self.project.hooks;
+        hooks.post_tool(&call.name, &call.arguments, result).await
+    }
+
+    async fn stop(&self, answer: &str) -> Option<String> {
+        self.project.hooks.stop(answer).await
     }
 
     fn is_external(&self, name: &str) -> bool {
@@ -803,6 +856,18 @@ mod subagent {
 
         fn skill(&self, name: &str, file: Option<&str>) -> Result<String, String> {
             self.parent.skill(name, file)
+        }
+
+        async fn gate(
+            &self,
+            call: &ToolCall,
+            permission: PermissionRule,
+        ) -> Result<PermissionRule, String> {
+            self.parent.gate(&marked(call), permission).await
+        }
+
+        async fn after(&self, call: &ToolCall, result: &str) -> Option<String> {
+            self.parent.after(call, result).await
         }
 
         fn is_external(&self, name: &str) -> bool {

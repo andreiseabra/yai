@@ -58,6 +58,9 @@ pub fn create(root: &Path, name: &str, kind: Kind) -> io::Result<(ServerConfig, 
             Some("pip install mcp".to_owned()),
         ),
     };
+    if root.join("mcp").is_symlink() {
+        return Err(io::Error::other("mcp/ is a link"));
+    }
     let target = root.join(&folder);
     if target.symlink_metadata().is_ok() {
         return Err(io::Error::new(

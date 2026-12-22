@@ -1,11 +1,13 @@
 //! `yai mcp`: the servers in `mcp.json`, the user's or the project's.
 
 use std::collections::BTreeMap;
+use std::io::{BufRead, IsTerminal, Write, stdin, stdout};
 use std::path::Path;
 use std::process::ExitCode;
 
 use clap::ArgMatches;
 use yai_core::audit::printable;
+use yai_core::permissions;
 use yai_mcp::{Client, Kind, ServerConfig};
 use yai_protocol::Language;
 
@@ -21,6 +23,29 @@ fn pairs(matches: &ArgMatches, name: &str) -> Result<BTreeMap<String, String>, S
             None => Err(format!("`--{name}` needs name=value")),
         })
         .collect()
+}
+
+/// Shows what would run and asks; without a terminal the answer is no.
+fn yes(server: &ServerConfig, language: Language) -> bool {
+    if !stdin().is_terminal() || !stdout().is_terminal() {
+        return false;
+    }
+    let what = match &server.command {
+        Some(command) => format!("{command} {}", server.args.join(" ")),
+        None => server.url.clone().unwrap_or_default(),
+    };
+    println!("{}", printable(&what));
+    print!(
+        "{}",
+        match language {
+            Language::PtBr => "Rodar esse servidor deste projeto? [s/N] ",
+            Language::En => "Run this server of the project? [y/N] ",
+        }
+    );
+    let _ = stdout().flush();
+    let mut answer = String::new();
+    stdin().lock().read_line(&mut answer).is_ok()
+        && ["s", "sim", "y", "yes"].contains(&answer.trim().to_lowercase().as_str())
 }
 
 /// Whether there are tools and every call worked.
@@ -119,6 +144,13 @@ pub fn run(matches: &ArgMatches, language: Language) -> ExitCode {
                 (None, Some(server)) => (server, folder.clone()),
                 (None, None) => return fail(format!("there is no server `{name}`")),
             };
+            // The folder's is a program someone else chose.
+            if start == folder
+                && !permissions::accepted_server(&folder, &home, &name, &server)
+                && !yes(&server, language)
+            {
+                return fail("not run: the folder's server was not accepted".into());
+            }
             match test(&server, &start, m.get_flag("list")) {
                 Ok(true) => ExitCode::SUCCESS,
                 Ok(false) => ExitCode::from(1),

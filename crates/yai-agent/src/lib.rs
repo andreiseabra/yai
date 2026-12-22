@@ -34,6 +34,23 @@ pub trait Host: Send + Sync {
     fn push(&self, message: Message);
     fn emit(&self, event: Event);
     fn decide(&self, call: &ToolCall) -> PermissionRule;
+    /// The user's hooks before a call: they may only tighten the permission,
+    /// or refuse with a reason.
+    async fn gate(
+        &self,
+        _call: &ToolCall,
+        permission: PermissionRule,
+    ) -> Result<PermissionRule, String> {
+        Ok(permission)
+    }
+    /// What the hooks add after a call's result.
+    async fn after(&self, _call: &ToolCall, _result: &str) -> Option<String> {
+        None
+    }
+    /// Why the turn should go on instead of ending with this answer.
+    async fn stop(&self, _answer: &str) -> Option<String> {
+        None
+    }
     /// Tools that come from outside, as MCP's.
     async fn external(&self, _call: &ToolCall) -> Result<String, String> {
         Err("there are no such tools here".into())
@@ -297,6 +314,17 @@ async fn execute<H: Host>(
     } else {
         PermissionRule::Allow
     };
+    let permission = match permission {
+        PermissionRule::Deny => permission,
+        _ if !known => permission,
+        _ => match host.gate(call, permission).await {
+            Ok(permission) => permission,
+            Err(why) => {
+                host.emit(Event::PermissionDenied { call: call.clone() });
+                return Err(format!("a hook refused this call: {why}"));
+            }
+        },
+    };
     match permission {
         PermissionRule::Allow => {}
         PermissionRule::Deny => {
@@ -319,6 +347,28 @@ async fn execute<H: Host>(
     if host.interrupted() {
         return Err("interrupted by the user".into());
     }
+    let added = |outcome: Result<String, String>| async {
+        let text = match &outcome {
+            Ok(text) | Err(text) => text,
+        };
+        match host.after(call, text).await {
+            None => outcome,
+            Some(more) => {
+                let with = |text: String| format!("{text}\n\n[hook] {more}");
+                outcome.map(with).map_err(with)
+            }
+        }
+    };
+    added(dispatch(host, workspace, call, external).await).await
+}
+
+/// A call that was allowed.
+async fn dispatch<H: Host>(
+    host: &H,
+    workspace: &Workspace,
+    call: &ToolCall,
+    external: bool,
+) -> Result<String, String> {
     if external {
         return host.external(call).await;
     }
@@ -338,6 +388,9 @@ async fn execute<H: Host>(
         .map_err(|_| "the tool stopped unexpectedly".to_owned())?
         .map_err(|error| error.to_string())
 }
+
+/// Most times a `stop` hook sends the agent back to work in a turn.
+const STOPS: u8 = 3;
 
 const NOBODY: &str = "there is nobody to answer this question";
 
@@ -387,6 +440,7 @@ pub async fn run_turn<H: Host>(
     let mut last: Option<(String, Value)> = None;
     let mut repeats = 0;
     let mut warned = false;
+    let mut held = 0;
     // The step before only looked, and all of it worked.
     let mut routine = false;
 
@@ -436,6 +490,23 @@ pub async fn run_turn<H: Host>(
             }
         }
         if calls.is_empty() {
+            // A hook that is never satisfied does not keep the turn for ever.
+            if held < STOPS
+                && !truncated
+                && step < limits.max_steps
+                && let Some(why) = host.stop(&text).await
+            {
+                held += 1;
+                let message = |role, content| Message {
+                    role,
+                    content,
+                    tool_calls: Vec::new(),
+                    tool_call_id: None,
+                };
+                host.push(message(Role::Assistant, text));
+                host.push(message(Role::User, format!("[hook] {why}")));
+                continue;
+            }
             return Ok(Outcome {
                 text,
                 usage,

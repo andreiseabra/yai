@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -107,8 +107,19 @@ fn write(path: &Path, document: &Map<String, Value>) -> Result<(), ConfigError> 
         fs::create_dir_all(folder).map_err(|error| failed(path, error))?;
     }
     let text = serde_json::to_string_pretty(document).map_err(|error| failed(path, error))?;
-    let temporary = path.with_extension("tmp");
-    fs::write(&temporary, text + "\n").map_err(|error| failed(path, error))?;
+    let link = |path: &Path| path.symlink_metadata().is_ok_and(|m| m.is_symlink());
+    if link(path) || path.parent().is_some_and(link) {
+        return Err(failed(path, "it is a link"));
+    }
+    let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
+    // Never through something left in its place.
+    let _ = fs::remove_file(&temporary);
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temporary)
+        .and_then(|mut file| file.write_all((text + "\n").as_bytes()))
+        .map_err(|error| failed(path, error))?;
     fs::rename(&temporary, path).map_err(|error| failed(path, error))
 }
 

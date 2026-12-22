@@ -66,6 +66,14 @@ Limites: o servidor roda fora do sandbox, e a aprovação vale para a configura�
 
 `yai mcp serve` só oferece leitura da pasta em que foi iniciado (nunca a pasta do usuário ou acima), e o modelo local, que também só lê. Como não há a quem perguntar, regras `ask` de leitura valem como `deny`. Nada fica salvo como sessão sua e nenhum servidor MCP seu é iniciado.
 
+## Hooks
+
+Comandos seus, declarados em `hooks` no `settings.json` (`session_start`, `pre_tool`, `post_tool`, `stop`). Recebem JSON na entrada e rodam fora do sandbox, sem as variáveis que parecem chaves. Os de um projeto só rodam depois que você os aceita. Um hook só aperta: nada que as regras recusam ou perguntam passa a ser liberado, e um `pre_tool` que falha barra a chamada.
+
+Nomes para `match`: os das ferramentas (`run_command`, `edit_file`, `write_file`, `read_file`, `mcp__…`). No `pre_tool`, resposta que não é JSON barra a chamada. `yai mcp serve` não passa pelos hooks.
+
+Limite importante: a aprovação vale para o comando declarado, não para o conteúdo do que ele chama, e o hook roda fora do sandbox na pasta do projeto. Com um hook como `npm test` ou `./scripts/fmt.sh`, um agente em modo que aceita edições pode mudar o script, e ele roda sem pergunta. O mesmo vale para o script de um servidor MCP já aceito.
+
 ## Limites conhecidos
 
 - **No Linux a rede ainda está aberta.** No macOS o comando só alcança a própria máquina e um proxy da Yai, que só abre HTTPS para os registros de pacotes (crates.io, npm, PyPI). O Go fica de fora porque o proxy dele busca em qualquer domínio. `YAI_ALLOW_DOMAINS=dominio.com,outro.com` acrescenta domínios; `YAI_NETWORK=open` abre a rede. A Yai ainda não pergunta sobre domínio novo. Serviços que já rodam na sua máquina (localhost) continuam alcançáveis.

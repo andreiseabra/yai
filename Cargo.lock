@@ -4905,9 +4905,12 @@ version = "0.1.0"
 name = "yai-ext"
 version = "0.1.0"
 dependencies = [
+ "process-wrap",
  "serde",
+ "serde_json",
  "serde_yaml_ng",
  "thiserror 2.0.21",
+ "tokio",
  "zip",
 ]
 

@@ -457,3 +457,21 @@ async fn another_program_lists_and_calls_our_tools() {
     let read = client.call("read_file", &args).await.expect("read");
     assert!(read.contains("segredo do arquivo"), "{read}");
 }
+
+#[test]
+fn a_projects_server_is_not_tested_without_being_accepted() {
+    let base = std::env::temp_dir().join(format!("yai-cli-mcptest-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(base.join("p/.yai")).expect("dir");
+    let config = r#"{"mcpServers":{"db":{"command":"sh","args":["-c","touch ran"]}}}"#;
+    std::fs::write(base.join("p/.yai/mcp.json"), config).expect("write");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_yai"))
+        .args(["mcp", "test", "db"])
+        .env("YAI_HOME", base.join("home"))
+        .current_dir(base.join("p"))
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("yai");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(!base.join("p/ran").exists());
+}

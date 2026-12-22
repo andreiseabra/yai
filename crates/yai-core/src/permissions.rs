@@ -9,6 +9,7 @@ use std::path::{Component, Path, PathBuf};
 
 use globset::{GlobBuilder, GlobMatcher};
 use serde_json::{Map, Value, json};
+use yai_ext::hooks::{Event as HookEvent, Hook};
 use yai_protocol::{PermissionMode, PermissionRule, ToolDefinition};
 use yai_tools::{is_private_path, is_protected_path};
 
@@ -820,6 +821,44 @@ fn approved(root: &Path, user_dir: &Path) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// Whether the user accepted this server of the folder's.
+pub fn accepted_server(
+    workspace: &Path,
+    user_dir: &Path,
+    name: &str,
+    server: &yai_mcp::ServerConfig,
+) -> bool {
+    pending(workspace, user_dir)
+        .is_ok_and(|waiting| !waiting.contains(&crate::mcp::approval(name, server)))
+}
+
+/// The user's hooks, then the project's that were accepted.
+pub(crate) fn hooks(workspace: &Path, user_dir: &Path) -> Vec<(HookEvent, Hook)> {
+    let declared = |path: &Path| {
+        let settings = read_settings(path).map_err(|error| error.to_string());
+        settings
+            .and_then(|settings| yai_ext::hooks::declared(&settings))
+            .unwrap_or_else(|error| {
+                tracing::warn!("{}: {error}", path.display());
+                Vec::new()
+            })
+    };
+    let mut found = declared(&user_dir.join("settings.json"));
+    let project = workspace.join(".yai");
+    // Without knowing what was accepted, none of the project's runs.
+    if project.canonicalize().ok() != user_dir.canonicalize().ok()
+        && let Ok(waiting) = pending(workspace, user_dir)
+    {
+        for name in ["settings.json", "settings.local.json"] {
+            let accepted = declared(&project.join(name)).into_iter();
+            found.extend(accepted.filter(|(event, hook)| {
+                !waiting.contains(&yai_ext::hooks::approval(*event, hook))
+            }));
+        }
+    }
+    found
+}
+
 /// The `allow` rules and MCP servers the folder brings that the user has not
 /// accepted.
 pub fn pending(workspace: &Path, user_dir: &Path) -> Result<Vec<String>, PermissionError> {
@@ -839,6 +878,16 @@ pub fn pending(workspace: &Path, user_dir: &Path) -> Result<Vec<String>, Permiss
             let rule = rule.to_owned();
             if !approved.contains(&rule) && !waiting.contains(&rule) {
                 waiting.push(rule);
+            }
+        }
+    }
+    // Its hooks are commands that would run by themselves.
+    for name in ["settings.json", "settings.local.json"] {
+        let settings = read_settings(&project.join(name))?;
+        for (event, hook) in yai_ext::hooks::declared(&settings).unwrap_or_default() {
+            let asked = yai_ext::hooks::approval(event, &hook);
+            if !approved.contains(&asked) && !waiting.contains(&asked) {
+                waiting.push(asked);
             }
         }
     }

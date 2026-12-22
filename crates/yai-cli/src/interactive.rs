@@ -153,9 +153,9 @@ fn ask_trust(workspace: &Path, home: &Path, language: Language) {
         "{}",
         match pt {
             true =>
-                "Esta pasta traz regras que liberam ações sem perguntar ou servidores MCP que seriam iniciados:",
+                "Esta pasta traz regras que liberam ações sem perguntar ou comandos (hooks e servidores MCP) que rodariam sozinhos:",
             false =>
-                "This folder brings rules that let actions run without asking, or MCP servers that would be started:",
+                "This folder brings rules that let actions run without asking, or commands (hooks and MCP servers) that would run by themselves:",
         }
     );
     // Past this the dangerous one scrolls out of sight: the file is the place.

@@ -216,6 +216,24 @@ fn new_servers_are_written_once_with_how_to_run_them() {
     create(&root, "ts", Kind::TypeScript).expect("ts");
     create(&root, "py", Kind::Python).expect("py");
     assert!(root.join("mcp/ts/package.json").is_file() && root.join("mcp/py/server.py").is_file());
+    #[cfg(unix)]
+    {
+        let elsewhere = root.join("elsewhere");
+        fs::create_dir_all(root.join("p/.yai")).expect("dir");
+        fs::create_dir_all(&elsewhere).expect("dir");
+        std::os::unix::fs::symlink(&elsewhere, root.join("p/mcp")).expect("link");
+        assert!(create(&root.join("p"), "x", Kind::Python).is_err());
+        let target = root.join("elsewhere/target");
+        fs::write(&target, "mine").expect("write");
+        let file = root.join("p/.yai/mcp.json");
+        std::os::unix::fs::symlink(&target, &file).expect("link");
+        let server = ServerConfig {
+            command: Some("x".into()),
+            ..ServerConfig::default()
+        };
+        assert!(add(&file, "x", &server).is_err());
+        assert_eq!(fs::read_to_string(&target).expect("read"), "mine");
+    }
     let schema = json!({"properties": {"a": {"type": "integer"}, "b": {"enum": ["x"]}}});
     assert_eq!(example(&schema), json!({"a": 1, "b": "x"}));
 }
