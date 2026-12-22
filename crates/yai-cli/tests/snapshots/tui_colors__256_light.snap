@@ -1,0 +1,11 @@
+---
+source: crates/yai-cli/tests/tui_colors.rs
+expression: screen()
+---
+{Indexed(94):● }Editar a.rs
+{Indexed(240):  @@ -1 +1 @@}
+{Indexed(124):  -a}
+{Indexed(22):  +b}
+{Indexed(94):› }
+{Indexed(240):Enter envia · Ctrl+C sai}
+Manual{Indexed(240): · pronto}

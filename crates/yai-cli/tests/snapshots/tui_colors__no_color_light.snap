@@ -1,0 +1,11 @@
+---
+source: crates/yai-cli/tests/tui_colors.rs
+expression: screen()
+---
+● Editar a.rs
+  @@ -1 +1 @@
+  -a
+  +b
+›
+Enter envia · Ctrl+C sai
+Manual · pronto

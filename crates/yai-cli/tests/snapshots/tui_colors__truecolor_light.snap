@@ -1,0 +1,11 @@
+---
+source: crates/yai-cli/tests/tui_colors.rs
+expression: screen()
+---
+{Rgb(123, 83, 19):● }Editar a.rs
+{Rgb(97, 89, 79):  @@ -1 +1 @@}
+{Rgb(193, 0, 7):  -a}
+{Rgb(42, 108, 12):  +b}
+{Rgb(123, 83, 19):› }
+{Rgb(97, 89, 79):Enter envia · Ctrl+C sai}
+Manual{Rgb(97, 89, 79): · pronto}

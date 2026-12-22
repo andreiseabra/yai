@@ -1,0 +1,11 @@
+---
+source: crates/yai-cli/tests/tui_colors.rs
+expression: screen()
+---
+{Rgb(251, 221, 141):● }Editar a.rs
+{Rgb(171, 163, 152):  @@ -1 +1 @@}
+{Rgb(255, 100, 103):  -a}
+{Rgb(5, 223, 114):  +b}
+{Rgb(251, 221, 141):› }
+{Rgb(171, 163, 152):Enter envia · Ctrl+C sai}
+Manual{Rgb(171, 163, 152): · pronto}

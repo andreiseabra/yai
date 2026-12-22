@@ -1,7 +1,7 @@
 //! What each part looks like. Colours come only from the generated palette
 //! (`design-system/tokens`); without colour, weight and emphasis carry the state.
 
-use std::sync::OnceLock;
+use std::sync::{PoisonError, RwLock};
 
 use ratatui::style::{Color, Modifier, Style};
 
@@ -48,16 +48,17 @@ pub fn color(level: Level, shade: Shade) -> Option<Color> {
 }
 
 /// Unset means no colour.
-static CHOSEN: OnceLock<(Level, &Palette)> = OnceLock::new();
+static CHOSEN: RwLock<Option<(Level, &Palette)>> = RwLock::new(None);
 
-/// Once, at startup. `light` is the terminal's background.
+/// At startup. `light` is the terminal's background.
 pub fn choose(level: Level, light: bool) {
-    let _ = CHOSEN.set((level, if light { &LIGHT } else { &DARK }));
+    let chosen = Some((level, if light { &LIGHT } else { &DARK }));
+    *CHOSEN.write().unwrap_or_else(PoisonError::into_inner) = chosen;
 }
 
 fn painted(role: fn(&Palette) -> Shade) -> Option<Style> {
-    let (level, palette) = CHOSEN.get()?;
-    color(*level, role(palette)).map(|color| Style::new().fg(color))
+    let (level, palette) = (*CHOSEN.read().unwrap_or_else(PoisonError::into_inner))?;
+    color(level, role(palette)).map(|color| Style::new().fg(color))
 }
 
 pub fn strong() -> Style {
