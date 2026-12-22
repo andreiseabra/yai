@@ -6,9 +6,9 @@ Este documento cresce com a Etapa 04. O desenho completo está em `docs/plano/10
 
 As regras `allow` de `.yai/settings.json` e `.yai/settings.local.json` só valem depois do seu OK, dado na abertura da interface. Regra nova pergunta de novo. As aprovações ficam em `~/.yai/trusted.json`. `deny` e `ask` do projeto valem sempre.
 
-## Isolamento dos comandos do agente (só macOS)
+## Isolamento dos comandos do agente (macOS e Linux)
 
-Em todos os modos menos Acesso total, o comando roda no Seatbelt:
+Em todos os modos menos Acesso total, o comando roda no Seatbelt (macOS) ou no `bubblewrap` (Linux). No Linux é preciso ter o `bwrap` instalado e com permissão para criar *user namespaces*; sem isso os comandos rodam sem isolamento. As regras abaixo valem nos dois, menos o bloqueio de abrir apps (só macOS):
 
 - escreve só no projeto, nas pastas temporárias e em caches de compilação;
 - não muda `.git/hooks`, `.git/config`, `.git/commondir` nem as configurações da Yai;
@@ -23,7 +23,8 @@ Consequências: `git init` e `git clone` por cima da raiz do projeto falham, e `
 ## Limites conhecidos
 
 - **A rede está aberta** (o proxy é a tarefa 04.5).
-- **Linux e Windows ainda não têm isolamento** (04.2 e 04.4).
+- **Windows ainda não tem isolamento** (04.4).
+- No Linux não há o Landlock como alternativa quando falta o `bwrap`, nem filtro seccomp.
 - Os caches de Cargo e Go são graváveis: um comando malicioso pode envenenar compilações futuras.
 - Segredos guardados no Chaveiro podem ser pedidos ao serviço do sistema.
 - `core.hooksPath` apontando para uma pasta do projeto (como `.husky/`) continua gravável.

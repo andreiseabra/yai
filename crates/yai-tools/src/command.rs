@@ -15,6 +15,7 @@ use sysinfo::{Pid, ProcessesToUpdate, System};
 
 use crate::confine::Access;
 use crate::read::cut;
+use crate::sandbox::Wrapper;
 use crate::{ToolError, Workspace};
 
 const DEFAULT_SECONDS: u64 = 120;
@@ -336,7 +337,7 @@ fn is_secret(name: &str, value: &str) -> bool {
     part || suffix || url
 }
 
-fn shell(cmd: &str, isolation: Option<String>) -> CommandBuilder {
+fn shell(cmd: &str, isolation: Option<Wrapper>) -> CommandBuilder {
     let (program, args) = if cfg!(windows) {
         // Ends with the command's own exit code instead of just 0 or 1.
         let script = format!(
@@ -353,9 +354,10 @@ fn shell(cmd: &str, isolation: Option<String>) -> CommandBuilder {
     };
     let isolated = isolation.is_some();
     let mut command = match isolation {
-        Some(profile) => {
-            let mut command = CommandBuilder::new("/usr/bin/sandbox-exec");
-            command.args(["-p", &profile, program]);
+        Some(wrapper) => {
+            let mut command = CommandBuilder::new(wrapper.program);
+            command.args(wrapper.args);
+            command.arg(program);
             command
         }
         None => CommandBuilder::new(program),
@@ -636,9 +638,10 @@ pub(crate) fn run_command(workspace: &Workspace, args: RunCommand) -> Result<Str
         Some(status) => {
             let code = status.exit_code();
             // So that the model does not take the refusal for a broken machine.
+            let refused = ["Operation not permitted", "Read-only file system"];
             let blocked = code != 0
-                && workspace.isolation().is_some()
-                && shown.contains("Operation not permitted");
+                && refused.iter().any(|words| shown.contains(words))
+                && workspace.isolation().is_some();
             let note = if blocked {
                 "\n(the command runs isolated: it writes only inside the project and temporary \
                  folders, and cannot read keys. Do not work around it; tell the user)"

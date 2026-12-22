@@ -131,7 +131,7 @@ impl Workspace {
     }
 
     /// Isolates the commands from here on, or stops doing it, where the
-    /// system has a way to (macOS).
+    /// system has a way to (macOS, and Linux with bubblewrap).
     pub fn set_sandbox(&self, on: bool) {
         self.sandbox.store(on, Ordering::SeqCst);
     }
@@ -142,11 +142,12 @@ impl Workspace {
         self
     }
 
-    fn isolation(&self) -> Option<String> {
-        (cfg!(target_os = "macos") && self.sandbox.load(Ordering::SeqCst)).then(|| {
-            let user = std::env::home_dir();
-            sandbox::profile(&self.root, user.as_deref(), self.home.as_deref())
-        })
+    fn isolation(&self) -> Option<sandbox::Wrapper> {
+        if !self.sandbox.load(Ordering::SeqCst) {
+            return None;
+        }
+        let user = std::env::home_dir();
+        sandbox::wrapper(&self.root, user.as_deref(), self.home.as_deref())
     }
 
     /// Keeps the file tools away from what the rules forbid reading.

@@ -1,6 +1,6 @@
-//! What the agent's commands may touch (`10-permissoes.md` §4). macOS only for
-//! now, through Seatbelt; the network is left open until the proxy of task
-//! 04.5 exists.
+//! What the agent's commands may touch (`10-permissoes.md` §4): Seatbelt on
+//! macOS, bubblewrap on Linux, nothing yet on Windows. The network is left open
+//! until the proxy of task 04.5 exists.
 
 use std::path::{Path, PathBuf};
 
@@ -90,6 +90,113 @@ fn quoted(path: &Path) -> String {
 /// The real location, which is what the system checks.
 fn real(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_owned())
+}
+
+/// The program that starts the shell inside the sandbox, with its arguments.
+pub(crate) struct Wrapper {
+    pub program: PathBuf,
+    pub args: Vec<String>,
+}
+
+/// `None` where there is no way to isolate here.
+pub(crate) fn wrapper(root: &Path, home: Option<&Path>, yai: Option<&Path>) -> Option<Wrapper> {
+    if cfg!(target_os = "macos") {
+        return Some(Wrapper {
+            program: "/usr/bin/sandbox-exec".into(),
+            args: vec!["-p".into(), profile(root, home, yai)],
+        });
+    }
+    if cfg!(target_os = "linux") {
+        return Some(Wrapper {
+            program: bubblewrap()?.to_owned(),
+            args: mounts(root, home, yai),
+        });
+    }
+    None
+}
+
+/// Where `bwrap` is, when it can really make a sandbox here: some systems have
+/// it installed and forbid the namespaces it needs.
+pub(crate) fn bubblewrap() -> Option<&'static Path> {
+    static FOUND: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    FOUND
+        .get_or_init(|| {
+            // Never from the current folder or a relative entry of `PATH`.
+            std::env::split_paths(&std::env::var_os("PATH")?)
+                .map(|folder| folder.join("bwrap"))
+                .filter(|path| path.is_absolute() && path.is_file())
+                .find(|path| {
+                    std::process::Command::new(path)
+                        .args(["--ro-bind", "/", "/", "--", "/bin/sh", "-c", ":"])
+                        .output()
+                        .is_ok_and(|out| out.status.success())
+                })
+        })
+        .as_deref()
+}
+
+/// The mounts of `bwrap`, the whole system read-only first; later ones cover
+/// earlier ones.
+fn mounts(root: &Path, home: Option<&Path>, yai: Option<&Path>) -> Vec<String> {
+    let root = real(root);
+    let home = home.map(real);
+    let mut args: Vec<String> = ["--die-with-parent", "--ro-bind", "/", "/", "--dev", "/dev"]
+        .map(String::from)
+        .to_vec();
+    let mut mount = |flag: &str, from: &Path, to: &Path| {
+        args.extend([flag, &from.to_string_lossy(), &to.to_string_lossy()].map(String::from));
+    };
+    mount("--bind-try", Path::new("/tmp"), Path::new("/tmp"));
+    mount("--bind-try", Path::new("/var/tmp"), Path::new("/var/tmp"));
+    // A project that holds the whole home would make every file of it writable.
+    if !home.as_ref().is_some_and(|home| home.starts_with(&root)) {
+        mount("--bind", &root, &root);
+    }
+    if let Some(home) = &home {
+        for cache in CACHES {
+            let path = home.join(cache);
+            mount("--bind-try", &path, &path);
+        }
+    }
+    // A mount point cannot be renamed, so these folders stay where their rules are.
+    let repositories = repositories(&root);
+    for folder in repositories.iter().chain([&root.join(".yai")]) {
+        if folder.is_dir() {
+            mount("--bind", folder, folder);
+        }
+    }
+    let mut protected = vec![
+        root.join(".yai/hooks"),
+        root.join(".yai/settings.json"),
+        root.join(".yai/settings.local.json"),
+    ];
+    for git in &repositories {
+        if git.is_file() {
+            protected.push(git.clone());
+        }
+        protected.extend(GIT_RUNS.iter().map(|name| git.join(name)));
+    }
+    protected.extend(yai.map(Path::to_owned));
+    for path in protected {
+        mount("--ro-bind-try", &path, &path);
+    }
+    // Secrets are covered: an empty folder, or nothing to read in a file.
+    let secrets = home.iter().flat_map(|home| {
+        let private = crate::confine::PRIVATE.iter().chain(SECRETS);
+        private.map(move |path| home.join(path))
+    });
+    let sockets = ["/var/run/docker.sock", "/run/docker.sock"].map(PathBuf::from);
+    for path in both(secrets.chain(sockets).collect()) {
+        let path = real(&path);
+        if path.is_dir() {
+            args.extend(["--tmpfs".into(), path.to_string_lossy().into_owned()]);
+        } else if path.exists() {
+            let path = path.to_string_lossy().into_owned();
+            args.extend(["--ro-bind".into(), "/dev/null".into(), path]);
+        }
+    }
+    args.push("--".into());
+    args
 }
 
 /// Later rules win, so what is protected inside the project comes last.
@@ -216,6 +323,60 @@ mod tests {
         let key = at(&home.join(".ssh/id_test"));
         assert!(!run(&profile, &format!("cat {key}")));
         assert!(run(&profile, &format!("cat {}", at(&root.join("main.rs")))));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod linux_tests {
+    use super::*;
+    use std::process::Command;
+
+    #[test]
+    fn writes_stay_in_the_project_and_keys_stay_unread() {
+        let Some(bwrap) = bubblewrap() else {
+            // The CI installs it: there, not having it is a failure.
+            assert!(std::env::var_os("YAI_CI_OS").is_none(), "no bubblewrap");
+            return;
+        };
+        // Under `target/`: `/tmp` is writable inside the sandbox.
+        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/sandbox-test")
+            .join(std::process::id().to_string());
+        let (root, home) = (base.join("ws"), base.join("home"));
+        for folder in [
+            root.join(".git/hooks"),
+            root.join(".yai"),
+            home.join(".ssh"),
+        ] {
+            std::fs::create_dir_all(folder).expect("folder");
+        }
+        std::fs::write(root.join(".git/config"), "").expect("config");
+        std::fs::write(home.join(".ssh/id_test"), "secret").expect("key");
+        let base = real(&base);
+        let (root, home) = (base.join("ws"), base.join("home"));
+        let args = mounts(&root, Some(&home), None);
+        let run = |script: String| {
+            Command::new(bwrap)
+                .args(&args)
+                .args(["/bin/sh", "-c", &script])
+                .output()
+                .expect("bwrap")
+        };
+        let ok = |script: String| run(script).status.success();
+        let at = |path: PathBuf| format!("'{}'", path.display());
+
+        let made = run(format!("echo x > {}", at(root.join("main.rs"))));
+        assert!(made.status.success(), "{made:?}");
+        assert!(!ok(format!("echo x > {}", at(base.join("outside")))));
+        assert!(!ok(format!("echo x > {}", at(home.join(".profile")))));
+        assert!(!ok(format!(
+            "echo x > {}",
+            at(root.join(".git/hooks/pre-commit"))
+        )));
+        assert!(!ok(format!("echo x > {}", at(root.join(".git/config")))));
+        assert!(!ok(format!("cd {} && mv .git g", at(root.clone()))));
+        assert!(!ok(format!("cat {}", at(home.join(".ssh/id_test")))));
         let _ = std::fs::remove_dir_all(&base);
     }
 }
