@@ -2,3 +2,4 @@
 
 # Binary, never to be converted.
 *.woff2 binary
+*.png binary
