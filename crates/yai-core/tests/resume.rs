@@ -11,7 +11,8 @@ use serde_json::json;
 use yai_core::{Core, CoreClient, InProcess};
 use yai_inference::{ChatChunk, FakeBackend, FakeReply, FinishReason, InferenceError};
 use yai_protocol::{
-    Event, PermissionMode, Role, SessionId, SessionOpts, ToolCall, ToolCallId, Usage, UserInput,
+    Event, OnQuestion, PermissionMode, Role, SessionId, SessionOpts, ToolCall, ToolCallId, Usage,
+    UserInput,
 };
 
 fn project(name: &str) -> (PathBuf, PathBuf) {
@@ -82,7 +83,7 @@ fn finished(event: &Event) -> bool {
 async fn resume(client: &Client, id: &SessionId) -> SessionId {
     for _ in 0..100 {
         match client
-            .resume_session(id.clone(), PermissionMode::default())
+            .resume_session(id.clone(), PermissionMode::default(), OnQuestion::Ask)
             .await
         {
             Ok(id) => return id,
@@ -254,13 +255,13 @@ async fn a_session_cannot_be_open_twice_or_named_by_a_path() {
     let other = client(&backend, &home);
     let mode = PermissionMode::default();
     let error = other
-        .resume_session(id.clone(), mode)
+        .resume_session(id.clone(), mode, OnQuestion::Ask)
         .await
         .expect_err("in use");
     assert!(error.to_string().contains("in use"), "{error}");
     for bad in ["../../x", "", "nope"] {
         let error = other
-            .resume_session(SessionId(bad.into()), mode)
+            .resume_session(SessionId(bad.into()), mode, OnQuestion::Ask)
             .await
             .expect_err("unknown");
         assert!(

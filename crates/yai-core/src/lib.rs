@@ -16,8 +16,9 @@ use futures_util::StreamExt;
 use tokio::task::AbortHandle;
 use yai_inference::{ChatChunk, ChatRequest, FinishReason, InferenceBackend};
 use yai_protocol::{
-    ApprovalId, ApprovalRequest, Decision, Event, Message, PermissionMode, Role, SessionId,
-    SessionOpts, ToolCall, Usage, UserInput,
+    ApprovalId, ApprovalRequest, Decision, Event, Message, OnQuestion, PermissionMode, QuestionId,
+    QuestionRequest, Role, SessionId, SessionOpts, ToolCall, ToolCallId, ToolResult, Usage,
+    UserInput,
 };
 
 pub use client::{CoreClient, InProcess};
@@ -32,6 +33,10 @@ pub enum CoreError {
     Busy,
     #[error("there is no approval waiting with this id")]
     NoSuchApproval,
+    #[error("there is no question waiting with this id")]
+    NoSuchQuestion,
+    #[error("invalid answer: {0}")]
+    InvalidAnswer(String),
     #[error(transparent)]
     Session(#[from] SessionError),
     #[error("could not open the project: {0}")]
@@ -71,6 +76,22 @@ struct Session {
     /// Questions waiting for the user.
     approvals: HashMap<ApprovalId, oneshot::Sender<Decision>>,
     asked: u64,
+    /// The agent's question, while it waits for the user.
+    question: Option<Pending>,
+    /// An answer the turn has not written yet: an interrupt must not lose it.
+    answered: Option<(ToolCallId, String)>,
+}
+
+struct Pending {
+    request: QuestionRequest,
+    reply: Reply,
+}
+
+enum Reply {
+    /// A running turn waits for it.
+    Turn(oneshot::Sender<yai_agent::Answers>),
+    /// Asked before the program closed: answering starts a turn.
+    Saved(ToolCallId),
 }
 
 impl Session {
@@ -90,6 +111,54 @@ impl Session {
     fn rewind(&mut self) {
         self.partial.clear();
         self.history.truncate(self.before_turn);
+    }
+
+    fn cancel_question(&mut self) {
+        if let Some(pending) = self.question.take() {
+            let question_id = pending.request.question_id;
+            self.emit(Event::QuestionCancelled { question_id });
+        }
+    }
+
+    /// The call of `ask_user` still without a result, and where it is.
+    fn open_question(&self) -> Option<(usize, &ToolCall)> {
+        let start = self
+            .history
+            .iter()
+            .rposition(|m| !m.tool_calls.is_empty())?;
+        let call = self.history[start].tool_calls.iter().find(|call| {
+            call.name == "ask_user"
+                && !self.history[start..]
+                    .iter()
+                    .any(|m| m.tool_call_id.as_ref() == Some(&call.id))
+        })?;
+        Some((start, call))
+    }
+
+    /// The same for a question before and after a restart, and for no other.
+    fn question_id(&self, session: &SessionId) -> QuestionId {
+        let (at, call) = self
+            .open_question()
+            .map(|(at, call)| (at, call.id.0.as_str()))
+            .unwrap_or_default();
+        QuestionId(format!("{}-{at}-{call}", session.0))
+    }
+
+    /// Asks a question left without result again.
+    fn restore_question(&mut self, session: &SessionId) {
+        let id = self.question_id(session);
+        let Some((_, call)) = self.open_question() else {
+            return;
+        };
+        if let Ok(questions) = yai_agent::questions::parse(&call.arguments) {
+            self.question = Some(Pending {
+                request: QuestionRequest {
+                    question_id: id,
+                    questions,
+                },
+                reply: Reply::Saved(call.id.clone()),
+            });
+        }
     }
 
     /// Writes what changed. The turn goes on if the disk does not cooperate.
@@ -133,6 +202,10 @@ impl Session {
             .tool_calls
             .iter()
             .map(|call| call.id.clone())
+            // The one being asked again still gets its answer.
+            .filter(|id| {
+                !matches!(&self.question, Some(Pending { reply: Reply::Saved(asked), .. }) if asked == id)
+            })
             .filter(|id| {
                 !self.history[start..]
                     .iter()
@@ -140,7 +213,14 @@ impl Session {
             })
             .collect();
         for id in pending {
-            let mut result = message(Role::Tool, why.into());
+            let content = match self.answered.take() {
+                Some((call, answer)) if call == id => answer,
+                other => {
+                    self.answered = other;
+                    why.into()
+                }
+            };
+            let mut result = message(Role::Tool, content);
             result.tool_call_id = Some(id);
             self.history.push(result);
         }
@@ -264,7 +344,12 @@ impl Core {
 
     /// Picks up a saved session. The caller chooses the mode: a permissive one
     /// does not come back by itself.
-    fn resume_session(&self, id: SessionId, mode: PermissionMode) -> Result<SessionId, CoreError> {
+    fn resume_session(
+        &self,
+        id: SessionId,
+        mode: PermissionMode,
+        on_question: OnQuestion,
+    ) -> Result<SessionId, CoreError> {
         let _one = self
             .inner
             .resuming
@@ -279,6 +364,7 @@ impl Core {
             workspace: saved.workspace,
             mode,
             language: saved.language,
+            on_question,
         };
         let mut project = agent::Project::open(&opts, Some(home))?;
         project.as_session(&id);
@@ -289,6 +375,12 @@ impl Core {
             ..Session::default()
         };
         // What a crash left behind: calls without results, a question without answer.
+        session.restore_question(&id);
+        session.before_turn = session
+            .history
+            .iter()
+            .rposition(|m| m.role == Role::User)
+            .unwrap_or_default();
         session.answer_pending_calls(
             "interrupted: the program stopped; it may have run partly, check before repeating",
         );
@@ -334,9 +426,13 @@ impl Core {
     fn subscribe(&self, id: &SessionId) -> mpsc::UnboundedReceiver<Event> {
         let (sender, receiver) = mpsc::unbounded();
         // For an unknown session the sender is dropped and the stream is empty.
-        let _ = self
-            .inner
-            .with(id, |session| session.listeners.push(sender));
+        let _ = self.inner.with(id, |session| {
+            if let Some(pending) = &session.question {
+                let request = pending.request.clone();
+                let _ = sender.unbounded_send(Event::QuestionRequested { request });
+            }
+            session.listeners.push(sender);
+        });
         receiver
     }
 
@@ -350,6 +446,9 @@ impl Core {
         if session.turn.is_some() {
             return Err(CoreError::Busy);
         }
+        // Moving on leaves a question from before without an answer.
+        session.cancel_question();
+        session.answer_pending_calls("the user did not answer and sent a new message instead");
         session.before_turn = session.history.len();
         if let Some(project) = &session.project
             && session.history.is_empty()
@@ -359,13 +458,7 @@ impl Core {
         }
         session.history.push(message(Role::User, input.text));
         session.save();
-        let project = session.project.clone();
-        let inner = self.inner.clone();
-        // The lock is still held, so the turn cannot finish before it is recorded.
-        session.turns += 1;
-        let turn = session.turns;
-        let task = tokio::spawn(run_turn(TurnGuard { inner, id, turn }, project));
-        session.turn = Some((turn, task.abort_handle()));
+        self.spawn_turn(session, id);
         Ok(())
     }
 
@@ -373,6 +466,19 @@ impl Core {
         let task = self.inner.with(id, |session| {
             // Whoever is waiting for an answer gets a refusal.
             session.approvals.clear();
+            let saved = matches!(
+                &session.question,
+                Some(Pending {
+                    reply: Reply::Saved(_),
+                    ..
+                })
+            );
+            session.cancel_question();
+            // Asked before a restart: no turn is running to close it.
+            if saved {
+                session.answer_pending_calls("interrupted by the user before answering");
+                session.save();
+            }
             let (_, task) = session.turn.take()?;
             session.close_interrupted();
             session.save();
@@ -442,6 +548,66 @@ impl Core {
         Ok(())
     }
 
+    fn respond_question(
+        &self,
+        id: &SessionId,
+        question: &QuestionId,
+        answers: yai_agent::Answers,
+    ) -> Result<(), CoreError> {
+        let mut sessions = self.inner.sessions();
+        let session = sessions.open.get_mut(id).ok_or(CoreError::UnknownSession)?;
+        let pending = session
+            .question
+            .as_ref()
+            .filter(|pending| pending.request.question_id == *question)
+            .ok_or(CoreError::NoSuchQuestion)?;
+        yai_agent::questions::validate(&pending.request.questions, &answers)
+            .map_err(CoreError::InvalidAnswer)?;
+        let Some(Pending { request, reply }) = session.question.take() else {
+            return Err(CoreError::NoSuchQuestion);
+        };
+        session.emit(Event::QuestionAnswered {
+            question_id: request.question_id,
+            answers: answers.clone(),
+        });
+        match reply {
+            // Nobody may be waiting any more; the answer is then moot.
+            Reply::Turn(waiting) => {
+                session.answered = session
+                    .open_question()
+                    .map(|(_, call)| (call.id.clone(), yai_agent::questions::result(&answers)));
+                drop(waiting.send(answers));
+            }
+            Reply::Saved(call) => {
+                let content = yai_agent::questions::result(&answers);
+                let mut result = message(Role::Tool, content.clone());
+                result.tool_call_id = Some(call.clone());
+                session.history.push(result);
+                session.save();
+                session.emit(Event::ToolResult {
+                    result: ToolResult {
+                        call_id: call,
+                        content,
+                        is_error: false,
+                    },
+                });
+                self.spawn_turn(session, id.clone());
+            }
+        }
+        Ok(())
+    }
+
+    /// The lock is held by the caller, so the turn cannot finish before it is
+    /// recorded.
+    fn spawn_turn(&self, session: &mut Session, id: SessionId) {
+        let project = session.project.clone();
+        let inner = self.inner.clone();
+        session.turns += 1;
+        let turn = session.turns;
+        let task = tokio::spawn(run_turn(TurnGuard { inner, id, turn }, project));
+        session.turn = Some((turn, task.abort_handle()));
+    }
+
     /// Provisional: one question in a session of its own, answered in one piece.
     pub async fn chat_once(&self, text: &str) -> Result<String, CoreError> {
         let id = self.open_session(Session::default(), None);
@@ -507,6 +673,15 @@ struct TurnGuard {
 
 impl Drop for TurnGuard {
     fn drop(&mut self) {
+        // A turn dropped while asking is the program closing: what is saved stays
+        // as it is, so the question comes back.
+        if self
+            .inner
+            .with(&self.id, |s| s.question.is_some())
+            .unwrap_or(false)
+        {
+            return;
+        }
         // Does nothing when the turn already ended.
         let crashed = Err("the turn stopped unexpectedly".into());
         self.inner.finish(&self.id, self.turn, crashed);

@@ -1,6 +1,8 @@
 //! Agent loop (`docs/plano/04-agente.md` §2): the model answers or calls tools,
 //! the results go back to it, and so on until it has an answer.
 
+pub mod questions;
+
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
@@ -12,8 +14,11 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use yai_inference::{ChatChunk, ChatRequest, FinishReason, InferenceBackend};
 use yai_protocol::{
-    Decision, Event, Message, PermissionRule, Role, ToolCall, ToolDefinition, ToolResult, Usage,
+    Decision, Event, Message, PermissionRule, Question, Role, ToolCall, ToolDefinition, ToolResult,
+    Usage,
 };
+
+pub use questions::Answers;
 use yai_tools::Workspace;
 
 /// What the loop needs from the session it runs in.
@@ -27,6 +32,11 @@ pub trait Host: Send + Sync {
     fn decide(&self, call: &ToolCall) -> PermissionRule;
     /// Asks the user about a call that needs their answer.
     async fn approve(&self, call: &ToolCall) -> Decision;
+    /// Puts questions to the user. `None` when there is nobody to answer,
+    /// which ends the turn.
+    async fn ask(&self, _questions: Vec<Question>) -> Option<Answers> {
+        None
+    }
     /// Whether the user stopped this turn.
     fn interrupted(&self) -> bool {
         false
@@ -60,6 +70,8 @@ pub enum AgentError {
     Model(#[from] yai_inference::InferenceError),
     #[error("interrupted by the user")]
     Interrupted,
+    #[error("the agent asked a question and there is nobody to answer")]
+    Unanswered,
     #[error("stopped: the model kept repeating the same call")]
     Repeating,
     #[error("stopped after {0} steps without an answer")]
@@ -97,6 +109,7 @@ pub fn tools() -> Vec<ToolDefinition> {
         }),
         default_permission: PermissionRule::Allow,
     });
+    tools.push(questions::definition());
     tools
 }
 
@@ -163,6 +176,13 @@ async fn execute<H: Host>(
     workspace: &Workspace,
     call: &ToolCall,
 ) -> Result<String, String> {
+    if call.name == "ask_user" {
+        let questions = questions::parse(&call.arguments)?;
+        return match host.ask(questions).await {
+            Some(answers) => Ok(questions::result(&answers)),
+            None => Err(NOBODY.into()),
+        };
+    }
     if call.name == "todo_write" {
         return todo_write(&call.arguments);
     }
@@ -198,6 +218,8 @@ async fn execute<H: Host>(
         .map_err(|_| "the tool stopped unexpectedly".to_owned())?
         .map_err(|error| error.to_string())
 }
+
+const NOBODY: &str = "there is nobody to answer this question";
 
 /// Appends the result of a call and tells the listeners.
 fn answer<H: Host>(host: &H, call: &ToolCall, outcome: Result<String, String>) {
@@ -320,7 +342,11 @@ pub async fn run_turn<H: Host>(
                 .count()
                 .max(1);
             let batch = &calls[next..next + together];
+            let asked = batch[0].name == "ask_user";
             let outcomes = join_all(batch.iter().map(|call| execute(host, &workspace, call))).await;
+            if asked && outcomes[0].as_ref().is_err_and(|e| e == NOBODY) {
+                return Err(AgentError::Unanswered);
+            }
             for (call, outcome) in batch.iter().zip(outcomes) {
                 answer(host, call, outcome);
             }

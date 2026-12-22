@@ -23,6 +23,86 @@ ids! {
     ToolCallId,
     /// Identifies a pending approval request.
     ApprovalId,
+    /// Identifies a set of questions waiting for the user.
+    QuestionId,
+}
+
+/// What happens when the agent asks and the session says nobody may be there
+/// (`docs/plano/15-interacao-guiada.md` §1.5).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum OnQuestion {
+    /// Wait for the user.
+    #[default]
+    Ask,
+    /// End the turn.
+    Fail,
+    /// Take the first option, which is the recommended one.
+    First,
+    /// Tell the model the user skipped.
+    Skip,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum QuestionKind {
+    #[default]
+    Choice,
+    Text,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct QuestionOption {
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub description: Option<String>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct Question {
+    pub id: String,
+    /// Short tag shown beside the question.
+    pub header: String,
+    pub question: String,
+    #[serde(default)]
+    pub kind: QuestionKind,
+    #[serde(default)]
+    pub multi_select: bool,
+    #[serde(default)]
+    pub options: Vec<QuestionOption>,
+    #[serde(default = "yes")]
+    pub allow_other: bool,
+    /// Ghost text for a text question.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub suggested: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct QuestionRequest {
+    pub question_id: QuestionId,
+    pub questions: Vec<Question>,
+}
+
+/// The answer to one question.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Answer {
+    pub selected: Vec<String>,
+    pub other_text: Option<String>,
+    pub skipped: bool,
 }
 
 /// How much the agent may do without asking (`docs/plano/10-permissoes.md` §2).
@@ -178,6 +258,8 @@ pub struct SessionOpts {
     pub mode: PermissionMode,
     #[serde(default)]
     pub language: Language,
+    #[serde(default)]
+    pub on_question: OnQuestion,
 }
 
 /// What the user sends to start a turn.
@@ -203,6 +285,18 @@ pub enum Event {
     },
     ApprovalNeeded {
         request: ApprovalRequest,
+    },
+    QuestionRequested {
+        request: QuestionRequest,
+    },
+    QuestionAnswered {
+        question_id: QuestionId,
+        /// By the id of each question.
+        answers: std::collections::BTreeMap<String, Answer>,
+    },
+    /// Interrupted, dropped, or with nobody to answer.
+    QuestionCancelled {
+        question_id: QuestionId,
     },
     /// The turn finished.
     Result {

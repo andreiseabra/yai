@@ -1,10 +1,13 @@
 //! What every interface talks to, in process or over the network (`12-cli.md` §2).
 
+use std::collections::BTreeMap;
+
 use async_trait::async_trait;
 use futures_util::StreamExt;
 use futures_util::stream::BoxStream;
 use yai_protocol::{
-    ApprovalId, Decision, Event, PermissionMode, Session, SessionId, SessionOpts, UserInput,
+    Answer, ApprovalId, Decision, Event, OnQuestion, PermissionMode, QuestionId, Session,
+    SessionId, SessionOpts, UserInput,
 };
 
 use crate::{Core, CoreError};
@@ -12,11 +15,12 @@ use crate::{Core, CoreError};
 #[async_trait]
 pub trait CoreClient: Send + Sync {
     async fn start_session(&self, opts: SessionOpts) -> Result<SessionId, CoreError>;
-    /// Picks up a saved session, with the mode to use from now on.
+    /// Picks up a saved session, with the mode and question policy to use now.
     async fn resume_session(
         &self,
         id: SessionId,
         mode: PermissionMode,
+        on_question: OnQuestion,
     ) -> Result<SessionId, CoreError>;
     /// Saved sessions, the most recently used first.
     async fn sessions(&self) -> Result<Vec<Session>, CoreError>;
@@ -29,6 +33,13 @@ pub trait CoreClient: Send + Sync {
         id: SessionId,
         request: ApprovalId,
         decision: Decision,
+    ) -> Result<(), CoreError>;
+    /// Answers the agent's question; the first valid answer wins.
+    async fn respond_question(
+        &self,
+        id: SessionId,
+        question: QuestionId,
+        answers: BTreeMap<String, Answer>,
     ) -> Result<(), CoreError>;
     async fn interrupt(&self, id: SessionId) -> Result<(), CoreError>;
 }
@@ -46,8 +57,9 @@ impl CoreClient for InProcess {
         &self,
         id: SessionId,
         mode: PermissionMode,
+        on_question: OnQuestion,
     ) -> Result<SessionId, CoreError> {
-        self.0.resume_session(id, mode)
+        self.0.resume_session(id, mode, on_question)
     }
 
     async fn sessions(&self) -> Result<Vec<Session>, CoreError> {
@@ -69,6 +81,15 @@ impl CoreClient for InProcess {
         decision: Decision,
     ) -> Result<(), CoreError> {
         self.0.respond_approval(&id, &request, decision)
+    }
+
+    async fn respond_question(
+        &self,
+        id: SessionId,
+        question: QuestionId,
+        answers: BTreeMap<String, Answer>,
+    ) -> Result<(), CoreError> {
+        self.0.respond_question(&id, &question, answers)
     }
 
     async fn interrupt(&self, id: SessionId) -> Result<(), CoreError> {

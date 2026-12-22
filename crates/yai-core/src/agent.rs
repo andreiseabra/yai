@@ -4,20 +4,22 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use async_trait::async_trait;
-use yai_agent::{Host, Limits};
+use futures_channel::oneshot;
+use yai_agent::{Answers, Host, Limits};
 use yai_protocol::{
-    Decision, Event, Language, Message, PermissionMode, PermissionRule, SessionId, SessionOpts,
-    ToolCall, Usage,
+    Decision, Event, Language, Message, OnQuestion, PermissionMode, PermissionRule, Question,
+    QuestionRequest, SessionId, SessionOpts, ToolCall, Usage,
 };
 use yai_tools::Workspace;
 
 use crate::permissions::Permissions;
-use crate::{Core, CoreError, TurnGuard};
+use crate::{Core, CoreError, Pending, Reply, TurnGuard};
 
 /// The project a session works on.
 pub(crate) struct Project {
     workspace: Workspace,
     mode: PermissionMode,
+    on_question: OnQuestion,
     language: Language,
     root: PathBuf,
     permissions: Arc<Mutex<Permissions>>,
@@ -49,6 +51,15 @@ impl Project {
         Ok(Self {
             workspace,
             mode: opts.mode,
+            // These modes do not stop for the user.
+            on_question: match opts.mode {
+                PermissionMode::Auto | PermissionMode::DontAsk
+                    if opts.on_question == OnQuestion::Ask =>
+                {
+                    OnQuestion::Skip
+                }
+                _ => opts.on_question,
+            },
             language: opts.language,
             root,
             permissions,
@@ -163,6 +174,38 @@ impl Host for SessionHost<'_> {
             tracing::warn!("could not remember the rule: {error}");
         }
         decision
+    }
+
+    async fn ask(&self, questions: Vec<Question>) -> Option<Answers> {
+        use yai_agent::questions::{first_of_each, skip_all};
+        let policy = self.project.on_question;
+        match policy {
+            OnQuestion::First => return Some(first_of_each(&questions)),
+            OnQuestion::Skip => return Some(skip_all(&questions)),
+            OnQuestion::Ask | OnQuestion::Fail => {}
+        }
+        let (sender, receiver) = oneshot::channel();
+        let id = &self.guard.id;
+        self.while_running(|session| {
+            session.answered = None;
+            let request = QuestionRequest {
+                question_id: session.question_id(id),
+                questions,
+            };
+            session.emit(Event::QuestionRequested {
+                request: request.clone(),
+            });
+            if policy == OnQuestion::Fail {
+                let question_id = request.question_id;
+                session.emit(Event::QuestionCancelled { question_id });
+            } else {
+                session.question = Some(Pending {
+                    request,
+                    reply: Reply::Turn(sender),
+                });
+            }
+        });
+        receiver.await.ok()
     }
 
     fn interrupted(&self) -> bool {
