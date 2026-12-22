@@ -4,7 +4,7 @@
 mod repomap;
 mod tags;
 
-pub use repomap::{Ranked, RepoMap};
+pub use repomap::{Ranked, RepoMap, terms, words};
 pub use tags::{Definition, FileTags};
 
 use std::fs;

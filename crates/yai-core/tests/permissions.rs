@@ -215,7 +215,14 @@ fn a_bare_deny_hides_the_tool() {
         .collect();
     assert_eq!(
         names,
-        ["read_file", "list_dir", "glob", "grep", "edit_file"]
+        [
+            "read_file",
+            "list_dir",
+            "glob",
+            "search",
+            "grep",
+            "edit_file"
+        ]
     );
     check(&p, FullAccess, shell("ls"), Deny);
 }

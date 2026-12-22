@@ -6,6 +6,7 @@ mod checkpoint;
 mod command;
 mod confine;
 mod edit;
+mod find;
 mod read;
 mod search;
 mod syntax;
@@ -44,6 +45,8 @@ pub struct Workspace {
     home: Option<PathBuf>,
     /// Files the permission rules forbid reading.
     denied: Option<Denied>,
+    /// The words of the files, built on the first `search`.
+    index: Arc<Mutex<Option<find::Index>>>,
     /// Set to stop what is running.
     cancel: Option<Arc<AtomicBool>>,
     /// What the last edit changed, until someone takes it.
@@ -63,6 +66,7 @@ impl Workspace {
             session: new_session().into(),
             home: checkpoint::default_home(),
             denied: None,
+            index: Arc::default(),
             cancel: None,
             diff: Arc::default(),
         }
@@ -253,6 +257,12 @@ pub fn definitions() -> Vec<ToolDefinition> {
             &["pattern"],
         ),
         definition(
+            "search",
+            "Find where something is done, asked in words; returns the likeliest files and lines. For an exact name use grep.",
+            json!({ "query": text("What the code does, such as `retry a failed download`.") }),
+            &["query"],
+        ),
+        definition(
             "grep",
             "Search file contents with a regular expression; returns path:line: text.",
             json!({
@@ -313,6 +323,7 @@ pub fn run(workspace: &Workspace, tool: &str, args: &Value) -> Result<String, To
         "list_dir" => search::list_dir(workspace, arguments(args)?),
         "glob" => search::glob(workspace, arguments(args)?),
         "grep" => search::grep(workspace, arguments(args)?),
+        "search" => find::search(workspace, arguments(args)?),
         "edit_file" => edit::edit_file(workspace, arguments(args)?),
         "write_file" => edit::write_file(workspace, arguments(args)?),
         "run_command" => command::run_command(workspace, arguments(args)?),

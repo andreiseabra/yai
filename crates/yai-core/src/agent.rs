@@ -116,7 +116,7 @@ impl Project {
 
 /// One line for the approval card, without anything that could drive a terminal.
 fn summary(call: &ToolCall) -> String {
-    let subject = ["cmd", "path", "pattern"]
+    let subject = ["cmd", "path", "pattern", "query"]
         .iter()
         .find_map(|key| call.arguments.get(key)?.as_str());
     let line = match subject {

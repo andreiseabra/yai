@@ -169,6 +169,7 @@ fn every_tool_has_a_strict_schema_and_rejects_surprises() {
             "read_file",
             "list_dir",
             "glob",
+            "search",
             "grep",
             "edit_file",
             "write_file",
@@ -189,7 +190,7 @@ fn every_tool_has_a_strict_schema_and_rejects_surprises() {
         out.starts_with("ERROR: invalid arguments") && out.contains("lines"),
         "{out}"
     );
-    assert_snapshot!(call(&ws, "shell", json!({})), @"ERROR: unknown tool `shell`; available: read_file, list_dir, glob, grep, edit_file, write_file, run_command");
+    assert_snapshot!(call(&ws, "shell", json!({})), @"ERROR: unknown tool `shell`; available: read_file, list_dir, glob, search, grep, edit_file, write_file, run_command");
 }
 
 #[test]

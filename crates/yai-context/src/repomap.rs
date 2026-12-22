@@ -93,8 +93,14 @@ fn stem(word: &str) -> String {
     word
 }
 
-/// The words to look for, and how much each one counts.
-fn terms(request: &str) -> HashMap<String, f64> {
+/// Names and prose as the words that are compared: split and stemmed.
+pub fn words(text: &str) -> Vec<String> {
+    split_words(text).map(|w| stem(&w)).collect()
+}
+
+/// The words to look for in code, and how much each one counts: those of the
+/// request that say something, with the Portuguese ones put as code puts them.
+pub fn terms(request: &str) -> HashMap<String, f64> {
     let glossary: HashMap<&str, &str> = GLOSSARY
         .lines()
         .filter(|line| !line.starts_with('#'))

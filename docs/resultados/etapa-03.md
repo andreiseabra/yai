@@ -38,3 +38,19 @@ cargo run --release -p yai-context --example repomap_eval -- docs/resultados/rep
 ```
 
 O mapa vai junto do primeiro pedido da sessão (2.048 tokens; 1.024 no P0) e `YAI_REPO_MAP=0` o desliga.
+
+## 03.3 — ferramenta `search`
+
+Índice BM25 (`tantivy`) em memória por trechos de 60 linhas, com nomes quebrados (camelCase/snake_case) e radicais, fundido com a ordem do mapa do repositório (RRF, `k = 60`). Mesmas 30 consultas da 03.2: **26/30 (87%)** entre os 10 primeiros arquivos.
+
+| Base | Linhas | Primeira busca (indexa) | Buscas seguintes |
+|---|---|---|---|
+| Crates da Yai | 39 mil | 0,18 s | 8 ms |
+| `pip` | 140 mil | 0,47 s | 23 ms |
+| `npm/lib` | 17 mil | 0,07 s | 4 ms |
+
+Desvio do plano: não há indexação em segundo plano com a máquina ociosa. O índice é montado na primeira busca, na thread da ferramenta (a tela não trava), e leva menos de meio segundo para 140 mil linhas; fica para quando um repositório real mostrar que precisa. Medido só num Mac Apple Silicon.
+
+```bash
+cargo run --release -p yai-tools --example search_eval -- docs/resultados/repomap-consultas.json A=. B=<pasta do pip> C=<npm>/lib
+```

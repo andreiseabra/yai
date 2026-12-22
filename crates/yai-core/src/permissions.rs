@@ -31,7 +31,7 @@ enum Kind {
 
 fn kind(tool: &str) -> Kind {
     match tool {
-        "read_file" | "list_dir" | "glob" | "grep" => Kind::Read,
+        "read_file" | "list_dir" | "glob" | "grep" | "search" => Kind::Read,
         "edit_file" | "write_file" => Kind::Edit,
         "run_command" => Kind::Shell,
         _ => Kind::Other,

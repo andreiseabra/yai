@@ -46,6 +46,7 @@ pub fn summary(call: &ToolCall, language: Language) -> String {
             text("pattern").to_owned(),
         ),
         "grep" => ("Buscar", "Search", text("pattern").to_owned()),
+        "search" => ("Procurar", "Find", text("query").to_owned()),
         "edit_file" => ("Editar", "Edit", text("path").to_owned()),
         "write_file" => ("Escrever", "Write", text("path").to_owned()),
         "run_command" => ("Rodar", "Run", text("cmd").to_owned()),
