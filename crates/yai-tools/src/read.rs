@@ -10,7 +10,7 @@ const MAX_LINE_CHARS: usize = 2000;
 /// Keeps a page from eating the context window, whatever `limit` asks.
 const MAX_OUTPUT_BYTES: usize = 32 * 1024;
 /// Larger files are almost never source code, and are read whole to count lines.
-const MAX_FILE_BYTES: u64 = 20 << 20;
+pub(crate) const MAX_FILE_BYTES: u64 = 20 << 20;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -60,6 +60,7 @@ pub(crate) fn read_file(workspace: &Workspace, args: ReadFile) -> Result<String,
         .collect::<Result<_, _>>()
         .map_err(failed)?;
     if lines.is_empty() {
+        workspace.remember(&path, &bytes);
         return Ok("(empty file)".into());
     }
     let first = args.offset.unwrap_or(1).max(1);
@@ -70,6 +71,7 @@ pub(crate) fn read_file(workspace: &Workspace, args: ReadFile) -> Result<String,
         )));
     }
 
+    workspace.remember(&path, &bytes);
     let mut out = Vec::new();
     let mut size = 0;
     let limit = args.limit.unwrap_or(DEFAULT_LINES).max(1);
@@ -95,7 +97,7 @@ pub(crate) fn read_file(workspace: &Workspace, args: ReadFile) -> Result<String,
     Ok(out.join("\n"))
 }
 
-fn cut(line: &str) -> String {
+pub(crate) fn cut(line: &str) -> String {
     match line.char_indices().nth(MAX_LINE_CHARS) {
         Some((end, _)) => format!("{}… [line cut]", &line[..end]),
         None => line.to_owned(),

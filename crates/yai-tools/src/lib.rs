@@ -2,24 +2,65 @@
 //!
 //! Outputs are short, stable, never empty, and errors say what to do next.
 
+mod edit;
 mod read;
 mod search;
+mod syntax;
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use yai_protocol::{PermissionRule, ToolDefinition};
 
-/// The directory the tools work in.
+/// The directory the tools work in, for one session. Clones share what was read.
 #[derive(Debug, Clone)]
 pub struct Workspace {
     root: PathBuf,
+    /// Hash of each file as the model last saw it, by canonical path.
+    seen: Arc<Mutex<HashMap<PathBuf, [u8; 32]>>>,
+    /// Held while a file is changed, so two edits cannot undo each other.
+    writing: Arc<Mutex<()>>,
 }
 
 impl Workspace {
     pub fn new(root: PathBuf) -> Self {
-        Self { root }
+        Self {
+            root,
+            seen: Arc::default(),
+            writing: Arc::default(),
+        }
+    }
+
+    /// Records that the model knows the content now in `path`.
+    fn remember(&self, path: &Path, content: &[u8]) {
+        if let Ok(path) = path.canonicalize() {
+            self.seen
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(path, Sha256::digest(content).into());
+        }
+    }
+
+    /// Refuses to change a file the model has not read, or that changed since.
+    fn check_seen(&self, name: &str, path: &Path, content: &[u8]) -> Result<(), ToolError> {
+        let seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        let known = path
+            .canonicalize()
+            .ok()
+            .and_then(|path| seen.get(&path).copied());
+        match known {
+            None => Err(ToolError(format!(
+                "read {name} with read_file before changing it"
+            ))),
+            Some(hash) if hash != <[u8; 32]>::from(Sha256::digest(content)) => Err(ToolError(
+                format!("{name} changed since it was read; read it again before changing it"),
+            )),
+            Some(_) => Ok(()),
+        }
     }
 
     /// Where a path written by the model points. Confinement comes with task 01.4.
@@ -108,7 +149,33 @@ pub fn definitions() -> Vec<ToolDefinition> {
             }),
             &["pattern"],
         ),
+        changes(definition(
+            "edit_file",
+            "Replace text in a file that was read. old_string must be copied exactly and be unique.",
+            json!({
+                "path": text("File, relative to the workspace."),
+                "old_string": text("Text to replace, without the line numbers."),
+                "new_string": text("Text to put there."),
+                "replace_all": { "type": "boolean", "description": "Replace every occurrence." },
+            }),
+            &["path", "old_string", "new_string"],
+        )),
+        changes(definition(
+            "write_file",
+            "Create a file, or replace one that was read.",
+            json!({
+                "path": text("File, relative to the workspace."),
+                "content": text("The whole content."),
+            }),
+            &["path", "content"],
+        )),
     ]
+}
+
+/// Tools that change files ask before running.
+fn changes(mut tool: ToolDefinition) -> ToolDefinition {
+    tool.default_permission = PermissionRule::Ask;
+    tool
 }
 
 /// Runs a tool with the arguments the model wrote.
@@ -118,6 +185,8 @@ pub fn run(workspace: &Workspace, tool: &str, args: &Value) -> Result<String, To
         "list_dir" => search::list_dir(workspace, arguments(args)?),
         "glob" => search::glob(workspace, arguments(args)?),
         "grep" => search::grep(workspace, arguments(args)?),
+        "edit_file" => edit::edit_file(workspace, arguments(args)?),
+        "write_file" => edit::write_file(workspace, arguments(args)?),
         _ => {
             let names: Vec<_> = definitions().into_iter().map(|t| t.name).collect();
             Err(ToolError(format!(
