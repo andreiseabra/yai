@@ -66,6 +66,7 @@ pub fn run(
         home,
         model: config.model.clone(),
         guard: vec![guard.into(), "__guard".into()],
+        tuning: None,
     };
     let core = if later {
         Core::local_in_background(options, crate::chat::describe)

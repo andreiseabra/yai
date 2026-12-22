@@ -247,6 +247,7 @@ fn serve_acp(
             home: home.clone(),
             model: config.model.clone(),
             guard: vec![guard.into(), "__guard".into()],
+            tuning: None,
         })
         .map_err(chat::describe)?;
         let settings = yai_cli::acp::Settings {

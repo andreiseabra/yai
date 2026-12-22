@@ -13,6 +13,8 @@ use yai_runtime::hardware;
 use yai_runtime::llama::{self, LlamaServer};
 use yai_runtime::profiles::Catalog;
 use yai_runtime::store::ModelStore;
+use yai_runtime::tuning;
+pub use yai_runtime::tuning::Tuning;
 
 use crate::{Core, CoreError};
 
@@ -23,6 +25,8 @@ pub struct LocalOptions {
     pub model: Option<String>,
     /// Command that keeps the server from outliving the program (`sidecar::guard`).
     pub guard: Vec<OsString>,
+    /// Tries these values; otherwise what `yai models bench` saved.
+    pub tuning: Option<Tuning>,
 }
 
 #[derive(Clone)]
@@ -136,6 +140,10 @@ fn load(options: LocalOptions) -> Result<(LocalModel, LlamaServerBackend), CoreE
     let llm = catalog.download(&id).map_or(profile, |(_, llm)| llm);
     let binary = llama::locate(&options.home, &hardware).ok_or(CoreError::NoServer)?;
     let mut args = llama::server_args(&store.gguf(&id)?, llm);
+    let tuning = options
+        .tuning
+        .unwrap_or_else(|| tuning::load(&options.home, &id));
+    args.extend(tuning.args());
     let slots = slot_folder(&options.home, selected.prompt_cache_mb);
     if let Some(folder) = &slots {
         args.extend(llama::slot_args(folder));
@@ -184,6 +192,29 @@ fn slot_folder(home: &Path, limit_mb: u64) -> Option<PathBuf> {
         std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).ok()?;
     }
     Some(folder)
+}
+
+/// What is worth timing for this model on this machine, the server's own
+/// choices first.
+pub fn calibration_candidates(model: &str) -> Result<Vec<Tuning>, CoreError> {
+    let hardware = hardware::detect().map_err(|e| CoreError::Hardware(e.to_string()))?;
+    let catalog = Catalog::builtin()?;
+    // Experts move between memory and a separate card; shared memory has no two.
+    let moe = catalog
+        .download(model)
+        .is_some_and(|(_, llm)| llm.n_cpu_moe.is_some());
+    let card = !hardware.unified_memory && hardware.gpus.iter().any(|g| g.vram_bytes.is_some());
+    Ok(tuning::candidates(hardware.physical_cores, moe && card))
+}
+
+/// Keeps what calibration chose for the next starts.
+pub fn save_tuning(home: &Path, model: &str, chosen: Tuning) -> std::io::Result<()> {
+    tuning::save(home, model, chosen)
+}
+
+/// The fastest of the measured; `None` when nothing was.
+pub fn fastest(measured: &[(Tuning, f64)]) -> Option<Tuning> {
+    tuning::best(measured)
 }
 
 /// Whether there is something to load, without looking at the hardware.

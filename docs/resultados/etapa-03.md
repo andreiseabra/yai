@@ -88,3 +88,11 @@ O `n-gram` (`ngram-mod`) já vinha ligado, com rascunho de 8 tokens; passou a 64
 A saída foi idêntica nos três casos. Em texto livre (9B) nada é rascunhado e a velocidade fica em 17–20 tok/s nos três.
 
 **Não feito:** MTP (nenhum modelo do catálogo instalado traz as cabeças) e o `γ` adaptativo, que o `llama-server` não expõe por pedido; sem repetição no contexto o `ngram-mod` já não rascunha.
+
+## 03.8 — calibração
+
+`yai models bench` agora mede os valores do próprio `llama-server` e algumas alternativas (threads; e `--n-cpu-moe` em modelos de especialistas com placa de vídeo separada), guarda em `calibration.json` o que for pelo menos 5% mais rápido e usa nas próximas partidas. Para de testar após 100 s.
+
+No M com 16 GB: 10 s com o 0.8B e 54 s com o 9B; o padrão venceu nos dois (157 e 22 tok/s), então nada mudou.
+
+**Não feito:** o tipo de cache KV não entra (muda a qualidade, não só a velocidade); o cache de especialistas não existe no `llama-server` b13368; o caminho de `--n-cpu-moe` não foi exercitado por falta de placa separada.

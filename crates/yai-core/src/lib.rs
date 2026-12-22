@@ -30,7 +30,10 @@ use yai_protocol::{
 pub use client::{CoreClient, InProcess};
 pub use compact::ContextUse;
 pub use input::{Attachment, Existing, PastTurn};
-pub use local::{LocalModel, LocalOptions, has_model, pick_model};
+pub use local::{
+    LocalModel, LocalOptions, Tuning, calibration_candidates, fastest, has_model, pick_model,
+    save_tuning,
+};
 pub use sessions::SessionError;
 pub use yai_inference::ChatChunk;
 

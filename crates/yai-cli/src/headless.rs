@@ -209,6 +209,7 @@ pub fn run(sub: &ArgMatches, global: &ArgMatches, config: &Config, language: Lan
         home,
         model: config.model.clone(),
         guard: vec![guard.into(), "__guard".into()],
+        tuning: None,
     }) {
         Ok(core) => core,
         Err(error) => return fail(exec::UNAVAILABLE, crate::chat::describe(error)),

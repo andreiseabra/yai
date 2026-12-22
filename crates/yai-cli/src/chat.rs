@@ -33,6 +33,7 @@ fn chat(model: Option<&str>, text: &str) -> Result<(), String> {
         home,
         model: model.map(str::to_owned),
         guard: vec![guard.into(), "__guard".into()],
+        tuning: None,
     })
     .map_err(describe)?;
     if let Some(local) = core.model() {
