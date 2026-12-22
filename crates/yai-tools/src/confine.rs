@@ -137,7 +137,8 @@ fn leaves_machine(_: &Path, _: &Path, _: usize) -> bool {
 
 /// Whether `path` holds keys, passwords or browsing data.
 pub fn is_private_path(path: &Path) -> bool {
-    home().is_some_and(|home| is_private(path, &home))
+    // `canonicalize` on Windows gives the `\\?\` form, which `home` is not in.
+    home().is_some_and(|home| is_private(&plain(path.to_owned()), &home))
 }
 
 /// Whether `relative`, inside a workspace, is `.git` or Yai's settings or hooks.
