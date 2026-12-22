@@ -321,6 +321,8 @@ struct Inner {
     compact_at: OnceLock<u32>,
     /// Overrides the profile's budget for the repository map.
     map_tokens: OnceLock<usize>,
+    /// Shared with every project's commands, to end them on leaving.
+    closing: yai_tools::Closing,
     /// Why a background load gave up.
     load_error: OnceLock<String>,
     /// Yai's own folder: user settings and checkpoints.
@@ -410,6 +412,7 @@ impl Core {
                 changing_slot: tokio::sync::Mutex::default(),
                 model: OnceLock::new(),
                 load_error: OnceLock::new(),
+                closing: yai_tools::Closing::default(),
                 home: std::env::var_os("YAI_HOME")
                     .map(PathBuf::from)
                     .filter(|folder| folder.is_absolute())
@@ -441,6 +444,39 @@ impl Core {
         let _ = self.inner.model.set(model);
     }
 
+    /// Stops the turns and every command, the ones left in the background too,
+    /// and waits up to `within` for them to be gone. The core runs no command
+    /// after this: call it only when leaving.
+    pub async fn shutdown(&self, within: std::time::Duration) {
+        self.inner.closing.close();
+        let (ids, projects): (Vec<SessionId>, Vec<Arc<agent::Project>>) = {
+            let sessions = self.inner.sessions();
+            let projects = sessions.open.values().filter_map(|s| s.project.clone());
+            (sessions.open.keys().cloned().collect(), projects.collect())
+        };
+        for id in &ids {
+            // The session was there a moment ago.
+            let _ = self.interrupt(id);
+        }
+        let closing = self.inner.closing.clone();
+        let ended = async move {
+            let killed = tokio::task::spawn_blocking(move || {
+                for project in projects {
+                    project.workspace().kill_jobs();
+                }
+            });
+            if let Err(error) = killed.await {
+                tracing::warn!(%error, "could not stop the background commands");
+            }
+            while closing.running() > 0 {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        };
+        if tokio::time::timeout(within, ended).await.is_err() {
+            tracing::warn!("some commands did not stop in time");
+        }
+    }
+
     /// Saves the last conversation's cache: call it once before leaving. Gives
     /// up after a while, so that leaving never hangs.
     pub async fn save_cache(&self) {
@@ -462,7 +498,8 @@ impl Core {
             return Ok(self.open_session(Session::default(), None));
         }
         let home = self.home()?;
-        let mut project = agent::Project::open(&opts, Some(home))?;
+        let mut project =
+            agent::Project::open(&opts, Some(home))?.closed_by(self.inner.closing.clone());
         let id = self.new_id();
         // A relative path would mean another folder the next time.
         let workspace = project.root().to_string_lossy().into_owned();
@@ -499,7 +536,8 @@ impl Core {
             language: saved.language,
             ..opts
         };
-        let mut project = agent::Project::open(&opts, Some(home))?;
+        let mut project =
+            agent::Project::open(&opts, Some(home))?.closed_by(self.inner.closing.clone());
         project.as_session(&id);
         let mut session = Session {
             project: Some(Arc::new(project)),
@@ -541,7 +579,8 @@ impl Core {
             language: current.language(),
             ..opts
         };
-        let mut project = agent::Project::open(&opts, Some(self.home()?))?;
+        let mut project =
+            agent::Project::open(&opts, Some(self.home()?))?.closed_by(self.inner.closing.clone());
         project.as_session(id);
         self.inner.with(id, |session| {
             // The running turn keeps the permissions it started with.
@@ -834,7 +873,8 @@ impl Core {
             deny: ["Edit", "Shell", "Mcp", "Task"].map(String::from).to_vec(),
             ..SessionOpts::default()
         };
-        let project = agent::Project::open(&opts, Some(self.home()?))?;
+        let project =
+            agent::Project::open(&opts, Some(self.home()?))?.closed_by(self.inner.closing.clone());
         project.unattended();
         let session = Session {
             project: Some(Arc::new(project)),

@@ -102,6 +102,15 @@ const ptBR = {
   commands: "Paleta de comandos",
   searchCommands: "Buscar comando",
   noCommands: "Nenhum comando encontrado",
+  serverStarting: "Iniciando servidor",
+  serverLoading: "Carregando modelo",
+  serverReady: "Servidor pronto",
+  serverNoModel: "Modelo indisponível",
+  serverFailed: "Servidor não iniciou",
+  serverLost: "Servidor parado",
+  goodMorning: "Bom dia!",
+  goodAfternoon: "Boa tarde!",
+  goodEvening: "Boa noite!",
 };
 
 export type Lang = "pt-BR" | "en";
@@ -212,5 +221,19 @@ export const messages: Record<Lang, typeof ptBR> = {
     commands: "Command palette",
     searchCommands: "Search commands",
     noCommands: "No command found",
+    serverStarting: "Starting server",
+    serverLoading: "Loading model",
+    serverReady: "Server ready",
+    serverNoModel: "Model unavailable",
+    serverFailed: "Server did not start",
+    serverLost: "Server stopped",
+    goodMorning: "Good morning!",
+    goodAfternoon: "Good afternoon!",
+    goodEvening: "Good evening!",
   },
 };
+
+/** The label of something that does not work yet. */
+export function unavailable(lang: Lang, name: string): string {
+  return messages[lang].soon.replace("{name}", name);
+}

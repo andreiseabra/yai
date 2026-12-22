@@ -576,6 +576,11 @@ pub(crate) fn run_command(workspace: &Workspace, args: RunCommand) -> Result<Str
     if args.cmd.trim().is_empty() {
         return Err(ToolError("cmd is empty".into()));
     }
+    // Counted before looking, so that whoever closes waits for this one too.
+    let _running = workspace.closing.enter();
+    if workspace.closing.is_closed() {
+        return Err(ToolError("Yai is closing; the command was not run".into()));
+    }
     let cwd = directory(workspace, args.cwd.as_deref().unwrap_or("."))?;
     let failed = |e: &dyn std::fmt::Display| ToolError(format!("could not run the command: {e}"));
 
@@ -652,11 +657,16 @@ pub(crate) fn run_command(workspace: &Workspace, args: RunCommand) -> Result<Str
 
     if status.is_none() && args.background && !workspace.cancelled() {
         let pid = job.child.process_id().unwrap_or_default();
-        workspace
-            .jobs
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(job);
+        {
+            let mut jobs = workspace
+                .jobs
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            // Closed meanwhile: dropped here, which stops it.
+            if !workspace.closing.is_closed() {
+                jobs.push(job);
+            }
+        }
         workspace
             .logs
             .lock()

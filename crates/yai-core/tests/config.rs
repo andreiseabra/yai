@@ -86,3 +86,18 @@ fn missing_files_are_fine_and_broken_ones_say_which() {
     let error = Config::load(Some(&home), &root, env, Config::default()).expect_err("env");
     assert!(error.to_string().contains("YAI_LANG"), "{error}");
 }
+
+#[test]
+fn only_the_users_file_keeps_the_apps_server_running() {
+    let base = std::env::temp_dir().join(format!("yai-keep-{}", std::process::id()));
+    let (home, root) = (base.join("home"), base.join("project"));
+    std::fs::create_dir_all(root.join(".yai")).expect("dir");
+    std::fs::create_dir_all(&home).expect("dir");
+    let load = || Config::load(Some(&home), &root, |_| None, Config::default()).expect("load");
+    let keep = "[app]\nkeep_server = true\n";
+    std::fs::write(root.join(".yai").join("config.toml"), keep).expect("write");
+    assert!(!load().keep_server);
+    std::fs::write(home.join("config.toml"), keep).expect("write");
+    assert!(load().keep_server);
+    let _ = std::fs::remove_dir_all(&base);
+}

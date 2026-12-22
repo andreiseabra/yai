@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { type Lang, messages } from "../i18n";
+  import { type Lang, messages, unavailable } from "../i18n";
   import { acceptsSuggestion, isSendKey, submission } from "../submit";
   import Icon from "./Icon.svelte";
   import ContextRing from "./ContextRing.svelte";
@@ -13,6 +13,7 @@
     suggestion = "",
     lang = "pt-BR",
     onsend,
+    soon = false,
   }: {
     model?: string;
     mode?: string;
@@ -23,8 +24,10 @@
     /** Ghost text for the next prompt, accepted with Tab or the right arrow. */
     suggestion?: string;
     onsend?: (text: string) => void;
+    soon?: boolean;
   } = $props();
   const t = $derived(messages[lang]);
+  const name = $derived((label: string) => (soon ? unavailable(lang, label) : label));
   let text = $state("");
 
   function keydown(event: KeyboardEvent) {
@@ -46,28 +49,32 @@
   <div class="composer">
     <textarea
       rows="2"
-      aria-label={t.message}
+      aria-label={name(t.message)}
+      title={soon ? name(t.message) : undefined}
+      disabled={soon}
       placeholder={suggestion || t.placeholder}
       bind:value={text}
       onkeydown={keydown}
     ></textarea>
     <div class="toolbar">
-      <IconButton label={t.attach} icon="plus" />
-      <button class="select" type="button">
+      <IconButton label={name(t.attach)} disabled={soon} icon="plus" />
+      <button class="select" type="button" disabled={soon}>
         <Icon name="folder" /><span class="select-label">{folder ?? t.noFolder}</span><Icon name="chevron-down" size="sm" />
       </button>
       <span class="push"></span>
-      <IconButton label={t.dictate} icon="mic" />
-      <IconButton label={t.voice} icon="audio-lines" />
+      <IconButton label={name(t.dictate)} disabled={soon} icon="mic" />
+      <IconButton label={name(t.voice)} disabled={soon} icon="audio-lines" />
     </div>
   </div>
   <div class="toolbar toolbar-end">
     {#if model}
-      <button class="select" type="button">{model}<Icon name="chevron-down" size="sm" /></button>
+      <button class="select" type="button" disabled={soon}>{model}<Icon name="chevron-down" size="sm" /></button>
     {/if}
     {#if mode}
-      <button class="select" type="button">{mode}</button>
+      <button class="select" type="button" disabled={soon}>{mode}</button>
     {/if}
-    <ContextRing used={context.used} total={context.total} {lang} />
+    {#if !soon}
+      <ContextRing used={context.used} total={context.total} {lang} />
+    {/if}
   </div>
 </div>

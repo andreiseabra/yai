@@ -660,3 +660,71 @@ async fn the_token_is_not_shown_to_whoever_took_the_port() {
     assert!(!heard.contains(&token), "{heard}");
     squatter.abort();
 }
+
+/// Turns and background commands end with the server, even while something
+/// else still holds the core.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn leaving_stops_what_a_turn_left_in_the_background() {
+    let base = std::env::temp_dir().join(format!("yai-server-leave-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    fs::create_dir_all(base.join("project")).expect("dir");
+    let replies = vec![
+        calls(
+            "run_command",
+            json!({"cmd": "nohup sleep 300", "background": true}),
+        ),
+        says("started"),
+    ];
+    let home = base.join("yai");
+    let core = Core::new(Arc::new(FakeBackend::new(replies))).with_home(home.clone());
+    let server = Server::bind(core.clone(), &home).await.expect("bind");
+    let url = format!("http://{}", server.addr());
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let running = tokio::spawn(server.run(async {
+        let _ = stopped.await;
+    }));
+    let client = Remote::connect(&url, &home).await.expect("connect");
+    let opts = SessionOpts {
+        workspace: base.join("project").to_string_lossy().into_owned(),
+        ..SessionOpts::default()
+    };
+    let session = client.start_session(opts).await.expect("session");
+    let mut events = client.events(session.clone());
+    client
+        .send(session.clone(), input("go"))
+        .await
+        .expect("send");
+    let mut pid = String::new();
+    loop {
+        match events.next().await.expect("event") {
+            Event::ApprovalNeeded { request } => client
+                .respond_approval(session.clone(), request.id, Decision::AllowOnce)
+                .await
+                .expect("approve"),
+            Event::ToolResult { result } => {
+                let after = result.content.split("pid ").nth(1).expect(&result.content);
+                pid = after.chars().take_while(char::is_ascii_digit).collect();
+            }
+            event if ended(&event) => break,
+            _ => {}
+        }
+    }
+    let runs = || {
+        std::process::Command::new("kill")
+            .args(["-0", &pid])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success())
+    };
+    assert!(runs(), "not started");
+    let _ = stop.send(());
+    running.await.expect("join").expect("serve");
+    let left = runs();
+    if left {
+        let _ = std::process::Command::new("kill").arg(&pid).status();
+    }
+    assert!(!left, "the command outlived the server");
+    drop(core);
+    let _ = fs::remove_dir_all(&base);
+}

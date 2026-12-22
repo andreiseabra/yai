@@ -20,7 +20,7 @@ pub use sandbox::available as sandbox_available;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde::de::DeserializeOwned;
@@ -30,6 +30,44 @@ use yai_protocol::{PermissionRule, ToolDefinition};
 
 /// Says whether a path, relative to the workspace and with `/`, may not be read.
 type Denied = Arc<dyn Fn(&str) -> bool + Send + Sync>;
+
+/// Ends what commands are running, for a program that is leaving. Workspaces
+/// given the same one are closed together.
+#[derive(Clone, Default)]
+pub struct Closing {
+    closed: Arc<AtomicBool>,
+    running: Arc<AtomicUsize>,
+}
+
+impl Closing {
+    /// Commands running stop, and no other starts.
+    pub fn close(&self) {
+        self.closed.store(true, Ordering::SeqCst);
+    }
+
+    pub fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::SeqCst)
+    }
+
+    /// Commands not yet gone.
+    pub fn running(&self) -> usize {
+        self.running.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn enter(&self) -> Running {
+        self.running.fetch_add(1, Ordering::SeqCst);
+        Running(self.running.clone())
+    }
+}
+
+/// Counts a command for as long as it lives.
+pub(crate) struct Running(Arc<AtomicUsize>);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
 
 /// The directory the tools work in, for one session. Clones share what was read.
 #[derive(Clone)]
@@ -56,6 +94,7 @@ pub struct Workspace {
     index: Arc<Mutex<Option<find::Index>>>,
     /// Set to stop what is running.
     cancel: Option<Arc<AtomicBool>>,
+    closing: Closing,
     /// What the last edit changed, until someone takes it.
     diff: Arc<Mutex<Option<String>>>,
 }
@@ -76,6 +115,7 @@ impl Workspace {
             denied: None,
             index: Arc::default(),
             cancel: None,
+            closing: Closing::default(),
             diff: Arc::default(),
         }
     }
@@ -108,6 +148,20 @@ impl Workspace {
     }
 
     /// Once `flag` is set, a running command is stopped and nothing is written.
+    pub fn closed_by(mut self, closing: Closing) -> Self {
+        self.closing = closing;
+        self
+    }
+
+    /// Stops the commands left running in the background, and what they
+    /// started. Blocks while doing it.
+    pub fn kill_jobs(&self) {
+        self.jobs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
+    }
+
     pub fn cancelled_by(mut self, flag: Arc<AtomicBool>) -> Self {
         self.cancel = Some(flag);
         // A turn that was stopped may still be writing: its diff stays with it.
@@ -116,6 +170,9 @@ impl Workspace {
     }
 
     pub(crate) fn cancelled(&self) -> bool {
+        if self.closing.is_closed() {
+            return true;
+        }
         self.cancel
             .as_ref()
             .is_some_and(|flag| flag.load(Ordering::SeqCst))

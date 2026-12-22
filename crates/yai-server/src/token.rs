@@ -131,6 +131,12 @@ impl Token {
 /// Removes the file when dropped.
 pub(crate) struct TokenFile(PathBuf);
 
+impl TokenFile {
+    pub(crate) fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
 impl Drop for TokenFile {
     fn drop(&mut self) {
         if let Err(error) = fs::remove_file(&self.0) {

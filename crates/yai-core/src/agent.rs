@@ -160,6 +160,11 @@ impl Project {
         yai_tools::run(&self.workspace, tool, args).map_err(|error| error.to_string())
     }
 
+    pub(crate) fn closed_by(mut self, closing: yai_tools::Closing) -> Self {
+        self.workspace = self.workspace.closed_by(closing);
+        self
+    }
+
     pub(crate) fn language(&self) -> Language {
         self.language
     }

@@ -3,7 +3,7 @@
 </script>
 
 <script lang="ts">
-  import { type Lang, messages } from "../i18n";
+  import { type Lang, messages, unavailable } from "../i18n";
   import Icon from "./Icon.svelte";
   import IconButton from "./IconButton.svelte";
 
@@ -12,27 +12,32 @@
     recent = [],
     current,
     lang = "pt-BR",
+    soon = false,
   }: {
     pinned?: Entry[];
     recent?: Entry[];
     /** The open session's id; without one the user is in a new session. */
     current?: string;
     lang?: Lang;
+    soon?: boolean;
   } = $props();
   const t = $derived(messages[lang]);
+  const name = $derived((label: string) => (soon ? unavailable(lang, label) : label));
 </script>
 
 <aside class="sidebar">
   <div class="sidebar-head">
     <span class="brand">Yai</span>
     <div class="titlebar-group">
-      <IconButton label={t.search} icon="search" />
-      <IconButton label={t.collapseSidebar} icon="panel-left" />
+      <IconButton label={name(t.search)} disabled={soon} icon="search" />
+      <IconButton label={name(t.collapseSidebar)} disabled={soon} icon="panel-left" />
     </div>
   </div>
   <button
     class="nav-item nav-item-new"
     type="button"
+    disabled={soon}
+    title={soon ? name(t.newSession) : undefined}
     aria-current={current === undefined ? "true" : undefined}
   >
     <Icon name="square-pen" /><span>{t.newSession}</span>

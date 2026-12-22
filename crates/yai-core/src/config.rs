@@ -47,6 +47,9 @@ pub struct Config {
     pub suggestions: Suggestions,
     /// `[tiers]`: which model does each kind of work.
     pub tiers: Tiers,
+    /// `[app] keep_server`: the app leaves its server running when it closes.
+    /// Only the user's file can say so.
+    pub keep_server: bool,
 }
 
 /// `[ui.suggestions]` of `15-interacao-guiada.md` §2.4.
@@ -72,7 +75,15 @@ struct UiSuggestions {
 }
 
 #[derive(Default, Deserialize)]
+struct App {
+    #[serde(default)]
+    keep_server: bool,
+}
+
+#[derive(Default, Deserialize)]
 struct File {
+    #[serde(default)]
+    app: App,
     model: Option<String>,
     profile: Option<String>,
     language: Option<String>,
@@ -130,6 +141,7 @@ fn values(origin: &str, file: File) -> Result<Config, ConfigError> {
         model: file.model,
         profile: file.profile,
         tiers: file.tiers,
+        keep_server: file.app.keep_server,
         suggestions: Suggestions {
             enabled: file.ui.suggestions.enabled,
             tab_enter: match file.ui.suggestions.accept.as_deref() {
@@ -251,6 +263,7 @@ impl Config {
             model: self.model.or(below.model),
             profile: self.profile.or(below.profile),
             tiers: self.tiers.over(below.tiers),
+            keep_server: self.keep_server || below.keep_server,
             language: self.language.or(below.language),
             permission_mode: self.permission_mode.or(below.permission_mode),
             suggestions: Suggestions {
@@ -278,6 +291,8 @@ impl Config {
         shared.permission_mode = shared
             .permission_mode
             .filter(|&mode| strictness(mode) > strictness(inherited));
+        // Nor leave processes behind.
+        shared.keep_server = false;
         // Nor may it change what a key press sends, or spend what was not asked.
         shared.suggestions.tab_enter = false;
         shared.suggestions.enabled = shared.suggestions.enabled.filter(|on| !on);

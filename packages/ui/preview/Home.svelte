@@ -1,4 +1,5 @@
-<!-- The wireframe's first screen, with its sample data: the chat, and the panel beside it. -->
+<!-- The wireframe's first screen: the chat, and the panel beside it. The catalogue shows it with
+  sample data; the app (`live`) shows it empty, with what does not work yet disabled. -->
 <script lang="ts">
   import BrowserPanel from "../src/components/BrowserPanel.svelte";
   import Composer from "../src/components/Composer.svelte";
@@ -10,6 +11,32 @@
   import { panelCovers, sidebarFits } from "../src/layout";
   import { emptyPanel } from "../src/panel";
   import EditorPanel from "./EditorPanel.svelte";
+
+  import type { Snippet } from "svelte";
+  import { type Lang, messages } from "../src/i18n";
+
+  let {
+    live = false,
+    lang = "pt-BR",
+    status,
+  }: { live?: boolean; lang?: Lang; status?: Snippet } = $props();
+  const t = $derived(messages[lang]);
+  const hour = new Date().getHours();
+  const greeting = $derived(
+    !live
+      ? "Boa tarde, Andrei!"
+      : hour >= 5 && hour < 12
+        ? t.goodMorning
+        : hour >= 12 && hour < 18
+          ? t.goodAfternoon
+          : t.goodEvening,
+  );
+  const pinned = [
+    { id: "1", label: "Projeto", icon: "folder-open" },
+    { id: "2", label: "Pesquisa na rede", nested: true },
+    { id: "3", label: "VPS adequada" },
+  ];
+  const recent = [{ id: "4", label: "Teste de implementação" }];
 
   let open = $state(false);
   let panel = $state(emptyPanel());
@@ -25,19 +52,23 @@
 <svelte:window bind:innerWidth={width} />
 
 <div class={["shell", open && "shell-split", narrow && "shell-narrow", covering && "shell-covered"]}>
-  <Titlebar title="Nova sessão" panel={open} onpanel={() => (open = !open)} />
-  <Rail />
-  <Sidebar
-    pinned={[
-      { id: "1", label: "Projeto", icon: "folder-open" },
-      { id: "2", label: "Pesquisa na rede", nested: true },
-      { id: "3", label: "VPS adequada" },
-    ]}
-    recent={[{ id: "4", label: "Teste de implementação" }]}
+  <Titlebar
+    title={t.newSession}
+    {lang}
+    {status}
+    soon={live}
+    panel={open}
+    onpanel={() => (open = !open)}
   />
+  <Rail {lang} soon={live} />
+  <Sidebar {lang} soon={live} pinned={live ? [] : pinned} recent={live ? [] : recent} />
   <main class="main">
-    <h2 class="greeting">Boa tarde, Andrei!</h2>
-    <Composer model="Tucano" mode="Automático" context={{ used: 8192, total: 32768 }} />
+    <h2 class="greeting">{greeting}</h2>
+    {#if live}
+      <Composer {lang} soon />
+    {:else}
+      <Composer model="Tucano" mode="Automático" context={{ used: 8192, total: 32768 }} />
+    {/if}
   </main>
   {#if panel.tabs.length || open}
     <!-- Hidden rather than removed: closing the panel keeps its tabs. -->

@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { type Lang, messages } from "../i18n";
+  import type { Snippet } from "svelte";
+  import { type Lang, messages, unavailable } from "../i18n";
   import IconButton from "./IconButton.svelte";
 
   let {
@@ -7,23 +8,35 @@
     lang = "pt-BR",
     panel = false,
     onpanel,
-  }: { title: string; lang?: Lang; panel?: boolean; onpanel?: () => void } = $props();
+    soon = false,
+    status,
+  }: {
+    title: string;
+    lang?: Lang;
+    panel?: boolean;
+    onpanel?: () => void;
+    /** Nothing here works yet: shown disabled. */
+    soon?: boolean;
+    status?: Snippet;
+  } = $props();
   const t = $derived(messages[lang]);
+  const name = $derived((label: string) => (soon ? unavailable(lang, label) : label));
 </script>
 
 <header class="titlebar">
   <div class="titlebar-history">
-    <IconButton label={t.back} icon="arrow-left" />
-    <IconButton label={t.forward} icon="arrow-right" />
+    <IconButton label={name(t.back)} disabled={soon} icon="arrow-left" />
+    <IconButton label={name(t.forward)} disabled={soon} icon="arrow-right" />
   </div>
   <div class="titlebar-main">
     <div class="titlebar-group">
       <h1 class="session-title">{title}</h1>
-      <IconButton label={t.sessionOptions} icon="ellipsis" />
+      <IconButton label={name(t.sessionOptions)} disabled={soon} icon="ellipsis" />
     </div>
     <div class="titlebar-group">
-      <IconButton label={t.tasks} icon="list-todo" />
-      <IconButton label={t.rightPanel} icon="panel-right" pressed={panel} onclick={onpanel} />
+      {@render status?.()}
+      <IconButton label={name(t.tasks)} disabled={soon} icon="list-todo" />
+      <IconButton label={name(t.rightPanel)} disabled={soon} icon="panel-right" pressed={panel} onclick={onpanel} />
     </div>
   </div>
 </header>

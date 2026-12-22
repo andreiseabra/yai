@@ -52,6 +52,7 @@ pub(crate) fn router(
     token: Token,
     port: u16,
     folders: Vec<(PathBuf, &'static str)>,
+    stop: Option<Arc<tokio::sync::Notify>>,
 ) -> Router {
     let app = Arc::new(App {
         client: InProcess(core.clone()),
@@ -84,11 +85,24 @@ pub(crate) fn router(
         .route("/turns", get(turns))
         .route("/rewind", post(rewind))
         .route("/interrupt", post(interrupt));
-    Router::new()
+    let routes = Router::new()
         .route(HANDSHAKE, get(handshake))
         .route("/api/health", get(health))
         .route("/api/sessions", get(sessions).post(start))
-        .nest("/api/sessions/{id}", session)
+        .nest("/api/sessions/{id}", session);
+    // Only a server left in the background can be ended from outside.
+    let routes = match stop {
+        Some(stop) => routes.route(
+            "/api/shutdown",
+            post(move || async move {
+                // Kept until the server looks, if it is not looking yet.
+                stop.notify_one();
+                StatusCode::NO_CONTENT
+            }),
+        ),
+        None => routes,
+    };
+    routes
         .fallback(|| async { refuse(StatusCode::NOT_FOUND, "not_found", "no such route") })
         .method_not_allowed_fallback(|| async {
             refuse(

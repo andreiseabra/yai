@@ -1,4 +1,5 @@
-//! Standalone server binary: `yai-server [--model ID]`.
+//! Standalone server binary: `yai-server [--model ID] [--parent-pipe |
+//! --background]`. The last two are how the app starts it.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -6,21 +7,29 @@ use std::process::ExitCode;
 
 use anyhow::{Context, bail};
 use yai_core::{Core, LocalOptions};
-
-fn home() -> Option<PathBuf> {
-    std::env::var_os("YAI_HOME")
-        .map(PathBuf::from)
-        .filter(|folder| folder.is_absolute())
-        .or_else(|| Some(std::env::home_dir()?.join(".yai")))
-}
+use yai_server::Lifetime;
 
 fn run(args: &[OsString]) -> anyhow::Result<()> {
-    let model = match args {
-        [] => std::env::var("YAI_MODEL").ok(),
-        [flag, id] if flag == "--model" => Some(id.to_string_lossy().into_owned()),
-        _ => bail!("usage: yai-server [--model ID]"),
+    let mut model = std::env::var("YAI_MODEL").ok();
+    let mut lifetime = Lifetime::UntilSignal;
+    let mut rest = args.iter();
+    while let Some(flag) = rest.next() {
+        match flag.to_str() {
+            Some("--model") => {
+                let id = rest.next().context("--model needs an id")?;
+                model = Some(id.to_string_lossy().into_owned());
+            }
+            Some("--parent-pipe") => lifetime = Lifetime::UntilParentGone,
+            Some("--background") => lifetime = Lifetime::UntilAsked,
+            _ => bail!("usage: yai-server [--model ID] [--parent-pipe | --background]"),
+        }
+    }
+    let home = yai_server::host::default_home().context("there is no home directory")?;
+    // Before the model: a second server would load it for nothing.
+    let claim = match lifetime {
+        Lifetime::UntilAsked => Some(yai_server::Claim::new(&home)?),
+        _ => None,
     };
-    let home = home().context("there is no home directory")?;
     let guard = std::env::current_exe()?;
     let options = LocalOptions {
         home: home.clone(),
@@ -28,12 +37,15 @@ fn run(args: &[OsString]) -> anyhow::Result<()> {
         guard: vec![guard.into(), "__guard".into()],
         tuning: None,
     };
-    // The address comes at once when there is a model to load.
-    let core = match yai_core::has_model(&home, options.model.as_deref()) {
+    // The address comes at once when there is a model to load. Under the app it
+    // comes even without one: what is wrong is then said by `/api/health`.
+    let later =
+        lifetime != Lifetime::UntilSignal || yai_core::has_model(&home, options.model.as_deref());
+    let core = match later {
         true => Core::local_in_background(options, |error| error.to_string()),
         false => Core::local(options)?,
     };
-    yai_server::run_blocking(core, &home)?;
+    yai_server::run_blocking_with(core, &home, lifetime, claim)?;
     Ok(())
 }
 

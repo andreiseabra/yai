@@ -4,7 +4,10 @@
 //! Whoever holds the token drives an agent that runs commands: the server
 //! listens on the loopback address only, and every request has to show it.
 
+pub mod app;
+mod claim;
 pub mod client;
+pub mod host;
 mod routes;
 mod token;
 
@@ -19,8 +22,10 @@ use hyper::server::conn::http1;
 use hyper_util::rt::{TokioIo, TokioTimer};
 use hyper_util::service::TowerToHyperService;
 use tokio::net::TcpListener;
-use tokio::sync::Semaphore;
+use tokio::sync::{Notify, Semaphore};
 use yai_core::Core;
+
+pub use claim::Claim;
 
 use token::{Token, TokenFile};
 
@@ -39,6 +44,8 @@ pub enum ServerError {
     Token(std::io::Error),
     #[error("the server could not start: {0}")]
     Serve(std::io::Error),
+    #[error("a server is already running in the background for this folder")]
+    AlreadyRunning,
 }
 
 /// A server that is listening and not yet answering.
@@ -47,6 +54,11 @@ pub struct Server {
     listener: TcpListener,
     addr: SocketAddr,
     router: axum::Router,
+    /// Raised by a client that asks the server to leave.
+    asked_to_stop: Arc<Notify>,
+    /// Set by a program that is the server alone: once told to stop it is ended
+    /// by force after a while, removing these files.
+    bounded: Option<Vec<PathBuf>>,
     /// Removes the token when the server goes, however it goes.
     _file: TokenFile,
 }
@@ -55,6 +67,12 @@ impl Server {
     /// Listens on a port of the system's choosing and leaves a new token under
     /// `home` for the clients of this user.
     pub async fn bind(core: Core, home: &Path) -> Result<Self, ServerError> {
+        Self::bind_with(core, home, false).await
+    }
+
+    /// As [`Self::bind`]; `stoppable` lets whoever holds the token end the
+    /// server, which is how the app ends one it left in the background.
+    pub async fn bind_with(core: Core, home: &Path, stoppable: bool) -> Result<Self, ServerError> {
         // Only the profile's own permissions keep the token private there.
         let profile = std::env::home_dir();
         if cfg!(windows) && !profile.is_some_and(|profile| within(home, &profile)) {
@@ -66,12 +84,16 @@ impl Server {
         let addr = listener.local_addr().map_err(ServerError::Listen)?;
         let token = Token::new().map_err(ServerError::Token)?;
         let file = token.write(home, addr.port()).map_err(ServerError::Token)?;
-        let router = routes::router(core.clone(), token, addr.port(), folders(home));
+        let asked_to_stop = Arc::new(Notify::new());
+        let stop = stoppable.then(|| asked_to_stop.clone());
+        let router = routes::router(core.clone(), token, addr.port(), folders(home), stop);
         Ok(Self {
             core,
             listener,
             addr,
             router,
+            asked_to_stop,
+            bounded: None,
             _file: file,
         })
     }
@@ -86,7 +108,13 @@ impl Server {
         tokio::select! {
             () = accept(self.listener, self.router) => {}
             () = shutdown => {}
+            () = self.asked_to_stop.notified() => {}
         }
+        if let Some(files) = self.bounded {
+            leave_by_force(files);
+        }
+        // Turns and commands end here: nothing may outlive the server.
+        self.core.shutdown(COMMANDS_END_WITHIN).await;
         self.core.save_cache().await;
         Ok(())
     }
@@ -168,6 +196,60 @@ fn folders(home: &Path) -> Vec<(PathBuf, &'static str)> {
 /// Binds, says the address on standard output and serves until the program is
 /// asked to stop. What `yai serve` and `yai-server` do.
 pub fn run_blocking(core: Core, home: &Path) -> Result<(), ServerError> {
+    run_blocking_with(core, home, Lifetime::UntilSignal, None)
+}
+
+/// When the server ends, besides being signalled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lifetime {
+    UntilSignal,
+    /// Also when standard input closes: the system does that however the
+    /// program that started us ends, crash and kill included.
+    UntilParentGone,
+    /// Also when a client with the token asks.
+    UntilAsked,
+}
+
+/// How long leaving may take, whatever asked for it.
+const LEAVE_WITHIN: Duration = Duration::from_secs(10);
+/// How long commands being stopped have to be gone.
+const COMMANDS_END_WITHIN: Duration = Duration::from_secs(5);
+
+/// A tool or a model still loading could keep the process up for long: after a
+/// while it is ended by force. What it started is held by pipes that close with
+/// it.
+fn leave_by_force(files: Vec<PathBuf>) {
+    std::thread::spawn(move || {
+        std::thread::sleep(LEAVE_WITHIN);
+        for file in files {
+            let _ = std::fs::remove_file(file);
+        }
+        std::process::exit(0);
+    });
+}
+
+/// Ends when standard input does.
+fn parent_gone() -> impl Future<Output = ()> {
+    let (gone, waiting) = tokio::sync::oneshot::channel::<()>();
+    std::thread::spawn(move || {
+        let mut sink = [0; 64];
+        let mut input = std::io::stdin();
+        while matches!(std::io::Read::read(&mut input, &mut sink), Ok(1..)) {}
+        let _ = gone.send(());
+    });
+    async move {
+        let _ = waiting.await;
+    }
+}
+
+/// [`run_blocking`] with another end. A server left in the background needs the
+/// [`Claim`] of its folder, taken before anything costly is started.
+pub fn run_blocking_with(
+    core: Core,
+    home: &Path,
+    lifetime: Lifetime,
+    claim: Option<Claim>,
+) -> Result<(), ServerError> {
     log_to_stderr();
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -177,11 +259,31 @@ pub fn run_blocking(core: Core, home: &Path) -> Result<(), ServerError> {
         // Listening for signals first: one that came early must not leave the
         // token behind.
         let stop = stop_signal();
-        let server = Server::bind(core, home).await?;
+        let mut server = Server::bind_with(core, home, lifetime == Lifetime::UntilAsked).await?;
+        let url = format!("http://{}", server.addr());
+        let mut files = vec![server._file.path().to_owned()];
+        if let Some(claim) = &claim {
+            claim.publish(&url).map_err(ServerError::Serve)?;
+            files.push(claim.url_file().to_owned());
+        }
+        server.bounded = Some(files);
+        let gone = async {
+            match lifetime {
+                Lifetime::UntilParentGone => parent_gone().await,
+                _ => std::future::pending().await,
+            }
+        };
         let mut out = std::io::stdout();
         // Whoever started us reads the address from the first line.
-        let _ = writeln!(out, "http://{}", server.addr()).and_then(|()| out.flush());
-        server.run(stop).await
+        let _ = writeln!(out, "{url}").and_then(|()| out.flush());
+        server
+            .run(async {
+                tokio::select! {
+                    () = stop => {}
+                    () = gone => {}
+                }
+            })
+            .await
     })
 }
 

@@ -43,6 +43,13 @@ jobs:
       - name: Format
         run: cargo fmt --all -- --check
 
+      # The desktop app links the system's webview.
+      - name: Install WebKitGTK
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libxdo-dev librsvg2-dev
+
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
@@ -130,6 +137,33 @@ jobs:
             packages/ui/test-results
             packages/ui/visual/baseline
           if-no-files-found: ignore
+
+  desktop:
+    name: desktop
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      # The app takes its components from packages/ui, which need theirs.
+      - name: Install
+        run: |
+          corepack enable
+          (cd packages/ui && pnpm install --frozen-lockfile)
+          (cd apps/desktop && pnpm install --frozen-lockfile)
+
+      - name: Check, test and build
+        working-directory: apps/desktop
+        run: |
+          pnpm check
+          pnpm test
+          pnpm build
 
   deny:
     name: cargo-deny

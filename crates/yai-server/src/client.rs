@@ -141,8 +141,27 @@ impl Remote {
         proven.then_some(()).ok_or(ConnectError::Untrusted)
     }
 
+    /// Health, only after what answers proves again that it has the token: the
+    /// server may be gone and its port taken by another program.
+    pub async fn check(&self) -> Result<Health, ConnectError> {
+        let asked = async {
+            self.verify().await?;
+            self.health()
+                .await
+                .map_err(|e| ConnectError::Unreachable(e.to_string()))
+        };
+        tokio::time::timeout(HELLO, asked)
+            .await
+            .unwrap_or_else(|_| Err(ConnectError::Unreachable("timed out".into())))
+    }
+
     pub async fn health(&self) -> Result<Health, CoreError> {
         self.get("/api/health".into()).await
+    }
+
+    /// Asks a server started for that (`--background`) to end.
+    pub async fn stop_server(&self) -> Result<(), CoreError> {
+        self.tell(Method::POST, "/api/shutdown".into(), &()).await
     }
 
     fn bearer(&self) -> String {

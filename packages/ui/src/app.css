@@ -657,7 +657,13 @@ details:not([open]) > summary .tree-chevron { rotate: -90deg; }
 .bottom-panel { height: var(--size-popover); overflow: auto; padding-inline: var(--space-3); border-top: var(--border-width) solid var(--color-border-subtle); }
 .bottom-panel .tabs-list { border-bottom: 0; }
 .bottom-panel .code { background: none; padding-inline: 0; }
-.icon-button:disabled { opacity: 0.5; cursor: default; }
+.icon-button:disabled,
+.nav-item:disabled,
+.select:disabled,
+.composer textarea:disabled { opacity: 0.5; cursor: default; }
+.nav-item:disabled:not([aria-current="true"]):hover,
+.select:disabled:hover,
+.icon-button:disabled:hover { background: none; }
 .explorer[hidden],
 .bottom-panel[hidden] { display: none; }
 

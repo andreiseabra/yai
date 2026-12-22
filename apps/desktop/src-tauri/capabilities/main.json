@@ -1,0 +1,6 @@
+{
+  "identifier": "main",
+  "description": "The main window may ask how the server is, and nothing else.",
+  "windows": ["main"],
+  "permissions": ["allow-server-status"]
+}

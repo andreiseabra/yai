@@ -12,7 +12,7 @@ IDE de IA **local-first** em Rust: agente de código (estilo Claude Code) + edit
 
 ## Regras inegociáveis
 
-1. **Licenças**: só dependências MIT, Apache-2.0, BSD, ISC, Zlib, Unlicense (pesos: também CC-BY-4.0). Única exceção: Unicode-3.0 para a crate `unicode-ident` (ver `deny.toml`). Nada GPL/AGPL/LGPL/SSPL/não comercial no binário. Rode `cargo deny check licenses` antes de adicionar qualquer crate; para pacotes npm, confira a licença no `package.json`.
+1. **Licenças**: só dependências MIT, Apache-2.0, BSD, ISC, Zlib, Unlicense (pesos: também CC-BY-4.0). Exceções, crate a crate no `deny.toml`: Unicode-3.0 para `unicode-ident` e, só por causa do Tauri (aprovadas pelo dono), MPL-2.0 para `cssparser`, `cssparser-macros`, `dtoa-short`, `option-ext` e `selectors`, e Unicode-3.0 para as crates ICU que ele puxa (`icu_*`, `litemap` e as demais listadas lá). Nada GPL/AGPL/LGPL/SSPL/não comercial no binário. Rode `cargo deny check licenses` antes de adicionar qualquer crate; para pacotes npm, confira a licença no `package.json`.
 2. **Trabalho pesado no Rust**, não na webview: indexação, busca, diffs, parsing, layout.
 3. **Prompt append-only**: nunca insira conteúdo variável no meio do prompt (quebra o cache de prefixo). Ver `docs/plano/03-eficiencia.md` §6.1.
 4. **Ferramentas do agente**: JSON Schema estrito, saída curta e estável, nunca vazia, erros acionáveis. Ver `docs/plano/04-agente.md` §1 e §3.

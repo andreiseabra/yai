@@ -1,6 +1,6 @@
 <script lang="ts">
   import logo from "../../../../assets/brand/yai-logo-mono.svg?raw";
-  import { type Lang, messages } from "../i18n";
+  import { type Lang, messages, unavailable } from "../i18n";
   import IconButton from "./IconButton.svelte";
 
   export type Area = "agent" | "design" | "images" | "threeD" | "settings";
@@ -9,7 +9,8 @@
     current = "agent",
     lang = "pt-BR",
     onselect,
-  }: { current?: Area; lang?: Lang; onselect?: (area: Area) => void } = $props();
+    soon = false,
+  }: { current?: Area; lang?: Lang; onselect?: (area: Area) => void; soon?: boolean } = $props();
   const t = $derived(messages[lang]);
   const areas: [Area, string][] = [
     ["design", "palette"],
@@ -25,7 +26,8 @@
   </IconButton>
   {#each areas as [area, icon] (area)}
     <IconButton
-      label={t[area]}
+      label={soon ? unavailable(lang, t[area]) : t[area]}
+      disabled={soon}
       {icon}
       size="lg"
       current={current === area}

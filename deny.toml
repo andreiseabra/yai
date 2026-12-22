@@ -36,3 +36,128 @@ unknown-git = "deny"
 [[licenses.exceptions]]
 crate = "unicode-ident"
 allow = ["Unicode-3.0"]
+
+# Exceptions for Tauri only, approved by the owner (rule 1 of CLAUDE.md). MPL-2.0
+# is copyleft by file: these crates are used unchanged.
+
+# CSS parsing in tauri-utils.
+[[licenses.exceptions]]
+crate = "cssparser"
+allow = ["MPL-2.0"]
+
+# Macros of cssparser.
+[[licenses.exceptions]]
+crate = "cssparser-macros"
+allow = ["MPL-2.0"]
+
+# Number formatting for cssparser.
+[[licenses.exceptions]]
+crate = "dtoa-short"
+allow = ["MPL-2.0"]
+
+# Used by dirs-sys, for Tauri's folders.
+[[licenses.exceptions]]
+crate = "option-ext"
+allow = ["MPL-2.0"]
+
+# CSS selectors in tauri-utils.
+[[licenses.exceptions]]
+crate = "selectors"
+allow = ["MPL-2.0"]
+
+# Unicode tables of ICU4X, which Tauri's URL handling (idna) brings.
+
+# ICU4X: collections.
+[[licenses.exceptions]]
+crate = "icu_collections"
+allow = ["Unicode-3.0"]
+
+# ICU4X: locales.
+[[licenses.exceptions]]
+crate = "icu_locale_core"
+allow = ["Unicode-3.0"]
+
+# ICU4X: normalization.
+[[licenses.exceptions]]
+crate = "icu_normalizer"
+allow = ["Unicode-3.0"]
+
+# ICU4X: normalization data.
+[[licenses.exceptions]]
+crate = "icu_normalizer_data"
+allow = ["Unicode-3.0"]
+
+# ICU4X: properties.
+[[licenses.exceptions]]
+crate = "icu_properties"
+allow = ["Unicode-3.0"]
+
+# ICU4X: properties data.
+[[licenses.exceptions]]
+crate = "icu_properties_data"
+allow = ["Unicode-3.0"]
+
+# ICU4X: data provider.
+[[licenses.exceptions]]
+crate = "icu_provider"
+allow = ["Unicode-3.0"]
+
+# ICU4X: small maps.
+[[licenses.exceptions]]
+crate = "litemap"
+allow = ["Unicode-3.0"]
+
+# ICU4X: unvalidated strings.
+[[licenses.exceptions]]
+crate = "potential_utf"
+allow = ["Unicode-3.0"]
+
+# ICU4X: short strings.
+[[licenses.exceptions]]
+crate = "tinystr"
+allow = ["Unicode-3.0"]
+
+# ICU4X: writing strings.
+[[licenses.exceptions]]
+crate = "writeable"
+allow = ["Unicode-3.0"]
+
+# ICU4X: borrowed data.
+[[licenses.exceptions]]
+crate = "yoke"
+allow = ["Unicode-3.0"]
+
+# ICU4X: derive for yoke.
+[[licenses.exceptions]]
+crate = "yoke-derive"
+allow = ["Unicode-3.0"]
+
+# ICU4X: zero-copy conversion.
+[[licenses.exceptions]]
+crate = "zerofrom"
+allow = ["Unicode-3.0"]
+
+# ICU4X: derive for zerofrom.
+[[licenses.exceptions]]
+crate = "zerofrom-derive"
+allow = ["Unicode-3.0"]
+
+# ICU4X: compact tries.
+[[licenses.exceptions]]
+crate = "zerotrie"
+allow = ["Unicode-3.0"]
+
+# ICU4X: zero-copy vectors.
+[[licenses.exceptions]]
+crate = "zerovec"
+allow = ["Unicode-3.0"]
+
+# ICU4X: derive for zerovec.
+[[licenses.exceptions]]
+crate = "zerovec-derive"
+allow = ["Unicode-3.0"]
+
+# Apache-2.0 with a permission added; build script of the Linux WebKitGTK bindings.
+[[licenses.exceptions]]
+crate = "target-lexicon"
+allow = ["Apache-2.0 WITH LLVM-exception"]
