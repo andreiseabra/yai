@@ -15,6 +15,7 @@ name = "yai"
 path = "src/main.rs"
 
 [dependencies]
+agent-client-protocol = { version = "5.9", features = ["stdio"] }
 clap = { version = "4.6.10", default-features = false, features = ["std", "help", "usage", "error-context", "suggestions"] }
 crossterm = { version = "0.29.0", default-features = false, features = ["bracketed-paste", "event-stream", "events", "windows"] }
 futures-util = "0.3.34"
@@ -33,6 +34,7 @@ yai-protocol = { version = "0.1.0", path = "../yai-protocol" }
 yai-runtime = { version = "0.1.0", path = "../yai-runtime" }
 
 [dev-dependencies]
+agent-client-protocol = "5.9"
 insta = "1.49.0"
 tokio = { version = "1.55.0", features = ["macros", "rt-multi-thread", "time"] }
 yai-inference = { path = "../yai-inference" }

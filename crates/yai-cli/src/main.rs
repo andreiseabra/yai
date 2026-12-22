@@ -111,6 +111,7 @@ fn dispatch(matches: &ArgMatches, language: Language) -> ExitCode {
     for name in cli::NOT_YET {
         let followed = match matches.subcommand_name() {
             Some("exec") => headless::follows(name),
+            Some("acp") => name == "permission-mode",
             None => matches!(
                 name,
                 "permission-mode" | "allowed-tools" | "disallowed-tools"
@@ -129,7 +130,7 @@ fn dispatch(matches: &ArgMatches, language: Language) -> ExitCode {
         return ExitCode::from(2);
     }
     if deepest.value_source("model") == Some(ValueSource::CommandLine)
-        && !matches!(name, None | Some("chat" | "exec"))
+        && !matches!(name, None | Some("acp" | "chat" | "exec"))
     {
         eprintln!("--model não vale para `yai {}`", name.unwrap_or_default());
         return ExitCode::from(2);
@@ -195,6 +196,13 @@ fn dispatch(matches: &ArgMatches, language: Language) -> ExitCode {
                 .map(String::as_str),
             language,
         ),
+        Some(("acp", _)) => serve_acp(
+            &config,
+            deepest
+                .get_one::<yai_protocol::PermissionMode>("permission-mode")
+                .copied(),
+            language,
+        ),
         Some(("exec", sub)) => headless::run(sub, deepest, &config, language),
         Some(("chat", sub)) => chat::run(config.model.as_deref(), &text(sub, "text")),
         Some(("server", sub)) => match sub.subcommand() {
@@ -218,6 +226,48 @@ fn dispatch(matches: &ArgMatches, language: Language) -> ExitCode {
                     ExitCode::from(2)
                 }
             }
+        }
+    }
+}
+
+/// Standard output belongs to the protocol: everything else goes to the errors.
+fn serve_acp(
+    config: &Config,
+    deepest_mode: Option<yai_protocol::PermissionMode>,
+    language: Language,
+) -> ExitCode {
+    let run = || -> Result<(), String> {
+        let home = models::home().ok_or("não encontrei a pasta do usuário; defina YAI_HOME")?;
+        let guard = std::env::current_exe().map_err(|e| e.to_string())?;
+        eprintln!("yai acp: carregando o modelo...");
+        let core = yai_core::Core::local(yai_core::LocalOptions {
+            home: home.clone(),
+            model: config.model.clone(),
+            guard: vec![guard.into(), "__guard".into()],
+        })
+        .map_err(chat::describe)?;
+        let settings = yai_cli::acp::Settings {
+            home: Some(home),
+            flags: Config {
+                model: config.model.clone(),
+                permission_mode: deepest_mode,
+                ..Config::default()
+            },
+            language,
+        };
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| e.to_string())?;
+        runtime
+            .block_on(yai_cli::acp::serve(core, settings))
+            .map_err(|e| e.to_string())
+    };
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("{message}");
+            ExitCode::from(3)
         }
     }
 }

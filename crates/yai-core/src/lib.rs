@@ -25,7 +25,7 @@ use yai_protocol::{
 };
 
 pub use client::{CoreClient, InProcess};
-pub use input::PastTurn;
+pub use input::{Attachment, Existing, PastTurn};
 pub use local::{LocalModel, LocalOptions, pick_model};
 pub use sessions::SessionError;
 pub use yai_inference::ChatChunk;
@@ -449,6 +449,16 @@ impl Core {
 
     /// Starts a turn and returns; what happens comes through the events.
     fn send(&self, id: SessionId, input: UserInput) -> Result<(), CoreError> {
+        self.send_attached(id, input, &[])
+    }
+
+    /// `send`, with what goes along without being typed.
+    pub fn send_attached(
+        &self,
+        id: SessionId,
+        input: UserInput,
+        attachments: &[Attachment],
+    ) -> Result<(), CoreError> {
         let mut sessions = self.inner.sessions();
         let session = sessions
             .open
@@ -467,7 +477,7 @@ impl Core {
             let prompt = project.system_prompt(&input.text);
             session.history.push(message(Role::System, prompt));
         }
-        let sent = input::compose(session, &input.text);
+        let sent = input::compose(session, &input.text, attachments);
         session.history.push(message(Role::User, sent));
         session.save();
         self.spawn_turn(session, id);

@@ -18,15 +18,10 @@ pub const NOT_YET: [&str; 10] = [
 ];
 
 /// Commands that exist in the plan and do nothing yet.
-const SOON: [(&str, &str, &str); 7] = [
+const SOON: [(&str, &str, &str); 6] = [
     ("mcp", "Servidores MCP", "MCP servers"),
     ("skills", "Skills", "Skills"),
     ("agents", "Agentes personalizados", "Custom agents"),
-    (
-        "acp",
-        "Servidor para editores (ACP)",
-        "Server for editors (ACP)",
-    ),
     (
         "serve",
         "API para o app, o celular e acesso remoto",
@@ -265,7 +260,11 @@ pub fn command(language: Language) -> Command {
                     ),
             ),
         )
-        .subcommand(sub("doctor", t("Diagnóstico", "Diagnosis")));
+        .subcommand(sub("doctor", t("Diagnóstico", "Diagnosis")))
+        .subcommand(sub(
+            "acp",
+            t("Servidor para editores (ACP)", "Server for editors (ACP)"),
+        ));
     for (name, pt, en) in SOON {
         // Takes anything, so that the answer is "coming soon" and not a usage error.
         let rest = Arg::new("rest")

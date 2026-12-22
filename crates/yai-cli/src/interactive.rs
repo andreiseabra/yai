@@ -42,7 +42,7 @@ pub fn run(
     let Some(workspace) = folder else {
         return fail("the folder's path cannot be used".into());
     };
-    let versioned = under_git(Path::new(&workspace));
+    let versioned = yai_cli::acp::under_git(Path::new(&workspace));
     let opts = SessionOpts {
         workspace,
         mode: config.permission_mode.unwrap_or(match versioned {
@@ -110,27 +110,5 @@ pub fn run(
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => fail(error.to_string()),
-    }
-}
-
-/// Whether the folder or one above it is a git repository.
-fn under_git(folder: &Path) -> bool {
-    folder
-        .ancestors()
-        .any(|folder| folder.join(".git").exists())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_folder_without_git_is_told_apart() {
-        let root = std::env::temp_dir().join(format!("yai-git-{}", std::process::id()));
-        std::fs::create_dir_all(root.join("sub")).expect("dir");
-        assert!(!under_git(&root.join("sub")));
-        std::fs::create_dir_all(root.join(".git")).expect("dir");
-        assert!(under_git(&root.join("sub")));
-        let _ = std::fs::remove_dir_all(root);
     }
 }

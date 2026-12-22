@@ -18,6 +18,25 @@ const MAX_MENTIONS: usize = 10;
 const MAX_MEMORY: u64 = 64 * 1024;
 const MEMORY: &str = "YAI.md";
 
+/// What goes with a message without being typed: it is never searched for
+/// mentions, so it cannot ask for more files.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Attachment {
+    /// A file of the workspace, read under the session's rules.
+    File(String),
+    /// Text the interface already has, such as an unsaved buffer.
+    Text { name: String, body: String },
+}
+
+/// What a file holds before a change, to show the change.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Existing {
+    Absent,
+    Text(String),
+    /// There, but not to be shown: denied, too large or not text.
+    Hidden,
+}
+
 /// A message of the user that can be gone back to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PastTurn {
@@ -71,10 +90,14 @@ fn mentions(text: &str) -> Vec<&str> {
 }
 
 /// The text the model gets: what was typed, then what goes with it.
-pub(crate) fn compose(session: &mut Session, text: &str) -> String {
+pub(crate) fn compose(session: &mut Session, text: &str, attachments: &[Attachment]) -> String {
     let mut sent = text.to_owned();
     if let Some(project) = &session.project {
-        for path in mentions(text) {
+        let linked = attachments.iter().filter_map(|a| match a {
+            Attachment::File(path) => Some(path.as_str()),
+            Attachment::Text { .. } => None,
+        });
+        for path in mentions(text).into_iter().chain(linked) {
             if !project.may_attach(path) {
                 continue;
             }
@@ -83,6 +106,14 @@ pub(crate) fn compose(session: &mut Session, text: &str) -> String {
             if let Ok(content) = read {
                 sent.push_str(&format!("\n\n<file path=\"{path}\">\n{content}\n</file>"));
             }
+        }
+    }
+    for attachment in attachments {
+        if let Attachment::Text { name, body } = attachment {
+            let name = name
+                .replace(['"', '<', '>'], " ")
+                .replace(char::is_control, " ");
+            sent.push_str(&format!("\n\n<file path=\"{name}\">\n{body}\n</file>"));
         }
     }
     // Kept until the turn produces something: a discarded one gives them back.
@@ -111,6 +142,15 @@ impl Core {
         self.inner
             .with(id, |session| session.project.clone())?
             .ok_or_else(|| CoreError::Project("this session has no project".into()))
+    }
+
+    /// The current content of a file, under the same rules as reading it.
+    pub fn existing(&self, id: &SessionId, path: &str) -> Result<Existing, CoreError> {
+        Ok(match self.project_of(id)?.workspace().peek(path) {
+            None => Existing::Hidden,
+            Some(None) => Existing::Absent,
+            Some(Some(text)) => Existing::Text(text),
+        })
     }
 
     /// The project's files, for the user to pick from.

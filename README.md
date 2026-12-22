@@ -71,6 +71,8 @@ yai exec -p "explique este projeto"  # sem interface, para scripts
 yai doctor                  # diz o que falta ou está quebrado
 ```
 
+`yai acp` serve a Yai a editores que falam o Agent Client Protocol (ainda não testado no Zed).
+
 Também há `yai models list | import | rm | bench`, `yai hw` e `yai config get | set`. Na interface, `/ajuda` lista os comandos. Os arquivos ficam em `~/.yai` (ou na pasta de `YAI_HOME`). Ainda não há sandbox: um comando aprovado roda com o seu acesso.
 
 ## Contribuir

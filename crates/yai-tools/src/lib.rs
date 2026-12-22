@@ -76,6 +76,20 @@ impl Workspace {
             .take()
     }
 
+    /// What `path` holds, for showing a change to it: `None` when it must not
+    /// or cannot be shown, `Some(None)` when there is no such file.
+    pub fn peek(&self, path: &str) -> Option<Option<String>> {
+        const MAX: u64 = 256 * 1024;
+        let real = self.resolve(path, confine::Access::Read).ok()?;
+        match std::fs::metadata(&real) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(None),
+            Ok(meta) if meta.is_file() && meta.len() <= MAX => {
+                std::fs::read_to_string(real).ok().map(Some)
+            }
+            _ => None,
+        }
+    }
+
     /// The project's files, for the user to pick from.
     pub fn files(&self, limit: usize) -> Vec<String> {
         search::files(self, limit)
