@@ -172,3 +172,32 @@ async fn a_server_over_http_is_spoken_to_with_its_headers() {
     assert_eq!(client.tools().await.expect("tools")[0].name, "ping");
     assert_eq!(client.call("ping", &json!({})).await, Ok("pong".into()));
 }
+
+#[tokio::test]
+async fn our_server_offers_its_tools_to_a_client() {
+    let (ours, theirs) = tokio::io::duplex(64 * 1024);
+    let tools = vec![yai_mcp::Tool {
+        name: "echo".into(),
+        description: "Says it back.".into(),
+        schema: json!({"type": "object"}),
+    }];
+    let call: yai_mcp::Call = Arc::new(|name, args| {
+        Box::pin(async move {
+            match args["fail"].as_bool() {
+                Some(true) => Err("no".to_owned()),
+                _ => Ok(format!("{name} {args}")),
+            }
+        })
+    });
+    tokio::spawn(yai_mcp::serve(tools, call, theirs));
+    let client = Client::over(ours).await.expect("connect");
+    assert_eq!(client.tools().await.expect("tools")[0].name, "echo");
+    assert_eq!(
+        client.call("echo", &json!({"a": 1})).await,
+        Ok(r#"echo {"a":1}"#.into())
+    );
+    assert_eq!(
+        client.call("echo", &json!({"fail": true})).await,
+        Err("no".into())
+    );
+}

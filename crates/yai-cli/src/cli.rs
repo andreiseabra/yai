@@ -280,6 +280,10 @@ pub fn command(language: Language) -> Command {
         .subcommand(
             sub("mcp", t("Servidores MCP", "MCP servers"))
                 .subcommand(sub("list", t("Listar", "List")))
+                .subcommand(sub(
+                    "serve",
+                    t("Oferecer a Yai por MCP", "Offer Yai over MCP"),
+                ))
                 .subcommand(
                     sub("add", t("Adicionar um servidor", "Add a server"))
                         .arg(required("name", t("Nome", "Name")))

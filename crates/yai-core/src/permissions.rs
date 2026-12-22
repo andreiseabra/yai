@@ -282,6 +282,8 @@ pub struct Permissions {
     rules: Vec<Rule>,
     /// Whether commands run isolated, which the automatic mode relies on.
     isolated: bool,
+    /// Nobody can be asked, so what asks is also kept from the searches.
+    unattended: bool,
 }
 
 impl Permissions {
@@ -293,6 +295,7 @@ impl Permissions {
             user_dir: None,
             rules: Vec::new(),
             isolated: false,
+            unattended: false,
         }
     }
 
@@ -533,10 +536,17 @@ impl Permissions {
             .any(|word| self.restricted("read_file", &word.replace(['"', '\''], "")))
     }
 
+    /// For when there is nobody to answer: an `ask` rule about a file hides it
+    /// as a `deny` does.
+    pub fn unattended(&mut self) {
+        self.unattended = true;
+    }
+
     /// For the file tools, which also read while searching.
     pub fn denies_read(&self, path: &str) -> bool {
         self.rules.iter().any(|rule| {
-            rule.action == PermissionRule::Deny
+            (rule.action == PermissionRule::Deny
+                || self.unattended && rule.action == PermissionRule::Ask)
                 && rule.covers("read_file")
                 && rule
                     .path

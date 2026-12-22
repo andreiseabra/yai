@@ -10,6 +10,7 @@ mod doctor;
 mod headless;
 mod interactive;
 mod mcp;
+mod mcp_serve;
 mod models;
 mod server;
 mod skills;

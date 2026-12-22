@@ -62,6 +62,10 @@ Os de um projeto (`.yai/mcp.json`) só iniciam depois que você os aceita, e qua
 
 Limites: o servidor roda fora do sandbox, e a aprovação vale para a configuração, não para o conteúdo dos arquivos que ela executa. Se o projeto mudar o script, ele roda sem nova pergunta.
 
+## Yai como servidor MCP
+
+`yai mcp serve` só oferece leitura da pasta em que foi iniciado (nunca a pasta do usuário ou acima), e o modelo local, que também só lê. Como não há a quem perguntar, regras `ask` de leitura valem como `deny`. Nada fica salvo como sessão sua e nenhum servidor MCP seu é iniciado.
+
 ## Limites conhecidos
 
 - **No Linux a rede ainda está aberta.** No macOS o comando só alcança a própria máquina e um proxy da Yai, que só abre HTTPS para os registros de pacotes (crates.io, npm, PyPI). O Go fica de fora porque o proxy dele busca em qualquer domínio. `YAI_ALLOW_DOMAINS=dominio.com,outro.com` acrescenta domínios; `YAI_NETWORK=open` abre a rede. A Yai ainda não pergunta sobre domínio novo. Serviços que já rodam na sua máquina (localhost) continuam alcançáveis.

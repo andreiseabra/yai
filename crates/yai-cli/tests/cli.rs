@@ -424,3 +424,36 @@ fn mcp_servers_are_added_listed_and_removed() {
         Some(1)
     );
 }
+
+#[tokio::test]
+async fn another_program_lists_and_calls_our_tools() {
+    let base = std::env::temp_dir().join(format!("yai-cli-serve-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(base.join("project")).expect("dir");
+    std::fs::write(base.join("project/a.txt"), "segredo do arquivo\n").expect("write");
+    let server = yai_mcp::ServerConfig {
+        command: Some(env!("CARGO_BIN_EXE_yai").into()),
+        args: vec!["mcp".into(), "serve".into()],
+        env: [(
+            "YAI_HOME".to_owned(),
+            base.join("home").display().to_string(),
+        )]
+        .into(),
+        ..Default::default()
+    };
+    let environment: Vec<_> = std::env::vars_os().collect();
+    let client = yai_mcp::Client::connect(&server, &base.join("project"), &environment)
+        .await
+        .expect("connect");
+    let tools = client.tools().await.expect("tools");
+    let names: Vec<_> = tools.iter().map(|t| t.name.as_str()).collect();
+    assert!(
+        names.contains(&"read_file") && names.contains(&"repo_map"),
+        "{names:?}"
+    );
+    // Without a model installed it is not offered.
+    assert!(!names.contains(&"ask_local_model"));
+    let args = serde_json::json!({"path": "a.txt"});
+    let read = client.call("read_file", &args).await.expect("read");
+    assert!(read.contains("segredo do arquivo"), "{read}");
+}

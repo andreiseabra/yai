@@ -35,6 +35,7 @@ pub fn run(matches: &ArgMatches, language: Language) -> ExitCode {
         ExitCode::from(1)
     };
     match matches.subcommand() {
+        Some(("serve", _)) => crate::mcp_serve::run(),
         Some(("add", m)) => {
             let text = |name: &str| m.get_one::<String>(name).cloned();
             let mut command = m

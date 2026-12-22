@@ -13,6 +13,7 @@ mod mcp;
 pub mod permissions;
 pub mod policy;
 mod reviewer;
+pub mod serve;
 mod sessions;
 mod suggest;
 pub mod workflow;
@@ -28,7 +29,7 @@ use futures_util::stream::BoxStream;
 use tokio::task::AbortHandle;
 use yai_inference::{ChatRequest, FinishReason, InferenceBackend};
 use yai_protocol::{
-    ApprovalId, ApprovalRequest, Decision, Event, Message, PermissionMode, QuestionId,
+    ApprovalId, ApprovalRequest, Decision, Event, Message, OnQuestion, PermissionMode, QuestionId,
     QuestionRequest, Role, SessionId, SessionOpts, ToolCall, ToolCallId, ToolResult, Usage,
     UserInput,
 };
@@ -777,6 +778,40 @@ impl Core {
             .map_err(|e| CoreError::Turn(e.to_string()))
     }
 
+    /// One question about a folder, for another program: it only reads, asks
+    /// nobody, starts no MCP server and leaves no saved session. Dropping the
+    /// future stops the turn.
+    pub async fn ask_unattended(&self, folder: &str, text: &str) -> Result<String, CoreError> {
+        let opts = SessionOpts {
+            workspace: folder.to_owned(),
+            mode: PermissionMode::DontAsk,
+            on_question: OnQuestion::Skip,
+            deny: ["Edit", "Shell", "Mcp", "Task"].map(String::from).to_vec(),
+            ..SessionOpts::default()
+        };
+        let project = agent::Project::open(&opts, Some(self.home()?))?;
+        project.unattended();
+        let session = Session {
+            project: Some(Arc::new(project)),
+            ..Session::default()
+        };
+        let asked = Asked {
+            core: self,
+            id: self.open_session(session, None),
+        };
+        let mut events = self.subscribe(&asked.id);
+        self.send_attached(asked.id.clone(), UserInput { text: text.into() }, &[])?;
+        while let Some(event) = events.next().await {
+            match event {
+                Event::Result { text, .. } => return Ok(text),
+                Event::Error { message } => return Err(CoreError::Turn(message)),
+                Event::Interrupted => break,
+                _ => {}
+            }
+        }
+        Err(CoreError::Turn("the turn ended early".into()))
+    }
+
     /// Provisional: one question in a session of its own, answered in one piece.
     pub async fn chat_once(&self, text: &str) -> Result<String, CoreError> {
         let id = self.open_session(Session::default(), None);
@@ -793,6 +828,20 @@ impl Core {
         };
         self.inner.sessions().open.remove(&id);
         answer
+    }
+}
+
+/// Stops and forgets the session of a question, however it ends.
+struct Asked<'a> {
+    core: &'a Core,
+    id: SessionId,
+}
+
+impl Drop for Asked<'_> {
+    fn drop(&mut self) {
+        // Nothing to stop once the turn is over.
+        let _ = self.core.interrupt(&self.id);
+        self.core.inner.sessions().open.remove(&self.id);
     }
 }
 

@@ -128,6 +128,22 @@ impl Project {
         *self.mode.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    pub(crate) fn unattended(&self) {
+        lock(&self.permissions).unattended();
+    }
+
+    pub(crate) fn denies_read(&self, path: &str) -> bool {
+        lock(&self.permissions).denies_read(path)
+    }
+
+    pub(crate) fn judge(&self, tool: &str, args: &serde_json::Value) -> PermissionRule {
+        lock(&self.permissions).decide(self.mode(), tool, args)
+    }
+
+    pub(crate) fn read(&self, tool: &str, args: &serde_json::Value) -> Result<String, String> {
+        yai_tools::run(&self.workspace, tool, args).map_err(|error| error.to_string())
+    }
+
     pub(crate) fn language(&self) -> Language {
         self.language
     }
