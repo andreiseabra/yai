@@ -330,6 +330,7 @@ pub fn definitions() -> Vec<ToolDefinition> {
                 "cwd": text("Directory to run in, relative to the workspace."),
                 "timeout": count("Seconds before it is stopped; 120 by default, at most 600."),
                 "background": { "type": "boolean", "description": "Leave it running, for servers and watchers; do not use &." },
+                "unsandboxed": { "type": "boolean", "description": "Run outside the sandbox, only when it cannot work inside; the user is asked." },
             }),
             &["cmd"],
         )),

@@ -124,7 +124,11 @@ fn summary(call: &ToolCall) -> String {
         Some(subject) => format!("{}: {subject}", call.name),
         None => call.name.clone(),
     };
-    line.replace(char::is_control, " ")
+    let warning = match call.arguments.get("unsandboxed") {
+        Some(serde_json::Value::Bool(true)) => "OUTSIDE THE SANDBOX, ",
+        _ => "",
+    };
+    format!("{warning}{line}").replace(char::is_control, " ")
 }
 
 struct SessionHost<'a> {

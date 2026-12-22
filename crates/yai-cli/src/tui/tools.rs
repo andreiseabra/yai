@@ -49,6 +49,11 @@ pub fn summary(call: &ToolCall, language: Language) -> String {
         "search" => ("Procurar", "Find", text("query").to_owned()),
         "edit_file" => ("Editar", "Edit", text("path").to_owned()),
         "write_file" => ("Escrever", "Write", text("path").to_owned()),
+        "run_command" if call.arguments.get("unsandboxed") == Some(&Value::Bool(true)) => (
+            "Rodar FORA do isolamento",
+            "Run OUTSIDE the sandbox",
+            text("cmd").to_owned(),
+        ),
         "run_command" => ("Rodar", "Run", text("cmd").to_owned()),
         "todo_write" => ("Atualizar as tarefas", "Update the tasks", String::new()),
         "ask_user" => ("Perguntar", "Ask", String::new()),

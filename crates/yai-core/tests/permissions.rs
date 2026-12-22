@@ -475,3 +475,17 @@ fn a_command_left_running_is_not_remembered() {
     );
     assert_eq!(permissions.pattern_for("run_command", &args(true)), None);
 }
+
+#[test]
+fn leaving_the_sandbox_is_always_asked_whatever_the_rules_say() {
+    let p = rules(&[(Allow, "Shell(docker *)"), (Deny, "Shell(rm *)")]);
+    let out = |cmd: &str| ("run_command", json!({ "cmd": cmd, "unsandboxed": true }));
+    for mode in [Manual, AcceptEdits, Auto] {
+        check(&p, mode, out("docker ps"), Ask);
+    }
+    check(&p, DontAsk, out("docker ps"), Deny);
+    check(&p, Plan, out("docker ps"), Deny);
+    check(&p, FullAccess, out("docker ps"), Allow);
+    check(&p, Manual, out("rm -rf x"), Deny);
+    assert_eq!(p.pattern_for("run_command", &out("docker ps").1), None);
+}

@@ -16,6 +16,8 @@ Em todos os modos menos Acesso total, o comando roda no Seatbelt (macOS) ou no `
 - não fala com o Docker nem com o agente SSH, não abre apps nem envia AppleEvents;
 - se o projeto contém a sua pasta pessoal, não escreve nele.
 
+Quando um comando não funciona isolado (Docker, por exemplo), o agente pode pedir para rodar **fora**: você é sempre perguntado, com aviso no cartão, e nenhuma regra `allow` pula a pergunta (só o Acesso total).
+
 `YAI_SANDBOX=0` desliga. Os comandos que **você** digita com `!` rodam livres.
 
 Consequências: `git init` e `git clone` por cima da raiz do projeto falham, e `git push` por SSH também.

@@ -44,6 +44,9 @@ pub(crate) struct RunCommand {
     timeout: Option<u64>,
     #[serde(default)]
     background: bool,
+    /// Runs without the sandbox; the permission flow always asks first.
+    #[serde(default)]
+    unsandboxed: bool,
 }
 
 /// The parts of the output that are shown, and the file with all of it.
@@ -591,7 +594,11 @@ pub(crate) fn run_command(workspace: &Workspace, args: RunCommand) -> Result<Str
         .map_err(|e| failed(&e))?;
     let reader = pair.master.try_clone_reader().map_err(|e| failed(&e))?;
     let writer = pair.master.take_writer().map_err(|e| failed(&e))?;
-    let isolation = workspace.isolation();
+    let isolation = match args.unsandboxed {
+        true => None,
+        false => workspace.isolation(),
+    };
+    let isolated = isolation.is_some();
     let sweep = isolation
         .as_ref()
         .map_or_else(Vec::new, |w| w.created.clone());
@@ -672,12 +679,12 @@ pub(crate) fn run_command(workspace: &Workspace, args: RunCommand) -> Result<Str
             let code = status.exit_code();
             // So that the model does not take the refusal for a broken machine.
             let refused = ["Operation not permitted", "Read-only file system"];
-            let blocked = code != 0
-                && refused.iter().any(|words| shown.contains(words))
-                && workspace.isolation().is_some();
+            let blocked =
+                code != 0 && refused.iter().any(|words| shown.contains(words)) && isolated;
             let note = if blocked {
                 "\n(the command runs isolated: it writes only inside the project and temporary \
-                 folders, and cannot read keys. Do not work around it; tell the user)"
+                 folders, and cannot read keys. Do not work around it. If the task really needs more, \
+                 ask for unsandboxed: true and say why)"
             } else {
                 ""
             };

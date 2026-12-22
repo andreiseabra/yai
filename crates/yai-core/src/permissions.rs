@@ -239,6 +239,11 @@ fn at_root(args: &Value) -> bool {
         .is_none_or(|cwd| matches!(cwd, "" | "." | "./"))
 }
 
+/// Whether a command asks to run without the sandbox.
+fn outside_sandbox(args: &Value) -> bool {
+    args.get("unsandboxed") == Some(&Value::Bool(true))
+}
+
 /// The rules of a session.
 #[derive(Debug)]
 pub struct Permissions {
@@ -502,6 +507,14 @@ impl Permissions {
                 };
             }
         }
+        // Outside the sandbox nothing holds the command back: no rule or mode
+        // short of full access lets it run without the user seeing it.
+        if outside_sandbox(args) && mode != PermissionMode::FullAccess {
+            return match mode {
+                PermissionMode::DontAsk | PermissionMode::Plan => PermissionRule::Deny,
+                _ => PermissionRule::Ask,
+            };
+        }
         if self.allowed(tool, args) {
             return PermissionRule::Allow;
         }
@@ -563,8 +576,9 @@ impl Permissions {
     /// The rule to offer as "don't ask again", only when it says exactly what it
     /// releases.
     pub fn pattern_for(&self, tool: &str, args: &Value) -> Option<String> {
-        // The rule would not say whether the command stays running.
-        if args.get("background") == Some(&Value::Bool(true)) {
+        // The rule would not say whether the command stays running, and none
+        // is ever remembered for leaving the sandbox.
+        if args.get("background") == Some(&Value::Bool(true)) || outside_sandbox(args) {
             return None;
         }
         match kind(tool) {
