@@ -162,7 +162,7 @@ pub fn render(source: &str, width: u16) -> Vec<Line<'static>> {
                 }
             },
             Event::Code(text) => {
-                let style = out.style().patch(theme::code());
+                let style = out.style().patch(theme::inline_code());
                 out.push(&format!("`{text}`"), style);
             }
             Event::SoftBreak => {

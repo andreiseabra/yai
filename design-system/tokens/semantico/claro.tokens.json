@@ -1,0 +1,36 @@
+{
+  "color": {
+    "bg": {
+      "base": {
+        "$type": "color",
+        "$value": "{color.neutral.0}"
+      }
+    },
+    "text": {
+      "default": {
+        "$type": "color",
+        "$value": "{color.neutral.900}"
+      },
+      "muted": {
+        "$type": "color",
+        "$value": "{color.neutral.600}"
+      }
+    },
+    "accent": {
+      "text": {
+        "$type": "color",
+        "$value": "{color.brand.700}"
+      }
+    },
+    "status": {
+      "success": {
+        "$type": "color",
+        "$value": "{color.accent.forest}"
+      },
+      "danger": {
+        "$type": "color",
+        "$value": "{color.red.700}"
+      }
+    }
+  }
+}

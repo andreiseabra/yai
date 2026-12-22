@@ -365,3 +365,37 @@ fn leaving_keeps_the_unfinished_answer() {
     app.close();
     assert_eq!(app.take_finished().len(), 1);
 }
+
+#[test]
+fn colours_follow_the_terminal_and_come_from_the_tokens() {
+    use ratatui::style::Color;
+    use yai_cli::tui::palette::DARK;
+    use yai_cli::tui::theme::{Level, color};
+
+    let level = |vars: &[(&str, &str)]| {
+        Level::detect(|name| {
+            vars.iter()
+                .find(|(n, _)| *n == name)
+                .map(|(_, v)| (*v).to_owned())
+        })
+    };
+    assert_eq!(level(&[("COLORTERM", "truecolor")]), Level::TrueColor);
+    assert_eq!(level(&[("TERM", "xterm-256color")]), Level::Indexed);
+    assert_eq!(level(&[("TERM", "xterm")]), Level::Ansi);
+    assert_eq!(
+        level(&[("NO_COLOR", "1"), ("COLORTERM", "truecolor")]),
+        Level::None
+    );
+    assert_eq!(level(&[("NO_COLOR", ""), ("TERM", "xterm")]), Level::Ansi);
+    assert_eq!(level(&[("TERM", "dumb")]), Level::None);
+
+    let shade = DARK.accent_text;
+    let (r, g, b) = shade.rgb;
+    assert_eq!(color(Level::TrueColor, shade), Some(Color::Rgb(r, g, b)));
+    assert_eq!(
+        color(Level::Indexed, shade),
+        Some(Color::Indexed(shade.x256))
+    );
+    assert_eq!(color(Level::Ansi, shade), Some(Color::Indexed(shade.ansi)));
+    assert_eq!(color(Level::None, shade), None);
+}

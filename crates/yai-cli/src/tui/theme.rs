@@ -1,7 +1,64 @@
-//! What each part looks like. Only weight and emphasis until the colour tokens
-//! exist (task 02.3b): no literal colour anywhere in the TUI.
+//! What each part looks like. Colours come only from the generated palette
+//! (`design-system/tokens`); without colour, weight and emphasis carry the state.
 
-use ratatui::style::{Modifier, Style};
+use std::sync::OnceLock;
+
+use ratatui::style::{Color, Modifier, Style};
+
+use super::palette::{DARK, LIGHT, Palette, Shade};
+
+/// What the terminal can show (`docs/plano/13-design-system.md` §5.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Level {
+    TrueColor,
+    Indexed,
+    Ansi,
+    None,
+}
+
+impl Level {
+    pub fn detect(env: impl Fn(&str) -> Option<String>) -> Self {
+        let set = |name| env(name).filter(|value| !value.is_empty());
+        let term = set("TERM").unwrap_or_default();
+        if set("NO_COLOR").is_some() || term == "dumb" {
+            return Self::None;
+        }
+        let truecolor = matches!(set("COLORTERM"), Some(v) if v == "truecolor" || v == "24bit")
+                // Windows Terminal announces itself only this way.
+                || set("WT_SESSION").is_some();
+        if truecolor {
+            Self::TrueColor
+        } else if term.contains("256color") {
+            Self::Indexed
+        } else {
+            Self::Ansi
+        }
+    }
+}
+
+pub fn color(level: Level, shade: Shade) -> Option<Color> {
+    let (r, g, b) = shade.rgb;
+    match level {
+        Level::TrueColor => Some(Color::Rgb(r, g, b)),
+        Level::Indexed => Some(Color::Indexed(shade.x256)),
+        // The first sixteen follow the terminal's own colour theme.
+        Level::Ansi => Some(Color::Indexed(shade.ansi)),
+        Level::None => None,
+    }
+}
+
+/// Unset means no colour.
+static CHOSEN: OnceLock<(Level, &Palette)> = OnceLock::new();
+
+/// Once, at startup. `light` is the terminal's background.
+pub fn choose(level: Level, light: bool) {
+    let _ = CHOSEN.set((level, if light { &LIGHT } else { &DARK }));
+}
+
+fn painted(role: fn(&Palette) -> Shade) -> Option<Style> {
+    let (level, palette) = CHOSEN.get()?;
+    color(*level, role(palette)).map(|color| Style::new().fg(color))
+}
 
 pub fn strong() -> Style {
     Style::new().add_modifier(Modifier::BOLD)
@@ -12,23 +69,35 @@ pub fn emphasis() -> Style {
 }
 
 pub fn muted() -> Style {
-    Style::new().add_modifier(Modifier::DIM)
+    painted(|p| p.text_muted).unwrap_or_else(|| Style::new().add_modifier(Modifier::DIM))
+}
+
+pub fn accent() -> Style {
+    painted(|p| p.accent_text).unwrap_or_default()
 }
 
 pub fn heading() -> Style {
-    strong().add_modifier(Modifier::UNDERLINED)
+    accent().patch(strong().add_modifier(Modifier::UNDERLINED))
 }
 
 pub fn code() -> Style {
     Style::new()
 }
 
+pub fn inline_code() -> Style {
+    accent()
+}
+
+pub fn danger() -> Style {
+    painted(|p| p.status_danger).unwrap_or_else(strong)
+}
+
 /// A syntax scope, from the most specific rule that matches.
 pub fn syntax(scope: &str) -> Style {
     match scope {
         s if s.starts_with("comment") => muted(),
-        s if s.starts_with("keyword") || s.starts_with("storage") => strong(),
-        s if s.starts_with("string") => emphasis(),
+        s if s.starts_with("keyword") || s.starts_with("storage") => accent().patch(strong()),
+        s if s.starts_with("string") => painted(|p| p.status_success).unwrap_or_else(emphasis),
         _ => code(),
     }
 }

@@ -1,0 +1,11 @@
+{
+  "$description": "Cores da TUI em terminais de 16 cores: nomes ANSI, que respeitam o tema do próprio terminal. Provisório.",
+  "color": {
+    "text": { "muted": { "$value": "bright-black" } },
+    "accent": { "text": { "$value": "yellow" } },
+    "status": {
+      "success": { "$value": "green" },
+      "danger": { "$value": "red" }
+    }
+  }
+}

@@ -10,10 +10,12 @@ use crossterm::{execute, terminal};
 use futures_util::{FutureExt, StreamExt};
 use ratatui::backend::CrosstermBackend;
 use ratatui::{Terminal, TerminalOptions, Viewport};
+use terminal_colorsaurus::{QueryOptions, ThemeMode, theme_mode};
 use yai_core::{CoreClient, CoreError};
 use yai_protocol::{Language, SessionOpts, UserInput};
 
 use super::app::{Action, App};
+use super::theme::{self, Level};
 use super::view::{HEIGHT, draw, flush};
 
 /// Gives the terminal back however the program leaves, a panic included.
@@ -77,6 +79,13 @@ pub async fn run(
         .await
         .map_err(other)?;
     let mut events = client.events(id.clone());
+    // Asked before raw mode and the key reader, which would eat the answer.
+    let level = Level::detect(|name| std::env::var(name).ok());
+    // The library's own deadline: a late answer would be typed into the input.
+    // Unanswered means dark, the usual terminal.
+    let light =
+        level != Level::None && matches!(theme_mode(QueryOptions::default()), Ok(ThemeMode::Light));
+    theme::choose(level, light);
     let _raw = Raw::enter()?;
     let mut terminal = Terminal::with_options(
         CrosstermBackend::new(stdout()),

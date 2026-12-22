@@ -1,3 +1,6 @@
+[alias]
+xtask = "run -q -p yai-tokens --"
+
 # Where `cargo test -p yai-protocol` writes the TypeScript bindings.
 [env]
 TS_RS_EXPORT_DIR = { value = "apps/desktop/src/lib/protocol", relative = true }

@@ -2,7 +2,7 @@
 
 use ratatui::backend::Backend;
 use ratatui::layout::{Position, Rect};
-use ratatui::text::{Line, Text};
+use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Paragraph, Widget};
 use ratatui::{Frame, Terminal};
 use unicode_width::UnicodeWidthChar;
@@ -31,10 +31,15 @@ fn lines(block: &Block, app: &App, width: u16) -> Vec<Line<'static>> {
             lines
         }
         Block::Answer(text) => render(text, width),
-        Block::Note(text) => render(text, width)
-            .into_iter()
-            .map(|line| line.style(theme::muted()))
-            .collect(),
+        Block::Note(text) => {
+            let style = if text.starts_with('✗') {
+                theme::danger()
+            } else {
+                theme::muted()
+            };
+            let lines = render(text, width);
+            lines.into_iter().map(|line| line.style(style)).collect()
+        }
     };
     lines.push(Line::default());
     lines
@@ -104,7 +109,13 @@ pub fn draw(frame: &mut Frame, app: &App) {
         .enumerate()
         .skip(first)
         .take(shown)
-        .map(|(i, row)| Line::from(format!("{}{row}", if i == 0 { "› " } else { "  " })))
+        .map(|(i, row)| {
+            let prompt = if i == 0 { "› " } else { "  " };
+            Line::from(vec![
+                Span::styled(prompt, theme::accent()),
+                Span::raw(row.clone()),
+            ])
+        })
         .collect();
 
     // The end of the open text, right above the input.

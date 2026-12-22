@@ -3,6 +3,7 @@
 
 pub mod app;
 pub mod markdown;
+pub mod palette;
 pub mod plain;
 pub mod run;
 pub mod theme;
