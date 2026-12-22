@@ -102,3 +102,18 @@ No M com 16 GB: 10 s com o 0.8B e 54 s com o 9B; o padrão venceu nos dois (157 
 O uso de cada turno traz agora `cached` (tokens reaproveitados), `prompt_ms` e `output_ms`, no JSON do `exec` e no `/uso` (com tok/s de leitura e escrita). Conferido com o log do `llama-server` num turno de 3 pedidos: entrada 6.042, do cache 3.997, e os 2.045 restantes em 739 ms, igual à soma do log (1.956 + 54 + 35 tokens; 649 + 48 + 44 ms).
 
 **Não feito:** o Qwen3.5 no `llama-server` b13368 não informa a contagem de tokens de raciocínio; `reasoning` fica 0.
+
+## Antes e depois da etapa (10 tarefas, perfil P1)
+
+Qwen3.5-9B num M com 16 GB; perguntas de leitura e busca sobre este repositório; "antes" é o binário do commit `193406b`. As variantes rodaram intercaladas, tarefa a tarefa, porque rodadas separadas variaram mais com o calor da máquina do que entre si.
+
+| variante | certas | segundos | tokens de entrada | chamadas de ferramenta |
+|---|---|---|---|---|
+| antes da etapa | 10/10 | 396 | 79.532 | 22 |
+| atual | 10/10 | 445 | 152.073 | 18 |
+| atual, `YAI_REPO_MAP=0` | 10/10 | 342 | 82.540 | 21 |
+
+- A qualidade não mudou.
+- **O tempo piorou 12% nessas tarefas**, e a causa é o mapa do repositório: sem ele a etapa fica 14% mais rápida que antes. O mapa poupa chamadas (18 contra 21), mas é lido no primeiro pedido e relido no seguinte, porque o `llama-server` volta o cache até o começo da mensagem do usuário, onde o mapa está. Mudar o `--checkpoint-min-step` (0 e 256) não resolveu.
+- Caminho provável, ainda não testado: levar o mapa para antes da mensagem do usuário.
+- Memória não foi medida. O perfil P2 não foi testado (falta o modelo).
