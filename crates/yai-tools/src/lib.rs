@@ -7,6 +7,7 @@ mod command;
 mod confine;
 mod edit;
 mod find;
+mod proxy;
 mod read;
 mod sandbox;
 mod search;

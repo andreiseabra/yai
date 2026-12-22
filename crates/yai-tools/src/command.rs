@@ -353,6 +353,7 @@ fn shell(cmd: &str, isolation: Option<Wrapper>) -> CommandBuilder {
         ("/bin/sh", vec!["-c".to_owned(), script])
     };
     let isolated = isolation.is_some();
+    let proxy = isolation.as_ref().and_then(|wrapper| wrapper.proxy);
     let mut command = match isolation {
         Some(wrapper) => {
             let mut command = CommandBuilder::new(wrapper.program);
@@ -378,6 +379,14 @@ fn shell(cmd: &str, isolation: Option<Wrapper>) -> CommandBuilder {
         ] {
             command.env_remove(name);
         }
+    }
+    if let Some(port) = proxy {
+        let url = format!("http://127.0.0.1:{port}");
+        for name in ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"] {
+            command.env(name, &url);
+        }
+        command.env("NO_PROXY", "localhost,127.0.0.1,::1");
+        command.env("no_proxy", "localhost,127.0.0.1,::1");
     }
     // Nothing here can answer a pager or a prompt.
     for (name, value) in [

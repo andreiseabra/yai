@@ -99,15 +99,30 @@ pub(crate) struct Wrapper {
     /// Protected paths that did not exist: what a mount cannot cover is removed
     /// once the command is gone.
     pub created: Vec<PathBuf>,
+    /// The proxy the command must use: it reaches nothing else outside.
+    pub proxy: Option<u16>,
 }
+
+/// Only this machine is reachable: the proxy, and the servers a test starts.
+const NETWORK: &str = "(deny network*)\n\
+    (allow network-bind network-inbound (local ip \"localhost:*\"))\n\
+    (allow network-outbound (remote ip \"localhost:*\"))\n";
 
 /// `None` where there is no way to isolate here.
 pub(crate) fn wrapper(root: &Path, home: Option<&Path>, yai: Option<&Path>) -> Option<Wrapper> {
     if cfg!(target_os = "macos") {
+        // `YAI_NETWORK=open` leaves the network as it is.
+        let open = std::env::var("YAI_NETWORK").as_deref() == Ok("open");
+        let proxy = (!open).then(crate::proxy::port).flatten();
+        let mut text = profile(root, home, yai);
+        if !open {
+            text.push_str(NETWORK);
+        }
         return Some(Wrapper {
             program: "/usr/bin/sandbox-exec".into(),
-            args: vec!["-p".into(), profile(root, home, yai)],
+            args: vec!["-p".into(), text],
             created: Vec::new(),
+            proxy,
         });
     }
     if cfg!(target_os = "linux") {
@@ -115,6 +130,7 @@ pub(crate) fn wrapper(root: &Path, home: Option<&Path>, yai: Option<&Path>) -> O
             program: bubblewrap()?.to_owned(),
             args: mounts(root, home, yai),
             created: missing(root),
+            proxy: None,
         });
     }
     None
@@ -398,6 +414,13 @@ mod tests {
         let key = at(&home.join(".ssh/id_test"));
         assert!(!run(&profile, &format!("cat {key}")));
         assert!(run(&profile, &format!("cat {}", at(&root.join("main.rs")))));
+        // The network ends at this machine.
+        let closed = format!("{profile}{NETWORK}");
+        assert!(!run(&closed, "curl -sm 5 https://1.1.1.1 -o /dev/null"));
+        // A server of the command's own still answers it.
+        let local = "python3 -c 'import socket as s; a=s.socket(); a.bind((\"127.0.0.1\",0)); \
+            a.listen(); s.create_connection(a.getsockname()).close()'";
+        assert!(run(&closed, local));
         let _ = std::fs::remove_dir_all(&base);
     }
 }

@@ -22,10 +22,12 @@ Consequências: `git init` e `git clone` por cima da raiz do projeto falham, e `
 
 ## Limites conhecidos
 
-- **A rede está aberta** (o proxy é a tarefa 04.5).
+- **No Linux a rede ainda está aberta.** No macOS o comando só alcança a própria máquina e um proxy da Yai, que só abre HTTPS para os registros de pacotes (crates.io, npm, PyPI). O Go fica de fora porque o proxy dele busca em qualquer domínio. `YAI_ALLOW_DOMAINS=dominio.com,outro.com` acrescenta domínios; `YAI_NETWORK=open` abre a rede. A Yai ainda não pergunta sobre domínio novo. Serviços que já rodam na sua máquina (localhost) continuam alcançáveis.
 - **Windows ainda não tem isolamento** (04.4).
 - No Linux não há o Landlock como alternativa quando falta o `bwrap`, nem filtro seccomp.
 - No Linux, o `/tmp` e o `/run` do comando começam vazios e não persistem entre comandos; o que aparecer em `.git/hooks`, `.git/config` e afins durante o comando é apagado ao fim.
+- O proxy não vê dentro do HTTPS: um comando com um token próprio ainda pode **publicar** um pacote num registro liberado, e não há conferência de SNI.
+- No macOS, um servidor aberto por um comando pode ficar visível na rede local, e serviços do sistema (XPC) não foram testados como saída.
 - Os caches de Cargo e Go são graváveis: um comando malicioso pode envenenar compilações futuras.
 - Segredos guardados no Chaveiro podem ser pedidos ao serviço do sistema.
 - `core.hooksPath` apontando para uma pasta do projeto (como `.husky/`) continua gravável.
