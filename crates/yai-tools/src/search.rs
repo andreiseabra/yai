@@ -48,7 +48,7 @@ pub(crate) struct Grep {
 /// files are included, the `.git` folder is not, and links are not followed.
 /// Ignore files above `base` and the user's global one do not count: the same
 /// project must look the same on any machine.
-fn walk_from(
+pub(crate) fn walk_from(
     base: &Path,
     only: PathBuf,
     depth: Option<usize>,
@@ -272,7 +272,7 @@ pub(crate) fn grep(workspace: &Workspace, args: Grep) -> Result<String, ToolErro
 }
 
 /// The part of a long line around the first match.
-fn window(regex: &RegexMatcher, line: &str) -> String {
+pub(crate) fn window(regex: &RegexMatcher, line: &str) -> String {
     if line.chars().count() <= MAX_MATCH_CHARS {
         return line.to_owned();
     }

@@ -32,6 +32,7 @@ async-trait = "0.1.92"
 yai-core = { version = "0.1.0", path = "../yai-core" }
 yai-protocol = { version = "0.1.0", path = "../yai-protocol" }
 yai-runtime = { version = "0.1.0", path = "../yai-runtime" }
+yai-tools = { version = "0.1.0", path = "../yai-tools" }
 
 [dev-dependencies]
 tokio = { version = "1.55.0", features = ["macros", "rt-multi-thread", "io-util", "time"] }

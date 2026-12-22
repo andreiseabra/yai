@@ -11,7 +11,7 @@ use futures_util::StreamExt;
 use futures_util::stream::{self, BoxStream};
 use http_body_util::{BodyExt, Full};
 use hyper::body::Bytes;
-use hyper::{Method, Request, header};
+use hyper::{Method, Request, StatusCode, header};
 use hyper_util::rt::TokioIo;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -180,6 +180,46 @@ impl Remote {
         body: Vec<u8>,
         with_token: bool,
     ) -> Result<Bytes, CoreError> {
+        let (status, bytes) = self.send_one(method, path, body, with_token).await?;
+        if status.is_success() {
+            return Ok(bytes);
+        }
+        Err(match serde_json::from_slice(&bytes) {
+            Ok(refusal) => error_of(refusal),
+            Err(_) => CoreError::Remote(format!("the server answered {status}")),
+        })
+    }
+
+    /// A call to the file routes (`/api/fs`), keeping the server's own code for
+    /// a refusal: the editor tells a conflict from a binary file by it.
+    pub async fn fs<T: DeserializeOwned>(
+        &self,
+        route: &str,
+        body: &impl Serialize,
+    ) -> Result<T, ApiError> {
+        let failed = |message: String| ApiError {
+            code: "unavailable".into(),
+            message,
+        };
+        let body = serde_json::to_vec(body).map_err(|e| failed(e.to_string()))?;
+        let (status, bytes) = self
+            .send_one(Method::POST, format!("/api/fs/{route}"), body, true)
+            .await
+            .map_err(|e| failed(e.to_string()))?;
+        if status.is_success() {
+            return serde_json::from_slice(&bytes).map_err(|e| failed(e.to_string()));
+        }
+        Err(serde_json::from_slice(&bytes)
+            .unwrap_or_else(|_| failed(format!("the server answered {status}"))))
+    }
+
+    async fn send_one(
+        &self,
+        method: Method,
+        path: String,
+        body: Vec<u8>,
+        with_token: bool,
+    ) -> Result<(StatusCode, Bytes), CoreError> {
         let stream = TcpStream::connect(self.addr).await.map_err(lost)?;
         let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
             .await
@@ -203,14 +243,7 @@ impl Remote {
         let response = sender.send_request(request).await.map_err(lost)?;
         let status = response.status();
         let bytes = response.into_body().collect().await.map_err(lost)?;
-        let bytes = bytes.to_bytes();
-        if status.is_success() {
-            return Ok(bytes);
-        }
-        Err(match serde_json::from_slice(&bytes) {
-            Ok(refusal) => error_of(refusal),
-            Err(_) => CoreError::Remote(format!("the server answered {status}")),
-        })
+        Ok((status, bytes.to_bytes()))
     }
 
     async fn get<T: DeserializeOwned>(&self, path: String) -> Result<T, CoreError> {

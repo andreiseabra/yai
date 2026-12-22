@@ -17,6 +17,7 @@
     nested = false,
     lang = "pt-BR",
     onopen,
+    ontoggle,
   }: {
     nodes: Node[];
     current?: string;
@@ -25,6 +26,8 @@
     nested?: boolean;
     lang?: Lang;
     onopen?: (id: string) => void;
+    /** A folder was opened or closed, for one whose children are read then. */
+    ontoggle?: (id: string, open: boolean) => void;
   } = $props();
 </script>
 
@@ -32,14 +35,17 @@
   {#each nodes as node (node.id)}
     <li>
       {#if node.children}
-        <details open={open.includes(node.id)}>
+        <details
+          open={open.includes(node.id)}
+          ontoggle={(event) => ontoggle?.(node.id, event.currentTarget.open)}
+        >
           <summary class="tree-row">
             <span class="tree-chevron"><Icon name="chevron-down" size="sm" /></span>
             <FileIcon name={folderIcon(node.name, false)} kind="when-closed" />
             <FileIcon name={folderIcon(node.name, true)} kind="when-open" />
             {node.name}
           </summary>
-          <Self nodes={node.children} {current} {open} {lang} {onopen} nested />
+          <Self nodes={node.children} {current} {open} {lang} {onopen} {ontoggle} nested />
         </details>
       {:else}
         <button

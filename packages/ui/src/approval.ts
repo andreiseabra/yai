@@ -6,7 +6,7 @@ export function isShortcut(event: KeyboardEvent): boolean {
 }
 
 /** Control, zero-width and direction characters can make the screen differ from what runs. */
-const DISGUISE = /[\u0000-\u0008\u000b-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g;
+const DISGUISE = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g;
 
 export function visible(text: string): string {
   return text.replace(DISGUISE, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));

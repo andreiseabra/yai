@@ -2,10 +2,39 @@
   import { invoke } from "@tauri-apps/api/core";
   import Home from "../../../packages/ui/preview/Home.svelte";
   import Badge from "../../../packages/ui/src/components/Badge.svelte";
+  import { Editor } from "../../../packages/ui/src/editor/controller.svelte";
+  import { files } from "./files";
   import { indicator, type ServerStatus } from "./server";
 
   let server = $state<ServerStatus>({ state: "starting", lang: "pt-BR" });
   const shown = $derived(indicator(server));
+  const editor = new Editor(files);
+  const unsaved = $derived(editor.dirty);
+
+  $effect.pre(() => {
+    editor.lang = server.lang;
+  });
+
+  // The Rust side asks before closing a window that would lose changes.
+  $effect(() => {
+    void invoke("set_unsaved", { unsaved });
+  });
+
+  /** A reload of the page would lose what is not saved. */
+  function keydown(event: KeyboardEvent) {
+    const reload = event.key === "F5" || ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "r");
+    if (reload) event.preventDefault();
+  }
+
+  /** The webview's own menu offers Reload: only where text is typed does it show. */
+  function contextmenu(event: MouseEvent) {
+    const typing = (event.target as Element | null)?.closest?.(".cm-content, input, textarea");
+    if (!typing) event.preventDefault();
+  }
+
+  function beforeunload(event: BeforeUnloadEvent) {
+    if (editor.dirty) event.preventDefault();
+  }
 
   $effect(() => {
     let timer: ReturnType<typeof setTimeout>;
@@ -31,7 +60,9 @@
   });
 </script>
 
-<Home live lang={server.lang}>
+<svelte:window onkeydown={keydown} oncontextmenu={contextmenu} onbeforeunload={beforeunload} />
+
+<Home live lang={server.lang} {editor}>
   {#snippet status()}
     <span role="status" title={shown.detail}><Badge label={shown.label} tone={shown.tone} /></span>
   {/snippet}

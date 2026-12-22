@@ -10,7 +10,11 @@
   import Titlebar from "../src/components/Titlebar.svelte";
   import { panelCovers, sidebarFits } from "../src/layout";
   import { emptyPanel } from "../src/panel";
+  import EditorDialogs from "../src/components/EditorDialogs.svelte";
+  import EmptyState from "../src/components/EmptyState.svelte";
+  import type { Editor } from "../src/editor/controller.svelte";
   import EditorPanel from "./EditorPanel.svelte";
+  import { sampleEditor } from "./sample";
 
   import type { Snippet } from "svelte";
   import { type Lang, messages } from "../src/i18n";
@@ -19,7 +23,8 @@
     live = false,
     lang = "pt-BR",
     status,
-  }: { live?: boolean; lang?: Lang; status?: Snippet } = $props();
+    editor = sampleEditor(),
+  }: { live?: boolean; lang?: Lang; status?: Snippet; editor?: Editor } = $props();
   const t = $derived(messages[lang]);
   const hour = new Date().getHours();
   const greeting = $derived(
@@ -73,10 +78,12 @@
   {#if panel.tabs.length || open}
     <!-- Hidden rather than removed: closing the panel keeps its tabs. -->
     <div class="panel-slot" hidden={!open}>
-      <RightPanel bind:panel bind:share bind:expanded>
+      <RightPanel bind:panel bind:share bind:expanded {lang} soon={live ? ["browser", "terminal"] : []}>
         {#snippet content(kind)}
           {#if kind === "editor"}
-            <EditorPanel />
+            <EditorPanel {editor} {lang} {live} />
+          {:else if live}
+            <EmptyState title={t.nothingYet} />
           {:else if kind === "browser"}
             <BrowserPanel />
           {:else}
@@ -87,3 +94,4 @@
     </div>
   {/if}
 </div>
+<EditorDialogs {editor} {lang} />

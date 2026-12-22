@@ -49,6 +49,34 @@ pub fn of_health(health: Health) -> (State, Option<String>) {
     }
 }
 
+/// What the app's native dialogs and menu say.
+pub struct Words {
+    pub open_folder: &'static str,
+    pub unsaved: &'static str,
+    pub discard: &'static str,
+    pub cancel: &'static str,
+    pub quit: &'static str,
+}
+
+pub fn words(language: Language) -> Words {
+    match language {
+        Language::PtBr => Words {
+            open_folder: "Abrir pasta",
+            unsaved: "Há alterações não salvas no editor. Sair e descartá-las?",
+            discard: "Descartar e sair",
+            cancel: "Cancelar",
+            quit: "Sair do Yai",
+        },
+        Language::En => Words {
+            open_folder: "Open folder",
+            unsaved: "The editor has unsaved changes. Quit and discard them?",
+            discard: "Discard and quit",
+            cancel: "Cancel",
+            quit: "Quit Yai",
+        },
+    }
+}
+
 /// Whether the app's window may go to this address: its own pages only. `dev`
 /// adds the development server; `windows` says the system is Windows. `port` is
 /// absent when it is the scheme's own.

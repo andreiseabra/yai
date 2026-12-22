@@ -6,6 +6,7 @@ mod checkpoint;
 mod command;
 mod confine;
 mod edit;
+mod files;
 mod find;
 mod proxy;
 mod read;
@@ -16,6 +17,7 @@ mod syntax;
 pub use checkpoint::Checkpoint;
 pub use command::environment;
 pub use confine::{is_private_path, is_protected_path};
+pub use files::{FileError, Folder, MAX_EDIT_BYTES};
 pub use sandbox::available as sandbox_available;
 
 use std::collections::HashMap;

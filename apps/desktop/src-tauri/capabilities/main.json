@@ -1,6 +1,15 @@
 {
   "identifier": "main",
-  "description": "The main window may ask how the server is, and nothing else.",
+  "description": "The main window may ask how the server is and use the files of a folder the user picked in a native dialog. It cannot name a folder to open.",
   "windows": ["main"],
-  "permissions": ["allow-server-status"]
+  "permissions": [
+    "allow-server-status",
+    "allow-open-folder",
+    "allow-fs-list",
+    "allow-fs-read",
+    "allow-fs-write",
+    "allow-fs-search",
+    "allow-fs-close",
+    "allow-set-unsaved"
+  ]
 }

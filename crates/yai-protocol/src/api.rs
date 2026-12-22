@@ -46,7 +46,64 @@ macro_rules! bodies {
     )*};
 }
 
+/// The line endings of a file; the text sent to a client always uses `\n`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum LineEnding {
+    Lf,
+    Crlf,
+    Cr,
+    Mixed,
+}
+
 bodies! {
+    /// A folder to edit files in, as an absolute path.
+    FsOpenRequest { path: String }
+    FsOpened {
+        workspace: u32,
+        /// The folder's own name.
+        name: String,
+    }
+    /// `dir` is relative to the folder, with `/`; empty for the folder itself.
+    FsListRequest { workspace: u32, dir: String }
+    FsEntry { name: String, path: String, dir: bool }
+    FsListing { entries: Vec<FsEntry>, truncated: bool }
+    FsReadRequest { workspace: u32, path: String }
+    FsFile {
+        path: String,
+        /// Without the byte order mark, with `\n` as the only line break.
+        text: String,
+        /// Changes with the bytes on disk; a write has to show it.
+        version: String,
+        line_ending: LineEnding,
+        bom: bool,
+    }
+    /// The server keeps the file's byte order mark and line endings. Without a
+    /// `version` the file is recreated: only when it is gone or is no longer
+    /// text, with `line_ending` and `bom` as it had them.
+    FsWriteRequest {
+        workspace: u32,
+        path: String,
+        text: String,
+        version: Option<String>,
+        line_ending: LineEnding,
+        bom: bool,
+    }
+    /// The folder is no longer needed.
+    FsCloseRequest { workspace: u32 }
+    FsClosed {}
+    FsWritten { version: String }
+    /// Plain text, ignoring case.
+    FsSearchRequest { workspace: u32, query: String }
+    FsMatch {
+        path: String,
+        line: u32,
+        /// From 1, in UTF-16 units, as the editor counts.
+        column: u32,
+        text: String,
+    }
+    FsSearchResult { matches: Vec<FsMatch>, truncated: bool }
     /// The session that was started or resumed.
     SessionRef { id: SessionId }
     ApprovalResponse { request_id: ApprovalId, decision: Decision }

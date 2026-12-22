@@ -36,7 +36,7 @@
     <div class="titlebar-group">
       {@render status?.()}
       <IconButton label={name(t.tasks)} disabled={soon} icon="list-todo" />
-      <IconButton label={name(t.rightPanel)} disabled={soon} icon="panel-right" pressed={panel} onclick={onpanel} />
+      <IconButton label={onpanel ? t.rightPanel : name(t.rightPanel)} disabled={soon && !onpanel} icon="panel-right" pressed={panel} onclick={onpanel} />
     </div>
   </div>
 </header>

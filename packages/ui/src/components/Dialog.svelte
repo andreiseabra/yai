@@ -9,27 +9,38 @@
     close,
     open = $bindable(false),
     children,
+    focusClose = false,
   }: {
-    trigger: string;
+    /** Absent when the dialog is opened by the program. */
+    trigger?: string;
     title: string;
     description?: string;
     close: string;
     open?: boolean;
     children?: Snippet;
+    /** The focus starts on the button that changes nothing. */
+    focusClose?: boolean;
   } = $props();
+  let closer = $state<HTMLElement | null>(null);
+
+  function focus(event: Event) {
+    if (!focusClose) return;
+    event.preventDefault();
+    closer?.focus();
+  }
 </script>
 
 <Dialog.Root bind:open>
-  <Dialog.Trigger class="button button-secondary">{trigger}</Dialog.Trigger>
+  {#if trigger}<Dialog.Trigger class="button button-secondary">{trigger}</Dialog.Trigger>{/if}
   <Dialog.Portal>
     <Dialog.Overlay class="overlay" />
-    <Dialog.Content class="dialog">
+    <Dialog.Content class="dialog" onOpenAutoFocus={focus}>
       <Dialog.Title class="dialog-title">{title}</Dialog.Title>
       {#if description}
         <Dialog.Description class="muted">{description}</Dialog.Description>
       {/if}
       {@render children?.()}
-      <Dialog.Close class="button button-secondary dialog-close">{close}</Dialog.Close>
+      <Dialog.Close class="button button-secondary dialog-close" bind:ref={closer}>{close}</Dialog.Close>
     </Dialog.Content>
   </Dialog.Portal>
 </Dialog.Root>

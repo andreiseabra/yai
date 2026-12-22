@@ -16,6 +16,11 @@ O que o wireframe e `docs/plano/14` não definem. Até a definição, vale o pro
 - **Estados não desenhados**: vazio, carregando, erro, desabilitado.
 - **Tema claro**: o wireframe é só escuro; o claro segue o mapa de `14` §1.4, com
   `brand.800` e `green.800` para manter 4,5:1 sobre as superfícies.
-- **Cores provisórias**: erro e sucesso; faltam as de modo do agente, diff e sintaxe.
+- **Cores provisórias**: erro e sucesso; faltam as de modo do agente, diff e sintaxe. O editor
+  realça o código com os tokens que já existem (destaque, sucesso, apagado), até haver os de sintaxe.
+- **Sair pelo Dock, encerrar sessão ou desligar (macOS)**: não perguntam pelas alterações não salvas:
+  o Tauri não entrega esse pedido ao app. O Cmd+Q e o item Sair do menu perguntam.
+- **Editor**: a busca na pasta, a tela sem pasta aberta e as perguntas de alterações não salvas
+  não foram desenhadas.
 - **Movimento, sombras**: sem tokens ainda.
 - **Janela estreita**: abaixo de ~700 px falta decidir se a barra lateral recolhe sozinha.

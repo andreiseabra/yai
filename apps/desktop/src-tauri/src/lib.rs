@@ -2,12 +2,16 @@
 //! refuses requests from a browser, and the token stays out of the webview.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use tauri::{Manager, RunEvent, Runtime, plugin::TauriPlugin};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use tauri::{Manager, RunEvent, Runtime, WindowEvent, plugin::TauriPlugin};
 use tokio::sync::Mutex;
 use yai_core::config::Config;
-use yai_protocol::Language;
-use yai_server::app::{ServerStatus, State, of_health, own_page};
+use yai_protocol::*;
+use yai_server::app::{ServerStatus, State, of_health, own_page, words};
+use yai_server::client::Remote;
 use yai_server::host::{Hosted, default_home, server_beside};
 
 /// The server, once it is up. The lock is held while it starts, so that
@@ -15,6 +19,10 @@ use yai_server::host::{Hosted, default_home, server_beside};
 struct Server {
     host: Mutex<Option<Result<Hosted, String>>>,
     language: Language,
+    /// The editor holds changes that leaving would lose.
+    unsaved: AtomicBool,
+    /// The question about them is on screen.
+    asking: AtomicBool,
 }
 
 #[tauri::command]
@@ -36,6 +44,174 @@ async fn server_status(server: tauri::State<'_, Server>) -> Result<ServerStatus,
             Err(why) => say(State::Lost, Some(why)),
         },
     }
+}
+
+/// The server, after it proved again that it has the token.
+async fn remote(server: &Server) -> Result<Remote, ApiError> {
+    let unavailable = |message: String| ApiError {
+        code: "unavailable".into(),
+        message,
+    };
+    let mut host = server.host.lock().await;
+    match host.as_mut() {
+        Some(Ok(hosted)) => {
+            hosted.health().await.map_err(unavailable)?;
+            hosted
+                .remote()
+                .ok_or_else(|| unavailable("the server stopped".into()))
+        }
+        Some(Err(error)) => Err(unavailable(error.clone())),
+        None => Err(unavailable("the server is starting".into())),
+    }
+}
+
+async fn files<T: DeserializeOwned>(
+    server: &Server,
+    route: &str,
+    body: &impl Serialize,
+) -> Result<T, ApiError> {
+    remote(server).await?.fs(route, body).await
+}
+
+/// The folder is chosen here, in the system's dialog: the webview cannot name one.
+#[tauri::command]
+async fn open_folder(
+    window: tauri::Window,
+    server: tauri::State<'_, Server>,
+) -> Result<Option<FsOpened>, ApiError> {
+    let picked = rfd::AsyncFileDialog::new()
+        .set_title(words(server.language).open_folder)
+        .set_parent(&window)
+        .pick_folder()
+        .await;
+    let Some(picked) = picked else {
+        return Ok(None);
+    };
+    let Some(path) = picked.path().to_str().map(str::to_owned) else {
+        return Err(ApiError {
+            code: "bad_request".into(),
+            message: "the folder's name is not Unicode".into(),
+        });
+    };
+    let opened = files(&server, "open", &FsOpenRequest { path }).await?;
+    Ok(Some(opened))
+}
+
+#[tauri::command]
+async fn fs_list(
+    server: tauri::State<'_, Server>,
+    request: FsListRequest,
+) -> Result<FsListing, ApiError> {
+    files(&server, "list", &request).await
+}
+
+#[tauri::command]
+async fn fs_read(
+    server: tauri::State<'_, Server>,
+    request: FsReadRequest,
+) -> Result<FsFile, ApiError> {
+    files(&server, "read", &request).await
+}
+
+#[tauri::command]
+async fn fs_write(
+    server: tauri::State<'_, Server>,
+    request: FsWriteRequest,
+) -> Result<FsWritten, ApiError> {
+    files(&server, "write", &request).await
+}
+
+#[tauri::command]
+async fn fs_search(
+    server: tauri::State<'_, Server>,
+    request: FsSearchRequest,
+) -> Result<FsSearchResult, ApiError> {
+    files(&server, "search", &request).await
+}
+
+#[tauri::command]
+async fn fs_close(
+    server: tauri::State<'_, Server>,
+    request: FsCloseRequest,
+) -> Result<FsClosed, ApiError> {
+    files(&server, "close", &request).await
+}
+
+#[tauri::command]
+fn set_unsaved(server: tauri::State<'_, Server>, unsaved: bool) {
+    server.unsaved.store(unsaved, Ordering::SeqCst);
+}
+
+/// Asks before a window with unsaved changes goes.
+fn ask_before_closing<R: Runtime>(window: &tauri::Window<R>, event: &WindowEvent) {
+    let WindowEvent::CloseRequested { api, .. } = event else {
+        return;
+    };
+    let server = window.state::<Server>();
+    if !server.unsaved.load(Ordering::SeqCst) {
+        return;
+    }
+    api.prevent_close();
+    if server.asking.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let words = words(server.language);
+    let dialog = rfd::AsyncMessageDialog::new()
+        .set_title("Yai")
+        .set_description(words.unsaved)
+        .set_level(rfd::MessageLevel::Warning)
+        .set_buttons(rfd::MessageButtons::OkCancelCustom(
+            words.discard.into(),
+            words.cancel.into(),
+        ))
+        .set_parent(window);
+    let window = window.clone();
+    tauri::async_runtime::spawn(async move {
+        let answer = dialog.show().await;
+        let server = window.state::<Server>();
+        server.asking.store(false, Ordering::SeqCst);
+        let discard = match answer {
+            rfd::MessageDialogResult::Custom(chosen) => chosen == words.discard,
+            answer => answer == rfd::MessageDialogResult::Ok,
+        };
+        if discard {
+            server.unsaved.store(false, Ordering::SeqCst);
+            if let Err(error) = window.destroy() {
+                eprintln!("could not close the window: {error}");
+            }
+        }
+    });
+}
+
+/// The system's Quit ends the process without asking the window: ours closes the
+/// window, which asks. (Quitting from the Dock still does not ask.)
+#[cfg(target_os = "macos")]
+fn quit_through_the_window(app: &tauri::App, language: Language) -> tauri::Result<()> {
+    use tauri::menu::{Menu, MenuItem, MenuItemKind};
+    const QUIT: &str = "quit-asking";
+    let menu = Menu::default(app.handle())?;
+    if let Some(MenuItemKind::Submenu(first)) = menu.items()?.first() {
+        // The last one is the system's Quit.
+        if let Some(last) = first.items()?.len().checked_sub(1) {
+            first.remove_at(last)?;
+        }
+        let quit = words(language).quit;
+        first.append(&MenuItem::with_id(app, QUIT, quit, true, Some("Cmd+Q"))?)?;
+    }
+    app.set_menu(menu)?;
+    app.on_menu_event(|app, event| {
+        if event.id() == QUIT {
+            match app.get_webview_window("main") {
+                Some(window) => {
+                    if let Err(error) = window.close() {
+                        eprintln!("could not close the window: {error}");
+                    }
+                }
+                None => app.exit(0),
+            }
+        }
+    });
+    Ok(())
 }
 
 fn stay_put<R: Runtime>() -> TauriPlugin<R> {
@@ -72,9 +248,23 @@ pub fn run() -> tauri::Result<()> {
         .manage(Server {
             host: Mutex::new(None),
             language,
+            unsaved: AtomicBool::new(false),
+            asking: AtomicBool::new(false),
         })
-        .invoke_handler(tauri::generate_handler![server_status])
+        .on_window_event(ask_before_closing)
+        .invoke_handler(tauri::generate_handler![
+            server_status,
+            open_folder,
+            fs_list,
+            fs_read,
+            fs_write,
+            fs_search,
+            fs_close,
+            set_unsaved
+        ])
         .setup(move |app| {
+            #[cfg(target_os = "macos")]
+            quit_through_the_window(app, language)?;
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let server = handle.state::<Server>();

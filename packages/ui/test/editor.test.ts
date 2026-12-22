@@ -47,7 +47,7 @@ describe("editor tab", () => {
   const body = render(Editor).body;
 
   it("has the explorer, the tabs, the bottom panel and the status bar", () => {
-    for (const part of ["Explorador", "Terminal", "Problemas", 'class="tabbar', 'class="statusbar', 'class="code-lines']) {
+    for (const part of ["Explorador", "Terminal", "Problemas", 'class="tabbar', 'class="statusbar', 'class="code-editor"']) {
       expect(body, part).toContain(part);
     }
   });

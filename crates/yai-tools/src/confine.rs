@@ -21,6 +21,9 @@ pub(crate) const PRIVATE: &[&str] = &[
     ".ssh",
     ".gnupg",
     ".password-store",
+    ".aws",
+    ".netrc",
+    ".config/gh",
     ".yai/credentials",
     ".yai/server-auth",
     ".yai/trusted.json",
@@ -189,7 +192,7 @@ fn is_linked_to_protected(root: &Path, real: &Path) -> bool {
 
 /// The real location of `path`, which may not exist yet: links and `..` are
 /// followed in the part that does. `None` when that cannot be known.
-fn real(path: &Path) -> Option<PathBuf> {
+pub(crate) fn real(path: &Path) -> Option<PathBuf> {
     let mut existing = path;
     let mut missing = Vec::new();
     loop {
@@ -328,6 +331,9 @@ mod tests {
             ".SSH/config",
             ".yai/credentials",
             ".yai/checkpoints",
+            ".aws/credentials",
+            ".netrc",
+            ".config/gh/hosts.yml",
             ".mozilla/x",
             "Library/Keychains/a",
         ] {

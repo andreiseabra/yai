@@ -728,3 +728,97 @@ async fn leaving_stops_what_a_turn_left_in_the_background() {
     drop(core);
     let _ = fs::remove_dir_all(&base);
 }
+
+#[tokio::test]
+async fn files_are_opened_listed_read_saved_and_searched() {
+    let case = Case::new("files", vec![]).await;
+    fs::write(case.root.join("a.rs"), "fn a() {}\r\n").expect("write");
+    let client = case.client().await;
+    let path = case.root.display().to_string();
+    let opened: FsOpened = client
+        .fs("open", &FsOpenRequest { path })
+        .await
+        .expect("open");
+    let workspace = opened.workspace;
+    assert_eq!(opened.name, "project");
+    let listing: FsListing = client
+        .fs(
+            "list",
+            &FsListRequest {
+                workspace,
+                dir: String::new(),
+            },
+        )
+        .await
+        .expect("list");
+    assert_eq!(listing.entries.len(), 1);
+    let read = FsReadRequest {
+        workspace,
+        path: "a.rs".into(),
+    };
+    let file: FsFile = client.fs("read", &read).await.expect("read");
+    assert_eq!(
+        (file.text.as_str(), file.line_ending),
+        ("fn a() {}\n", LineEnding::Crlf)
+    );
+    // Larger than what the other routes take.
+    let text = "x\n".repeat(400 * 1024);
+    let mut save = FsWriteRequest {
+        workspace,
+        path: "a.rs".into(),
+        text,
+        version: Some(file.version),
+        line_ending: file.line_ending,
+        bom: file.bom,
+    };
+    let _: FsWritten = client.fs("write", &save).await.expect("write");
+    save.text = "y".into();
+    let stale = client.fs::<FsWritten>("write", &save).await;
+    assert_eq!(stale.expect_err("conflict").code, "conflict");
+    let found: FsSearchResult = client
+        .fs(
+            "search",
+            &FsSearchRequest {
+                workspace,
+                query: "x".into(),
+            },
+        )
+        .await
+        .expect("search");
+    assert!(found.truncated);
+    fs::remove_file(case.root.join("a.rs")).expect("remove");
+    save.version = None;
+    let _: FsWritten = client.fs("write", &save).await.expect("recreate");
+    assert_eq!(fs::read(case.root.join("a.rs")).expect("read"), b"y");
+    let _: FsClosed = client
+        .fs("close", &FsCloseRequest { workspace })
+        .await
+        .expect("close");
+    let closed = client.fs::<FsFile>("read", &read).await;
+    assert_eq!(closed.expect_err("closed").code, "unknown_workspace");
+    let unknown = FsReadRequest {
+        workspace: 99,
+        path: "a.rs".into(),
+    };
+    let refused = client.fs::<FsFile>("read", &unknown).await;
+    assert_eq!(refused.expect_err("unknown").code, "unknown_workspace");
+    let token = FsOpenRequest {
+        path: case.home.join("server-auth").display().to_string(),
+    };
+    let refused = client.fs::<FsOpened>("open", &token).await;
+    assert_eq!(refused.expect_err("private").code, "private");
+}
+
+#[tokio::test]
+async fn file_routes_need_the_token() {
+    let case = Case::new("files-token", vec![]).await;
+    let mut stream = TcpStream::connect(case.addr).await.expect("connect");
+    let request = format!(
+        "POST /api/fs/open HTTP/1.1\r\nHost: {}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        case.addr
+    );
+    stream.write_all(request.as_bytes()).await.expect("send");
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).await.expect("answer");
+    assert!(answer.starts_with("HTTP/1.1 401"), "{answer}");
+}

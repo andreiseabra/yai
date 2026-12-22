@@ -1,6 +1,6 @@
 import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
-import { approvalChoice, command, isShortcut } from "../src/approval";
+import { approvalChoice, command, isShortcut, visible } from "../src/approval";
 import ApprovalCard from "../src/components/ApprovalCard.svelte";
 import DiffView from "../src/components/DiffView.svelte";
 import QuestionCard from "../src/components/QuestionCard.svelte";
@@ -152,5 +152,11 @@ describe("tool call", () => {
       props: { call, result: { call_id: "c", content: "não existe", is_error: true } },
     }).body;
     expect(body.indexOf("Erro")).toBeLessThan(body.indexOf("</summary>"));
+  });
+});
+
+describe("disguised names", () => {
+  it("shows direction and control characters as escapes", () => {
+    expect(visible("a\u202egpj.exe\u061c\u0085")).toBe("a\\u202egpj.exe\\u061c\\u0085");
   });
 });

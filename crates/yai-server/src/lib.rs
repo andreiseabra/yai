@@ -86,7 +86,14 @@ impl Server {
         let file = token.write(home, addr.port()).map_err(ServerError::Token)?;
         let asked_to_stop = Arc::new(Notify::new());
         let stop = stoppable.then(|| asked_to_stop.clone());
-        let router = routes::router(core.clone(), token, addr.port(), folders(home), stop);
+        let router = routes::router(
+            core.clone(),
+            token,
+            addr.port(),
+            folders(home),
+            home.to_owned(),
+            stop,
+        );
         Ok(Self {
             core,
             listener,

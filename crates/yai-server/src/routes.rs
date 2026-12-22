@@ -19,6 +19,7 @@ use futures_util::stream::BoxStream;
 use yai_core::{Core, CoreClient, CoreError, InProcess, SessionError};
 use yai_protocol::*;
 use yai_runtime::profiles::Catalog;
+use yai_tools::{FileError, Folder};
 
 use crate::token::{Token, well_formed};
 
@@ -29,6 +30,10 @@ const HANDSHAKE: &str = "/api/handshake";
 const BODY: usize = 256 * 1024;
 /// A message may carry the 10 MB of standard input, escaped.
 const MESSAGE_BODY: usize = 24 * 1024 * 1024;
+/// A file of the editor's largest size, escaped.
+const FILE_BODY: usize = 32 * 1024 * 1024;
+/// Folders kept open at once; opening one more forgets the oldest.
+const OPEN_FOLDERS: usize = 8;
 /// Clients only listen on the event stream.
 const FROM_CLIENT: usize = 4 * 1024;
 
@@ -41,17 +46,28 @@ struct App {
     /// Replaced by their short names in what goes to clients.
     folders: Vec<(PathBuf, &'static str)>,
     requests: AtomicU64,
+    /// Folders open in the editor, the oldest first.
+    opened: Mutex<Opened>,
+    /// Yai's own folder.
+    home: PathBuf,
     /// Event streams open for each session.
     watching: Mutex<HashMap<SessionId, usize>>,
 }
 
 type Shared = Arc<App>;
 
+#[derive(Default)]
+struct Opened {
+    last: u32,
+    folders: Vec<(u32, Arc<Folder>)>,
+}
+
 pub(crate) fn router(
     core: Core,
     token: Token,
     port: u16,
     folders: Vec<(PathBuf, &'static str)>,
+    home: PathBuf,
     stop: Option<Arc<tokio::sync::Notify>>,
 ) -> Router {
     let app = Arc::new(App {
@@ -62,8 +78,20 @@ pub(crate) fn router(
         hosts: [format!("127.0.0.1:{port}"), format!("localhost:{port}")],
         folders,
         requests: AtomicU64::new(0),
+        opened: Mutex::default(),
+        home,
         watching: Mutex::default(),
     });
+    let fs = Router::new()
+        .route("/open", post(fs_open))
+        .route("/list", post(fs_list))
+        .route("/read", post(fs_read))
+        .route(
+            "/write",
+            post(fs_write).layer(DefaultBodyLimit::max(FILE_BODY)),
+        )
+        .route("/search", post(fs_search))
+        .route("/close", post(fs_close));
     let session = Router::new()
         .route("/resume", post(resume))
         .route(
@@ -89,7 +117,8 @@ pub(crate) fn router(
         .route(HANDSHAKE, get(handshake))
         .route("/api/health", get(health))
         .route("/api/sessions", get(sessions).post(start))
-        .nest("/api/sessions/{id}", session);
+        .nest("/api/sessions/{id}", session)
+        .nest("/api/fs", fs);
     // Only a server left in the background can be ended from outside.
     let routes = match stop {
         Some(stop) => routes.route(
@@ -544,4 +573,109 @@ async fn rewind(
 
 async fn interrupt(State(app): State<Shared>, Path(id): Path<String>) -> Response {
     app.done(app.client.interrupt(SessionId(id)).await)
+}
+
+/// The answer to a refused file operation.
+fn refused_file(app: &App, error: FileError) -> Response {
+    let status = match error.code {
+        "not_found" | "unknown_workspace" => StatusCode::NOT_FOUND,
+        "conflict" => StatusCode::CONFLICT,
+        "too_large" => StatusCode::PAYLOAD_TOO_LARGE,
+        "outside" | "private" | "protected" | "read_only" => StatusCode::FORBIDDEN,
+        "bad_request" => StatusCode::BAD_REQUEST,
+        "io" => StatusCode::INTERNAL_SERVER_ERROR,
+        _ => StatusCode::UNPROCESSABLE_ENTITY,
+    };
+    refuse(status, error.code, app.redact(&error.message))
+}
+
+/// Disks may be slow and trees large: all of it runs off the async threads.
+async fn blocking<T: serde::Serialize + Send + 'static>(
+    app: &App,
+    work: impl FnOnce() -> Result<T, FileError> + Send + 'static,
+) -> Response {
+    match tokio::task::spawn_blocking(work).await {
+        Ok(Ok(value)) => Json(value).into_response(),
+        Ok(Err(error)) => refused_file(app, error),
+        Err(error) => {
+            tracing::error!(%error, "file request failed");
+            refuse(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal",
+                "the server failed; see its log",
+            )
+        }
+    }
+}
+
+async fn in_folder<T: serde::Serialize + Send + 'static>(
+    app: &App,
+    workspace: u32,
+    work: impl FnOnce(&Folder) -> Result<T, FileError> + Send + 'static,
+) -> Response {
+    let folder = app
+        .opened
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .folders
+        .iter()
+        .find(|(id, _)| *id == workspace)
+        .map(|(_, folder)| folder.clone());
+    let Some(folder) = folder else {
+        return refuse(
+            StatusCode::NOT_FOUND,
+            "unknown_workspace",
+            "open the folder again",
+        );
+    };
+    blocking(app, move || work(&folder)).await
+}
+
+async fn fs_open(State(app): State<Shared>, Body(body): Body<FsOpenRequest>) -> Response {
+    let shared = app.clone();
+    blocking(&app, move || {
+        let folder = Folder::open(std::path::Path::new(&body.path), shared.home.clone())?;
+        let name = folder.name();
+        let mut opened = shared.opened.lock().unwrap_or_else(PoisonError::into_inner);
+        opened.last += 1;
+        let workspace = opened.last;
+        if opened.folders.len() == OPEN_FOLDERS {
+            opened.folders.remove(0);
+        }
+        opened.folders.push((workspace, Arc::new(folder)));
+        Ok(FsOpened { workspace, name })
+    })
+    .await
+}
+
+async fn fs_close(State(app): State<Shared>, Body(body): Body<FsCloseRequest>) -> Response {
+    let mut opened = app.opened.lock().unwrap_or_else(PoisonError::into_inner);
+    opened.folders.retain(|(id, _)| *id != body.workspace);
+    Json(FsClosed {}).into_response()
+}
+
+async fn fs_list(State(app): State<Shared>, Body(body): Body<FsListRequest>) -> Response {
+    in_folder(&app, body.workspace, move |folder| folder.list(&body.dir)).await
+}
+
+async fn fs_read(State(app): State<Shared>, Body(body): Body<FsReadRequest>) -> Response {
+    in_folder(&app, body.workspace, move |folder| folder.read(&body.path)).await
+}
+
+async fn fs_write(State(app): State<Shared>, Body(body): Body<FsWriteRequest>) -> Response {
+    in_folder(&app, body.workspace, move |folder| {
+        let version = match &body.version {
+            Some(seen) => folder.write(&body.path, &body.text, seen)?,
+            None => folder.recreate(&body.path, &body.text, body.line_ending, body.bom)?,
+        };
+        Ok(FsWritten { version })
+    })
+    .await
+}
+
+async fn fs_search(State(app): State<Shared>, Body(body): Body<FsSearchRequest>) -> Response {
+    in_folder(&app, body.workspace, move |folder| {
+        folder.search(&body.query)
+    })
+    .await
 }

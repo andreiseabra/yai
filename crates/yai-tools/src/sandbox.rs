@@ -29,10 +29,7 @@ const CACHES: &[&str] = &[
 const LOG: [&str; 2] = ["audit.db", "audit.db-journal"];
 
 const SECRETS: &[&str] = &[
-    ".aws",
-    ".netrc",
     ".npmrc",
-    ".config/gh",
     ".cargo/credentials",
     ".cargo/credentials.toml",
     ".docker/config.json",
