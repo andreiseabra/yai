@@ -18,7 +18,7 @@ pub struct Palette {
 
 pub const LIGHT: Palette = Palette {
     accent_text: Shade {
-        rgb: (138, 95, 27),
+        rgb: (123, 83, 19),
         x256: 94,
         ansi: 3,
     },
@@ -28,8 +28,8 @@ pub const LIGHT: Palette = Palette {
         ansi: 1,
     },
     status_success: Shade {
-        rgb: (52, 125, 21),
-        x256: 58,
+        rgb: (42, 108, 12),
+        x256: 22,
         ansi: 2,
     },
     text_muted: Shade {

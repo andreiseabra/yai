@@ -1,4 +1,4 @@
-//! `cargo xtask tokens`: rewrites the generated palette.
+//! `cargo xtask tokens`: rewrites the generated palette and stylesheet.
 
 use std::path::Path;
 
@@ -14,5 +14,10 @@ fn main() -> anyhow::Result<()> {
     std::fs::write(&path, yai_tokens::generate(&tokens))
         .with_context(|| path.display().to_string())?;
     println!("{}", yai_tokens::PALETTE);
+    let css = yai_tokens::stylesheet(&root.join("design-system/tokens"))?;
+    let path = root.join(yai_tokens::STYLESHEET);
+    std::fs::create_dir_all(path.parent().context("stylesheet has no folder")?)?;
+    std::fs::write(&path, css).with_context(|| path.display().to_string())?;
+    println!("{}", yai_tokens::STYLESHEET);
     Ok(())
 }

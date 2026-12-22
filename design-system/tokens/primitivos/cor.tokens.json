@@ -60,6 +60,17 @@
           ],
           "hex": "#2b1e10"
         }
+      },
+      "800": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.475,
+            0.092,
+            74.0
+          ]
+        }
       }
     },
     "accent": {
@@ -295,6 +306,17 @@
             151.7
           ],
           "hex": "#05df72"
+        }
+      },
+      "800": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.47,
+            0.14,
+            138.6
+          ]
         }
       }
     }

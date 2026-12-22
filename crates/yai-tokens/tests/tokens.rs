@@ -1,6 +1,8 @@
 use std::path::PathBuf;
 
-use yai_tokens::{Theme, contrast, generate, legible_256, load, nearest_256, xterm_rgb};
+use yai_tokens::{
+    STYLESHEET, Theme, contrast, generate, legible_256, load, nearest_256, stylesheet, xterm_rgb,
+};
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -17,21 +19,67 @@ fn the_generated_palette_is_up_to_date() {
     );
 }
 
+/// Text roles, the surfaces they are drawn on, and the minimum ratio.
+const TEXT: [&str; 6] = [
+    "text.default",
+    "text.muted",
+    "text.subtle",
+    "accent.text",
+    "status.success",
+    "status.danger",
+];
+const SURFACES: [&str; 4] = ["bg.base", "bg.surface", "bg.raised", "bg.hover"];
+
 #[test]
 fn every_text_colour_reads_on_its_background() {
     let tokens = load(&root().join("design-system/tokens")).expect("tokens");
     for Theme { name, roles } in &tokens.themes {
         let of = |role: &str| roles.iter().find(|r| r.name == role).expect(role).rgb;
-        for role in roles.iter().filter(|r| r.name != "bg.base") {
-            let ratio = contrast(role.rgb, of("bg.base"));
-            assert!(ratio >= 4.5, "{name} {}: {ratio:.2}", role.name);
-            if role.ansi.is_some() {
-                let close = xterm_rgb(legible_256(role.rgb, of("bg.base")));
-                let ratio = contrast(close, of("bg.base"));
-                assert!(ratio >= 4.5, "{name} {} in 256: {ratio:.2}", role.name);
+        for text in TEXT {
+            for surface in SURFACES {
+                let ratio = contrast(of(text), of(surface));
+                assert!(ratio >= 4.5, "{name} {text} on {surface}: {ratio:.2}");
             }
         }
+        for fill in ["accent.default", "accent.hover"] {
+            let ratio = contrast(of("text.on-accent"), of(fill));
+            assert!(ratio >= 4.5, "{name} on {fill}: {ratio:.2}");
+        }
+        // Not text: the focus ring needs 3:1 (WCAG 1.4.11).
+        for surface in SURFACES {
+            let ratio = contrast(of("border.focus"), of(surface));
+            assert!(ratio >= 3.0, "{name} focus on {surface}: {ratio:.2}");
+        }
+        for role in roles.iter().filter(|r| r.ansi.is_some()) {
+            let close = xterm_rgb(legible_256(role.rgb, of("bg.base")));
+            let ratio = contrast(close, of("bg.base"));
+            assert!(ratio >= 4.5, "{name} {} in 256: {ratio:.2}", role.name);
+        }
     }
+}
+
+#[test]
+fn the_app_stylesheet_is_up_to_date_and_has_both_themes() {
+    let dir = root().join("design-system/tokens");
+    let css = stylesheet(&dir).expect("css");
+    for wanted in [
+        ":root,\n[data-theme=\"dark\"] {",
+        "[data-theme=\"light\"] {",
+        "--color-bg-base: #",
+        "--space-4: 16px;",
+        "--radius-lg: 12px;",
+        "--font-family-serif: \"Newsreader\", ",
+        "--font-weight-medium: 500;",
+        "--size-sidebar: 240px;",
+    ] {
+        assert!(css.contains(wanted), "{wanted}");
+    }
+    let committed = std::fs::read_to_string(root().join(STYLESHEET)).expect("tokens.css");
+    assert_eq!(
+        committed.replace("\r\n", "\n"),
+        css,
+        "run `cargo xtask tokens`"
+    );
 }
 
 #[test]
@@ -58,4 +106,20 @@ fn broken_tokens_are_refused() {
     let dir = std::env::temp_dir().join(format!("yai-tokens-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     assert!(load(&dir).is_err());
+}
+
+#[test]
+fn the_app_styles_use_only_tokens() {
+    let path = root().join("packages/ui/src/app.css");
+    let css = std::fs::read_to_string(path).expect("app.css");
+    for (number, line) in css.lines().enumerate() {
+        // A hex colour, a colour function or a length written by hand.
+        let literal = line.contains(": #")
+            || line.contains("rgb(")
+            || line.contains("oklch(")
+            || line
+                .match_indices("px")
+                .any(|(at, _)| line[..at].ends_with(|c: char| c.is_ascii_digit()));
+        assert!(!literal, "app.css:{}: {line}", number + 1);
+    }
 }
