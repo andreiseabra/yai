@@ -8,6 +8,7 @@ mod input;
 mod local;
 mod map;
 pub mod permissions;
+mod reviewer;
 mod sessions;
 mod suggest;
 

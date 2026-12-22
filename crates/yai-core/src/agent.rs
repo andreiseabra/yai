@@ -47,7 +47,14 @@ impl Project {
         let home = home.ok_or_else(|| CoreError::Project("there is no home directory".into()))?;
         let permissions = Permissions::load(&root, home)
             .map_err(|error| CoreError::Project(error.to_string()))?;
-        let mut permissions = permissions;
+        let mut permissions =
+            // What runs unasked must also be kept from the network, which only the
+            // macOS sandbox does so far.
+            permissions.isolating(
+                cfg!(target_os = "macos")
+                    && isolate(PermissionMode::Auto)
+                    && std::env::var("YAI_NETWORK").as_deref() != Ok("open"),
+            );
         for (action, rules) in [
             (PermissionRule::Deny, &opts.deny),
             (PermissionRule::Allow, &opts.allow),

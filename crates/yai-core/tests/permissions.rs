@@ -73,7 +73,7 @@ fn without_a_matching_rule_the_mode_decides() {
         (Plan, Allow, Deny, Allow, Deny),
         (Manual, Allow, Ask, Allow, Ask),
         (AcceptEdits, Allow, Allow, Allow, Ask),
-        (Auto, Allow, Ask, Allow, Ask),
+        (Auto, Allow, Allow, Allow, Ask),
         (DontAsk, Allow, Deny, Deny, Deny),
         (FullAccess, Allow, Allow, Allow, Allow),
     ] {

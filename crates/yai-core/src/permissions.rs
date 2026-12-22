@@ -251,6 +251,8 @@ pub struct Permissions {
     user_dir: Option<PathBuf>,
     root: PathBuf,
     rules: Vec<Rule>,
+    /// Whether commands run isolated, which the automatic mode relies on.
+    isolated: bool,
 }
 
 impl Permissions {
@@ -261,6 +263,7 @@ impl Permissions {
             root,
             user_dir: None,
             rules: Vec::new(),
+            isolated: false,
         }
     }
 
@@ -308,6 +311,12 @@ impl Permissions {
             }
         }
         Ok(permissions)
+    }
+
+    /// Says whether commands run isolated here.
+    pub fn isolating(mut self, isolated: bool) -> Self {
+        self.isolated = isolated;
+        self
     }
 
     pub fn add(&mut self, action: PermissionRule, rule: &str) -> Result<(), PermissionError> {
@@ -534,7 +543,7 @@ impl Permissions {
         match kind(tool) {
             Kind::Read => Allow,
             Kind::Edit => match mode {
-                Mode::AcceptEdits => Allow,
+                Mode::AcceptEdits | Mode::Auto => Allow,
                 Mode::Plan
                     if self
                         .paths(args)
@@ -555,7 +564,15 @@ impl Permissions {
                     && (each(&|s| self.is_read_only(s))
                         || (mode == Mode::AcceptEdits
                             && each(&|s| self.is_read_only(s) || self.is_file_command(s))));
-                if runs { Allow } else { otherwise }
+                // `2>&1` only joins the two outputs.
+                let joined = command.replace("2>&1", " ");
+                let reviewed = mode == Mode::Auto
+                    && self.isolated
+                    && at_root(args)
+                    && !has_shell_syntax(&joined)
+                    && !self.names_denied_file(&joined)
+                    && crate::reviewer::approves(&joined);
+                if runs || reviewed { Allow } else { otherwise }
             }
             Kind::Other => otherwise,
         }
