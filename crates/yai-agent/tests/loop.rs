@@ -330,3 +330,47 @@ async fn a_tool_that_does_not_exist_is_not_put_to_the_user() {
         host.results()
     );
 }
+
+/// The user stops the turn while being asked.
+struct Stopped(Fake, std::sync::atomic::AtomicBool);
+
+#[async_trait]
+impl Host for Stopped {
+    fn messages(&self) -> Vec<Message> {
+        self.0.messages()
+    }
+    fn push(&self, message: Message) {
+        self.0.push(message);
+    }
+    fn emit(&self, event: Event) {
+        self.0.emit(event);
+    }
+    fn decide(&self, _call: &ToolCall) -> PermissionRule {
+        PermissionRule::Ask
+    }
+    async fn approve(&self, _call: &ToolCall) -> Decision {
+        self.1.store(true, std::sync::atomic::Ordering::SeqCst);
+        Decision::Deny { instruction: None }
+    }
+    fn interrupted(&self) -> bool {
+        self.1.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+#[tokio::test]
+async fn a_stopped_turn_does_not_call_the_model_again() {
+    let (ws, _) = workspace("stopped");
+    let write = [(
+        "1",
+        "write_file",
+        json!({"path": "c.txt", "content": "x\n"}),
+    )];
+    let backend = FakeBackend::new(vec![calls(&write), says("belongs to the next turn")]);
+    let host = Stopped(Fake::allow(), Default::default());
+    assert!(
+        run_turn(&backend, &ws, tools(), &host, Limits::default())
+            .await
+            .is_err()
+    );
+    assert_eq!(backend.requests().len(), 1);
+}

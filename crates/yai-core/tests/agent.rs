@@ -42,6 +42,21 @@ fn says(text: &str) -> Vec<ChatChunk> {
     ]
 }
 
+/// Waits for a wanted event, failing instead of waiting forever.
+async fn until(events: &mut (impl StreamExt<Item = Event> + Unpin), wanted: fn(&Event) -> bool) {
+    loop {
+        let event = tokio::time::timeout(Duration::from_secs(30), events.next())
+            .await
+            .expect("in time")
+            .expect("event");
+        match event {
+            Event::Error { message } => panic!("{message}"),
+            event if wanted(&event) => return,
+            _ => {}
+        }
+    }
+}
+
 fn opts(root: &std::path::Path) -> SessionOpts {
     SessionOpts {
         workspace: root.to_string_lossy().into_owned(),
@@ -113,9 +128,9 @@ async fn interrupting_during_a_tool_keeps_the_history_usable() {
         .send(id.clone(), UserInput { text: "um".into() })
         .await
         .expect("send");
-    while !matches!(events.next().await, Some(Event::ApprovalNeeded { .. })) {}
+    until(&mut events, |e| matches!(e, Event::ApprovalNeeded { .. })).await;
     client.interrupt(id.clone()).await.expect("interrupt");
-    while !matches!(events.next().await, Some(Event::Interrupted)) {}
+    until(&mut events, |e| matches!(e, Event::Interrupted)).await;
     client
         .send(
             id.clone(),
@@ -125,7 +140,7 @@ async fn interrupting_during_a_tool_keeps_the_history_usable() {
         )
         .await
         .expect("send");
-    while !matches!(events.next().await, Some(Event::Result { .. })) {}
+    until(&mut events, |e| matches!(e, Event::Result { .. })).await;
     let messages = &backend.requests()[1].messages;
     let roles: Vec<Role> = messages.iter().map(|m| m.role).collect();
     assert_eq!(roles, [Role::User, Role::Assistant, Role::Tool, Role::User]);

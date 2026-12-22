@@ -58,6 +58,8 @@ pub struct Outcome {
 pub enum AgentError {
     #[error(transparent)]
     Model(#[from] yai_inference::InferenceError),
+    #[error("interrupted by the user")]
+    Interrupted,
     #[error("stopped: the model kept repeating the same call")]
     Repeating,
     #[error("stopped after {0} steps without an answer")]
@@ -232,6 +234,10 @@ pub async fn run_turn<H: Host>(
     let mut warned = false;
 
     for step in 1.. {
+        // The script of the next turn is not this one's to use.
+        if host.interrupted() {
+            return Err(AgentError::Interrupted);
+        }
         let request = ChatRequest {
             messages: host.messages(),
             tools: tools.clone(),
