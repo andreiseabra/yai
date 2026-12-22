@@ -80,7 +80,7 @@ fn is_protected(relative: &Path) -> bool {
     parts.contains(&".git")
         || parts.windows(2).any(|pair| {
             pair[0] == ".yai"
-                && (pair[1] == "hooks"
+                && (matches!(pair[1], "hooks" | "skills" | "agents")
                     || (pair[1].starts_with("settings") && pair[1].ends_with(".json")))
         })
 }

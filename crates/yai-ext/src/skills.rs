@@ -84,10 +84,18 @@ fn text_of(path: &Path) -> Option<String> {
 
 /// Without what cannot be seen or reorders what is (controls, bidirectional,
 /// zero-width and "tag" characters).
-fn visible(text: &str) -> String {
+pub fn visible(text: &str) -> String {
     text.chars()
         .map(|c| match c {
-            '\u{200b}'..='\u{200f}'
+            '\u{ad}'
+            | '\u{34f}'
+            | '\u{61c}'
+            | '\u{115f}'..='\u{1160}'
+            | '\u{180e}'
+            | '\u{3164}'
+            | '\u{fe00}'..='\u{fe0f}'
+            | '\u{e0100}'..='\u{e01ef}'
+            | '\u{200b}'..='\u{200f}'
             | '\u{2028}'..='\u{202e}'
             | '\u{2060}'..='\u{2069}'
             | '\u{feff}'
@@ -126,7 +134,7 @@ fn split(text: &str) -> Option<(&str, &str)> {
     None
 }
 
-fn valid_name(name: &str) -> bool {
+pub(crate) fn valid_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= NAME
         && name
@@ -137,7 +145,8 @@ fn valid_name(name: &str) -> bool {
         && !name.contains("--")
 }
 
-fn parse(dir: &Path, folder: &str) -> Result<(Skill, bool), String> {
+/// `folder` is the name the folder must have, when it is already in place.
+fn parse(dir: &Path, folder: Option<&str>) -> Result<(Skill, bool), String> {
     let text = text_of(&dir.join("SKILL.md")).ok_or("SKILL.md cannot be read or is too large")?;
     let (front, _) = split(&text).ok_or("SKILL.md has no frontmatter between `---` lines")?;
     if front.len() > FRONT {
@@ -148,7 +157,7 @@ fn parse(dir: &Path, folder: &str) -> Result<(Skill, bool), String> {
     if !valid_name(&front.name) {
         return Err("the name must be lowercase letters, digits and single hyphens".into());
     }
-    if front.name != folder {
+    if folder.is_some_and(|folder| front.name != folder) {
         return Err("the name must be that of the folder".into());
     }
     // One line, whatever was written: it goes into a list.
@@ -165,6 +174,28 @@ fn parse(dir: &Path, folder: &str) -> Result<(Skill, bool), String> {
         of_project: false,
     };
     Ok((skill, long))
+}
+
+/// The name, the description and `allowed-tools` of the skill in `dir`.
+pub(crate) fn header(dir: &Path) -> Result<(String, String, Option<String>), String> {
+    let (skill, _) = parse(dir, None)?;
+    let text = text_of(&dir.join("SKILL.md")).unwrap_or_default();
+    let tools = split(&text)
+        .and_then(|(front, _)| serde_yaml_ng::from_str::<serde_yaml_ng::Value>(front).ok())
+        .and_then(|front| {
+            let value = front.get("allowed-tools")?;
+            let text = serde_yaml_ng::to_string(value).ok()?;
+            let text = visible(&text)
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            // Long enough to be read, not to push the rest off the screen.
+            Some(match text.char_indices().nth(300) {
+                Some((end, _)) => format!("{}…", &text[..end]),
+                None => text,
+            })
+        });
+    Ok((skill.name, skill.description, tools))
 }
 
 /// The files that come with a skill, links left out.
@@ -238,7 +269,7 @@ impl Skills {
                     found.problems.push(format!("{name}: too many skills"));
                     break;
                 }
-                match parse(&dir, &name) {
+                match parse(&dir, Some(&name)) {
                     Err(problem) => found.problems.push(format!("{name}: {problem}")),
                     Ok((mut skill, long)) => {
                         skill.of_project = below.is_some();

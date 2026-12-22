@@ -29,6 +29,10 @@ fn one(command: &str) -> bool {
     if (runs("npm") || runs("pnpm") || runs("yarn")) && has(&["-g", "--global", "publish"]) {
         return true;
     }
+    // Instructions for every later session are the user's to add.
+    if runs("yai") && has(&["skills"]) && has(&["add", "remove", "new"]) {
+        return true;
+    }
     if runs("cargo") && has(&["install", "publish", "yank"]) {
         return true;
     }

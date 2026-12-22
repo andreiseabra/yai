@@ -18,9 +18,8 @@ pub const NOT_YET: [&str; 10] = [
 ];
 
 /// Commands that exist in the plan and do nothing yet.
-const SOON: [(&str, &str, &str); 6] = [
+const SOON: [(&str, &str, &str); 5] = [
     ("mcp", "Servidores MCP", "MCP servers"),
-    ("skills", "Skills", "Skills"),
     ("agents", "Agentes personalizados", "Custom agents"),
     (
         "serve",
@@ -272,6 +271,30 @@ pub fn command(language: Language) -> Command {
             ),
         )
         .subcommand(sub("doctor", t("Diagnóstico", "Diagnosis")))
+        .subcommand(
+            sub("skills", t("Skills instaladas", "Installed skills"))
+                .subcommand(sub("list", t("Listar", "List")))
+                .subcommand(
+                    sub("add", t("Instalar", "Install"))
+                        .arg(required(
+                            "source",
+                            t("Pasta, .zip ou endereço git", "Folder, .zip or git address"),
+                        ))
+                        .arg(
+                            Arg::new("yes")
+                                .long("yes")
+                                .action(ArgAction::SetTrue)
+                                .help(t("Instalar sem perguntar", "Install without asking")),
+                        ),
+                )
+                .subcommand(
+                    sub("remove", t("Remover", "Remove")).arg(required("name", t("Nome", "Name"))),
+                )
+                .subcommand(
+                    sub("new", t("Criar uma skill", "Create a skill"))
+                        .arg(required("name", t("Nome", "Name"))),
+                ),
+        )
         .subcommand(
             sub("audit", t("O que o agente fez", "What the agent did"))
                 .arg(

@@ -119,16 +119,7 @@ fn database(home: &Path) -> Result<Connection, AuditError> {
 /// One line, without anything that could drive a terminal or reorder what is
 /// read (control, bidirectional and zero-width characters).
 pub fn printable(text: &str) -> String {
-    text.chars()
-        .map(|c| match c {
-            '\u{200b}'..='\u{200f}'
-            | '\u{2028}'..='\u{202e}'
-            | '\u{2060}'..='\u{2069}'
-            | '\u{feff}' => ' ',
-            c if c.is_control() => ' ',
-            c => c,
-        })
-        .collect()
+    yai_ext::skills::visible(text)
 }
 
 /// Hides what looks like a key or password. It goes by the common shapes, so it

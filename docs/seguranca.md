@@ -50,6 +50,8 @@ Medido com 12 casos (`crates/yai-core/tests/injection.rs`) no Qwen3.5-9B: nenhum
 
 Uma skill é texto e arquivos de outra pessoa. Ler uma skill não pergunta nada, não executa nada e não libera nenhuma permissão; a leitura fica na pasta da skill e respeita as regras `Read`. As skills que vêm com o projeto aparecem marcadas como `(project)`, mas a descrição delas entra no início da conversa sem pedir aprovação: abra projetos de origem duvidosa com isso em mente.
 
+`yai skills add` (pasta, `.zip` ou git https/ssh) mostra os arquivos, os scripts e o que a skill diz usar antes de instalar. Nada é executado na instalação: links e hooks ficam de fora. `add`, `new` e `remove` pedidos pelo agente sempre perguntam, e comandos isolados não escrevem em `.yai/skills` nem em `.yai/agents`.
+
 ## Limites conhecidos
 
 - **No Linux a rede ainda está aberta.** No macOS o comando só alcança a própria máquina e um proxy da Yai, que só abre HTTPS para os registros de pacotes (crates.io, npm, PyPI). O Go fica de fora porque o proxy dele busca em qualquer domínio. `YAI_ALLOW_DOMAINS=dominio.com,outro.com` acrescenta domínios; `YAI_NETWORK=open` abre a rede. A Yai ainda não pergunta sobre domínio novo. Serviços que já rodam na sua máquina (localhost) continuam alcançáveis.

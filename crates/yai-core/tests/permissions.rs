@@ -537,3 +537,16 @@ fn some_actions_are_asked_even_with_a_rule_that_allows_them() {
         None
     );
 }
+
+#[test]
+fn installing_skills_is_always_asked() {
+    let p = rules(&[(Allow, "Shell(yai *)")]);
+    for cmd in [
+        "yai skills add ./x --yes",
+        "yai skills new x",
+        "yai skills remove x",
+    ] {
+        check(&p, Auto, shell(cmd), Ask);
+    }
+    check(&p, Auto, shell("yai skills list"), Allow);
+}

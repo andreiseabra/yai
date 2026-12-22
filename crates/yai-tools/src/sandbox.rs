@@ -177,12 +177,28 @@ const NAMESPACES: [&str; 3] = ["--unshare-user", "--unshare-pid", "--unshare-ipc
 
 /// What git would run that does not exist yet in the project's repositories.
 fn missing(root: &Path) -> Vec<PathBuf> {
-    repositories(&real(root))
+    let root = real(root);
+    repositories(&root)
         .iter()
         .filter(|git| !git.is_file())
         .flat_map(|git| GIT_RUNS.iter().map(move |name| git.join(name)))
+        .chain(own_files(&root))
         .filter(|path| path.symlink_metadata().is_err())
         .collect()
+}
+
+/// What in a project steers Yai: commands may read it, never write it.
+fn own_files(root: &Path) -> Vec<PathBuf> {
+    [
+        "hooks",
+        "skills",
+        "agents",
+        "settings.json",
+        "settings.local.json",
+    ]
+    .iter()
+    .map(|name| root.join(".yai").join(name))
+    .collect()
 }
 
 /// The mounts of `bwrap`, the whole system read-only first; later ones cover
@@ -263,11 +279,7 @@ fn mounts(root: &Path, home: Option<&Path>, yai: Option<&Path>) -> Vec<String> {
             mount("--bind", folder, folder);
         }
     }
-    let mut protected = vec![
-        root.join(".yai/hooks"),
-        root.join(".yai/settings.json"),
-        root.join(".yai/settings.local.json"),
-    ];
+    let mut protected = own_files(&root);
     for git in &repositories {
         if git.is_file() {
             protected.push(git.clone());
@@ -327,11 +339,7 @@ pub(crate) fn profile(root: &Path, home: Option<&Path>, yai: Option<&Path>) -> S
             .map(|path| format!(" ({filter} {})", quoted(path)))
             .collect::<String>()
     };
-    let mut protected = vec![
-        root.join(".yai/hooks"),
-        root.join(".yai/settings.json"),
-        root.join(".yai/settings.local.json"),
-    ];
+    let mut protected = own_files(&root);
     // Renaming a folder above a protected path would take the path out from
     // under its rule.
     let mut pinned = vec![root.join(".yai")];
@@ -422,6 +430,10 @@ mod tests {
         assert!(!write(root.join(".git/config")));
         assert!(!write(root.join(".yai/settings.local.json")));
         assert!(!write(yai.join("trusted.json")));
+        assert!(!run(
+            &profile,
+            &format!("mkdir -p {}", at(&root.join(".yai/skills/x")))
+        ));
         std::fs::write(yai.join("audit.db"), "x").expect("log");
         assert!(!write(yai.join("audit.db")));
         assert!(!run(

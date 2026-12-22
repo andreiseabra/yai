@@ -334,3 +334,40 @@ fn audit_shows_what_the_agent_did_and_filters_it() {
     let unknown = yai(&["audit", "undo", "9"], &envs);
     assert!(text(&unknown.stderr).contains("não existe a ação 9"));
 }
+
+#[test]
+fn skills_are_added_listed_and_removed() {
+    let base = std::env::temp_dir().join(format!("yai-cli-skills-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let source = base.join("src");
+    std::fs::create_dir_all(source.join("scripts")).expect("dir");
+    std::fs::write(
+        source.join("SKILL.md"),
+        "---\nname: hello\ndescription: Says hello.\n---\nx\n",
+    )
+    .expect("write");
+    std::fs::write(source.join("scripts/go.sh"), "x").expect("write");
+    let home = base.join("home");
+    let envs = [("YAI_HOME", home.to_str().expect("path"))];
+    let from = source.to_str().expect("path");
+
+    // Nobody to answer: nothing is installed.
+    let asked = yai(&["skills", "add", from], &envs);
+    assert_eq!(asked.status.code(), Some(1), "{}", text(&asked.stderr));
+    assert!(text(&asked.stdout).contains("scripts/go.sh"));
+    assert!(!home.join("skills/hello").exists());
+
+    let added = yai(&["skills", "add", from, "--yes"], &envs);
+    assert_eq!(added.status.code(), Some(0), "{}", text(&added.stderr));
+    assert!(text(&yai(&["skills", "list"], &envs).stdout).contains("hello: Says hello."));
+    assert_eq!(
+        yai(&["skills", "remove", "hello"], &envs).status.code(),
+        Some(0)
+    );
+    assert!(!home.join("skills/hello").exists());
+    assert_eq!(
+        yai(&["skills", "new", "mine"], &envs).status.code(),
+        Some(0)
+    );
+    assert!(home.join("skills/mine/SKILL.md").is_file());
+}
