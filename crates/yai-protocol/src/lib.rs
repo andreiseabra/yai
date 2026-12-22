@@ -250,6 +250,26 @@ pub struct Usage {
     pub input: u64,
     pub output: u64,
     pub reasoning: u64,
+    /// Of `input`, how many the server already had from before.
+    #[serde(default)]
+    pub cached: u64,
+    /// Time the server spent reading what was new, in milliseconds.
+    #[serde(default)]
+    pub prompt_ms: u64,
+    /// Time it spent writing, in milliseconds.
+    #[serde(default)]
+    pub output_ms: u64,
+}
+
+impl std::ops::AddAssign for Usage {
+    fn add_assign(&mut self, other: Self) {
+        self.input = self.input.saturating_add(other.input);
+        self.output = self.output.saturating_add(other.output);
+        self.reasoning = self.reasoning.saturating_add(other.reasoning);
+        self.cached = self.cached.saturating_add(other.cached);
+        self.prompt_ms = self.prompt_ms.saturating_add(other.prompt_ms);
+        self.output_ms = self.output_ms.saturating_add(other.output_ms);
+    }
 }
 
 /// How to open a session.

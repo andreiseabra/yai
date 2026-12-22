@@ -117,7 +117,8 @@ fn chunks(items: Vec<Result<ChatChunk, InferenceError>>) -> Vec<ChatChunk> {
 #[tokio::test]
 async fn streams_tokens_reasoning_and_usage() {
     let usage = json!({ "choices": [], "usage": { "prompt_tokens": 7, "completion_tokens": 3,
-        "completion_tokens_details": { "reasoning_tokens": 1 } } });
+        "completion_tokens_details": { "reasoning_tokens": 1 } },
+        "timings": { "cache_n": 4, "prompt_ms": 2.6, "predicted_ms": 30.0 } });
     let events = [
         delta(json!({ "role": "assistant", "content": null })),
         delta(json!({ "reasoning_content": "hm" })),
@@ -139,7 +140,10 @@ async fn streams_tokens_reasoning_and_usage() {
                 usage: Usage {
                     input: 7,
                     output: 3,
-                    reasoning: 1
+                    reasoning: 1,
+                    cached: 4,
+                    prompt_ms: 2,
+                    output_ms: 30,
                 },
             },
         ]

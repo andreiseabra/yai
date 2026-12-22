@@ -190,6 +190,7 @@ struct Event {
     #[serde(default)]
     choices: Vec<Choice>,
     usage: Option<WireUsage>,
+    timings: Option<Timings>,
     error: Option<Value>,
 }
 
@@ -220,6 +221,17 @@ struct CallDelta {
 struct FunctionDelta {
     name: Option<String>,
     arguments: Option<String>,
+}
+
+/// What `llama-server` adds to the OpenAI format.
+#[derive(Deserialize)]
+struct Timings {
+    #[serde(default)]
+    cache_n: u64,
+    #[serde(default)]
+    prompt_ms: f64,
+    #[serde(default)]
+    predicted_ms: f64,
 }
 
 #[derive(Deserialize)]
@@ -287,14 +299,19 @@ impl Decoder {
                 message.unwrap_or_else(|| error.to_string()),
             ));
         }
+        // They come in the same event or in different ones.
         if let Some(usage) = event.usage {
-            self.usage = Usage {
-                input: usage.prompt_tokens,
-                output: usage.completion_tokens,
-                reasoning: usage
-                    .completion_tokens_details
-                    .map_or(0, |d| d.reasoning_tokens),
-            };
+            self.usage.input = usage.prompt_tokens;
+            self.usage.output = usage.completion_tokens;
+            self.usage.reasoning = usage
+                .completion_tokens_details
+                .map_or(0, |d| d.reasoning_tokens);
+        }
+        if let Some(timings) = event.timings {
+            self.usage.cached = timings.cache_n;
+            // Never negative, and a fraction of a millisecond says nothing.
+            self.usage.prompt_ms = timings.prompt_ms as u64;
+            self.usage.output_ms = timings.predicted_ms as u64;
         }
         for choice in event.choices {
             let delta = choice.delta;

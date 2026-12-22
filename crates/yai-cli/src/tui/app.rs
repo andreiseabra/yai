@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use yai_core::PastTurn;
+use yai_protocol::Usage;
 use yai_protocol::{
     Answer, ApprovalId, Decision, Event, Language, PermissionMode, QuestionId, ToolCallId,
 };
@@ -165,7 +166,7 @@ pub struct App {
     mention: Option<(usize, bool)>,
     /// Esc was just pressed with nothing to interrupt.
     escaped: bool,
-    used: (u64, u64),
+    used: Usage,
     working: Duration,
     since: Option<Instant>,
 }
@@ -208,7 +209,7 @@ impl App {
             files: None,
             mention: None,
             escaped: false,
-            used: (0, 0),
+            used: Usage::default(),
             working: Duration::ZERO,
             since: None,
         }
@@ -574,7 +575,7 @@ impl App {
         self.forget_guess();
         self.context = 0;
         self.speed = None;
-        self.used = (0, 0);
+        self.used = Usage::default();
         self.working = Duration::ZERO;
         self.tasks.clear();
         self.note(self.text("── conversa nova ──", "── new conversation ──"));
@@ -669,7 +670,8 @@ impl App {
                 format!("{mode}. {rules}")
             }
             Some(Command::Usage) => {
-                let (input, output) = self.used;
+                let used = self.used;
+                let (input, output) = (used.input, used.output);
                 let speed = self.speed.map_or_else(|| "–".into(), |s| s.to_string());
                 let seconds = self.working.as_secs();
                 let c = self.counts;
@@ -692,7 +694,7 @@ impl App {
                         "{input} input tokens, {output} output · {speed} tok/s · {seconds} s working"
                     ),
                 };
-                line + &guesses
+                line + &timing(used, self.language) + &guesses
             }
             Some(Command::Exit) => return Action::Quit,
             Some(
@@ -1036,8 +1038,7 @@ impl App {
             Event::Result {
                 truncated, usage, ..
             } => {
-                self.used.0 = self.used.0.saturating_add(usage.input);
-                self.used.1 = self.used.1.saturating_add(usage.output);
+                self.used += usage;
                 self.end_turn();
                 if truncated {
                     let note = self.text(
@@ -1258,4 +1259,23 @@ fn column_in(text: &str, start: usize, end: usize, column: usize) -> usize {
         .char_indices()
         .nth(column)
         .map_or(end, |(i, _)| start + i)
+}
+
+/// What the server reported about its own work; empty when it says nothing.
+fn timing(used: Usage, language: Language) -> String {
+    let per_second = |tokens: u64, ms: u64| (ms > 0).then(|| tokens * 1000 / ms);
+    let read = per_second(used.input.saturating_sub(used.cached), used.prompt_ms);
+    let written = per_second(used.output, used.output_ms);
+    let (Some(read), Some(written)) = (read, written) else {
+        return String::new();
+    };
+    let cached = used.cached;
+    match language {
+        Language::PtBr => format!(
+            "\n{cached} tokens reaproveitados do cache · leitura {read} tok/s · escrita {written} tok/s"
+        ),
+        Language::En => format!(
+            "\n{cached} tokens reused from the cache · reading {read} tok/s · writing {written} tok/s"
+        ),
+    }
 }

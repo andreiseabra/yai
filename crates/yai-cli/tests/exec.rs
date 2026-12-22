@@ -16,6 +16,7 @@ fn done(finish: FinishReason) -> ChatChunk {
         input: 7,
         output: 3,
         reasoning: 0,
+        ..Usage::default()
     };
     ChatChunk::Done { finish, usage }
 }
@@ -108,7 +109,8 @@ async fn json_tells_what_happened_and_what_was_denied() {
     assert_eq!(result["tool_calls"], 1);
     assert_eq!(
         result["usage"],
-        json!({"input": 14, "output": 6, "reasoning": 0})
+        json!({"input": 14, "output": 6, "reasoning": 0,
+        "cached": 0, "prompt_ms": 0, "output_ms": 0})
     );
     assert!(result["duration_ms"].is_u64() && result["session_id"].is_string());
     assert_eq!(result["permission_denials"][0]["name"], "write_file");

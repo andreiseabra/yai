@@ -3,4 +3,16 @@
 /**
  * Token counts of one turn.
  */
-export type Usage = { input: number, output: number, reasoning: number, };
+export type Usage = { input: number, output: number, reasoning: number, 
+/**
+ * Of `input`, how many the server already had from before.
+ */
+cached: number, 
+/**
+ * Time the server spent reading what was new, in milliseconds.
+ */
+prompt_ms: number, 
+/**
+ * Time it spent writing, in milliseconds.
+ */
+output_ms: number, };

@@ -359,9 +359,7 @@ async fn structured(
                 usage: used,
             }) => {
                 truncated = finish == FinishReason::Length;
-                usage.input += used.input;
-                usage.output += used.output;
-                usage.reasoning += used.reasoning;
+                usage += used;
                 host.while_running(|session| session.partial = std::mem::take(&mut json));
             }
             Ok(ChatChunk::Reasoning(_) | ChatChunk::ToolCall(_)) => {}

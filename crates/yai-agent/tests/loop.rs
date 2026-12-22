@@ -87,6 +87,7 @@ fn done(finish: FinishReason) -> ChatChunk {
         input: 10,
         output: 2,
         reasoning: 0,
+        ..Usage::default()
     };
     ChatChunk::Done { finish, usage }
 }

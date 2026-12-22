@@ -96,3 +96,9 @@ A saída foi idêntica nos três casos. Em texto livre (9B) nada é rascunhado e
 No M com 16 GB: 10 s com o 0.8B e 54 s com o 9B; o padrão venceu nos dois (157 e 22 tok/s), então nada mudou.
 
 **Não feito:** o tipo de cache KV não entra (muda a qualidade, não só a velocidade); o cache de especialistas não existe no `llama-server` b13368; o caminho de `--n-cpu-moe` não foi exercitado por falta de placa separada.
+
+## 03.10 — métricas por turno
+
+O uso de cada turno traz agora `cached` (tokens reaproveitados), `prompt_ms` e `output_ms`, no JSON do `exec` e no `/uso` (com tok/s de leitura e escrita). Conferido com o log do `llama-server` num turno de 3 pedidos: entrada 6.042, do cache 3.997, e os 2.045 restantes em 739 ms, igual à soma do log (1.956 + 54 + 35 tokens; 649 + 48 + 44 ms).
+
+**Não feito:** o Qwen3.5 no `llama-server` b13368 não informa a contagem de tokens de raciocínio; `reasoning` fica 0.

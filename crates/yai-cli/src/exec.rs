@@ -199,9 +199,7 @@ pub async fn run(
                     usage,
                     truncated,
                 } => {
-                    report.usage.input += usage.input;
-                    report.usage.output += usage.output;
-                    report.usage.reasoning += usage.reasoning;
+                    report.usage += usage;
                     report.result = text;
                     if options.opts.output_schema.is_some() {
                         report.structured_output = serde_json::from_str(&report.result).ok();

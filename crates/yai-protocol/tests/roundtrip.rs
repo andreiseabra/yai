@@ -150,11 +150,13 @@ fn events() {
                 input: 10,
                 output: 2,
                 reasoning: 0,
+                ..Usage::default()
             },
             truncated: false,
         },
         json!({"type": "result", "text": "feito",
-               "usage": {"input": 10, "output": 2, "reasoning": 0}, "truncated": false}),
+               "usage": {"input": 10, "output": 2, "reasoning": 0,
+                         "cached": 0, "prompt_ms": 0, "output_ms": 0}, "truncated": false}),
     );
     roundtrip(
         Event::Error {

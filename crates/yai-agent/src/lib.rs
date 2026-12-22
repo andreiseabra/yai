@@ -317,9 +317,7 @@ pub async fn run_turn<H: Host>(
                     usage: used,
                 } => {
                     truncated = finish == FinishReason::Length;
-                    usage.input += used.input;
-                    usage.output += used.output;
-                    usage.reasoning += used.reasoning;
+                    usage += used;
                     host.emit(Event::Progress {
                         context_tokens: u32::try_from(used.input.saturating_add(used.output))
                             .unwrap_or(u32::MAX),
