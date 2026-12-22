@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{Value, json};
 use yai_core::permissions::Permissions;
@@ -16,7 +17,9 @@ fn folder(name: &str) -> PathBuf {
 }
 
 fn rules(list: &[(PermissionRule, &str)]) -> Permissions {
-    let root = folder("rules");
+    // Tests run in parallel, so each set of rules has a folder of its own.
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let root = folder(&format!("rules-{}", NEXT.fetch_add(1, Ordering::Relaxed)));
     // `cp` only runs unasked on a file that exists.
     fs::write(root.join("src/a.rs"), "x").expect("write");
     let mut permissions = Permissions::new(root);
