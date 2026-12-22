@@ -4,7 +4,8 @@ O que o wireframe e `docs/plano/14` não definem. Até a definição, vale o pro
 
 - **Glifos**: o teste de cobertura com `fonttools` (`14` §2.6) ainda não foi feito.
 - **Componentes**: os da tela inicial e os base de `13` §3.2, com aparência provisória (não
-  desenhada). Faltam os de estrutura e os do agente, o catálogo publicado (06b.8; hoje há uma
+  desenhada). Os de estrutura e do agente também existem, sem
+  desenho (os de celular ficam para a etapa 09). Faltam o catálogo publicado (06b.8; hoje há uma
   página em `/?catalogo`) e a regressão visual (06b.9).
 - **Leitor de tela e alto contraste**: não testados com as ferramentas reais.
 - **Telas não desenhadas**: conversa, diffs, aprovações, perguntas, painéis direito e de

@@ -2,6 +2,7 @@ import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import Catalog from "../preview/Catalog.svelte";
 import Button from "../src/components/Button.svelte";
+import Checkbox from "../src/components/Checkbox.svelte";
 import EmptyState from "../src/components/EmptyState.svelte";
 import Field from "../src/components/Field.svelte";
 import Spinner from "../src/components/Spinner.svelte";
@@ -44,6 +45,12 @@ describe("base components", () => {
     for (const role of ["checkbox", "switch", "radiogroup", "slider", "tablist", "progressbar", "status"]) {
       expect(html, role).toContain(`role="${role}"`);
     }
+  });
+
+  it("draws the check mark with an icon, not a font glyph", () => {
+    const body = render(Checkbox, { props: { label: "x", checked: true } }).body;
+    expect(body).toContain("<svg");
+    expect(body).not.toContain("✓");
   });
 
   it("does not submit a form by accident", () => {

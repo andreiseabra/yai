@@ -213,6 +213,18 @@
         "value": 440,
         "unit": "px"
       }
+    },
+    "phone": {
+      "$value": {
+        "value": 375,
+        "unit": "px"
+      }
+    },
+    "tablet": {
+      "$value": {
+        "value": 768,
+        "unit": "px"
+      }
     }
   },
   "motion": {
@@ -226,6 +238,12 @@
     "pulse": {
       "$value": {
         "value": 1600,
+        "unit": "ms"
+      }
+    },
+    "toggle": {
+      "$value": {
+        "value": 450,
         "unit": "ms"
       }
     }

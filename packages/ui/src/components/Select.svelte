@@ -6,11 +6,18 @@
     label,
     options,
     value = $bindable(""),
-  }: { label: string; options: { value: string; label: string }[]; value?: string } = $props();
+    typeahead = true,
+  }: {
+    label: string;
+    options: { value: string; label: string }[];
+    value?: string;
+    /** Off where typing over the closed control must not change anything. */
+    typeahead?: boolean;
+  } = $props();
   const chosen = $derived(options.find((option) => option.value === value)?.label);
 </script>
 
-<Select.Root type="single" bind:value items={options}>
+<Select.Root type="single" bind:value items={typeahead ? options : []}>
   <Select.Trigger class="button button-secondary" aria-label={label}>
     {chosen ?? label}<Icon name="chevron-down" size="sm" />
   </Select.Trigger>

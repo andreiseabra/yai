@@ -5,6 +5,7 @@
   --border-width: 1px;
   --motion-pulse: 1600ms;
   --motion-spin: 800ms;
+  --motion-toggle: 450ms;
   --radius-full: 9999px;
   --radius-lg: 12px;
   --radius-md: 8px;
@@ -20,11 +21,13 @@
   --size-icon-md: 16px;
   --size-icon-sm: 14px;
   --size-meter: 4px;
+  --size-phone: 375px;
   --size-popover: 288px;
   --size-rail: 48px;
   --size-ring: 14px;
   --size-sidebar: 240px;
   --size-switch: 32px;
+  --size-tablet: 768px;
   --size-thumb: 12px;
   --size-titlebar: 40px;
   --space-0: 0px;

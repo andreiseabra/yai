@@ -1,6 +1,6 @@
 <script lang="ts">
   import { type Lang, messages } from "../i18n";
-  import { isSendKey, submission } from "../submit";
+  import { acceptsSuggestion, isSendKey, submission } from "../submit";
   import Icon from "./Icon.svelte";
   import ContextRing from "./ContextRing.svelte";
   import IconButton from "./IconButton.svelte";
@@ -10,6 +10,7 @@
     mode = "",
     folder,
     context = { used: 0, total: 0 },
+    suggestion = "",
     lang = "pt-BR",
     onsend,
   }: {
@@ -19,12 +20,19 @@
     /** Tokens of the context window in use, and its size. */
     context?: { used: number; total: number };
     lang?: Lang;
+    /** Ghost text for the next prompt, accepted with Tab or the right arrow. */
+    suggestion?: string;
     onsend?: (text: string) => void;
   } = $props();
   const t = $derived(messages[lang]);
   let text = $state("");
 
   function keydown(event: KeyboardEvent) {
+    if (acceptsSuggestion(event, text, suggestion)) {
+      event.preventDefault();
+      text = suggestion;
+      return;
+    }
     const message = submission(event, text);
     // An empty box must not get a new line from a plain Enter either.
     if (isSendKey(event)) event.preventDefault();
@@ -39,7 +47,7 @@
     <textarea
       rows="2"
       aria-label={t.message}
-      placeholder={t.placeholder}
+      placeholder={suggestion || t.placeholder}
       bind:value={text}
       onkeydown={keydown}
     ></textarea>

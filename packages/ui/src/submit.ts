@@ -9,3 +9,10 @@ export function submission(event: KeyboardEvent, text: string): string | null {
   if (!isSendKey(event)) return null;
   return text.trim() || null;
 }
+
+/** Whether a key puts the suggested next prompt into the box. It never sends it. */
+export function acceptsSuggestion(event: KeyboardEvent, text: string, suggestion: string): boolean {
+  if (text !== "" || suggestion === "" || event.shiftKey || event.isComposing) return false;
+  if (event.ctrlKey || event.metaKey || event.altKey) return false;
+  return event.key === "Tab" || event.key === "ArrowRight";
+}
