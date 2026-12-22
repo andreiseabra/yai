@@ -10,5 +10,5 @@
     "types": ["vite/client"],
     "noEmit": true
   },
-  "include": ["src/**/*", "test/**/*", "preview/**/*"]
+  "include": ["src/**/*", "test/**/*", "preview/**/*", "visual/**/*", "playwright.config.ts"]
 }

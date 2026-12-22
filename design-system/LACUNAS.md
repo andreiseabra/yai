@@ -5,8 +5,9 @@ O que o wireframe e `docs/plano/14` não definem. Até a definição, vale o pro
 - **Glifos**: o teste de cobertura com `fonttools` (`14` §2.6) ainda não foi feito.
 - **Componentes**: os da tela inicial e os base de `13` §3.2, com aparência provisória (não
   desenhada). Os de estrutura e do agente também existem, sem
-  desenho (os de celular ficam para a etapa 09). Faltam o catálogo publicado (06b.8; hoje há uma
-  página em `/?catalogo`) e a regressão visual (06b.9).
+  desenho (os de celular ficam para a etapa 09). O catálogo
+  é o site estático que o job `ui` gera e anexa à execução; não está numa URL pública. A
+  regressão visual compara só no Linux do CI.
 - **Créditos dos ícones**: os avisos do Lucide (ISC) e do vscicons (MIT) estão ao lado dos
   arquivos; o app precisa levá-los no pacote e na tela de créditos (etapa 07).
 - **Leitor de tela e alto contraste**: não testados com as ferramentas reais.

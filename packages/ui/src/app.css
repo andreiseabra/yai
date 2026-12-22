@@ -715,3 +715,13 @@ details:not([open]) > summary .tree-chevron { rotate: -90deg; }
 .shell-covered > .titlebar { grid-column: 1 / -1; display: flex; }
 .shell-narrow .titlebar-main,
 .shell-covered .titlebar-main { flex: 1; }
+
+/* The system asks for more contrast: faint lines and quiet text become plain. */
+@media (prefers-contrast: more) {
+  :root:root {
+    --color-border-subtle: var(--color-text-subtle);
+    --color-border-strong: var(--color-text-muted);
+    --color-text-subtle: var(--color-text-default);
+    --color-text-muted: var(--color-text-default);
+  }
+}

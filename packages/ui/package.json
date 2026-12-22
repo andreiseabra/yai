@@ -7,12 +7,15 @@
   "scripts": {
     "dev": "vite",
     "check": "svelte-check --tsconfig ./tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "catalog": "vite build",
+    "visual": "vite build && playwright test"
   },
   "dependencies": {
     "bits-ui": "^2.24.3"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@sveltejs/vite-plugin-svelte": "^6.2.4",
     "svelte": "^5.63.0",
     "svelte-check": "^4.8.1",
