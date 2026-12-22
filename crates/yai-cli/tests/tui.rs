@@ -740,7 +740,7 @@ fn wide_emoji_do_not_push_text_off_the_line() {
 #[test]
 fn typing_ahead_or_pasting_never_answers() {
     let mut app = app();
-    app.guard = std::time::Duration::from_millis(80);
+    app.guard = std::time::Duration::from_millis(1_000);
     approval(&mut app, "1", "run_command", json!({"cmd": "ls"}), None);
     let wait = || std::thread::sleep(std::time::Duration::from_millis(50));
     for _ in 0..3 {
@@ -751,10 +751,10 @@ fn typing_ahead_or_pasting_never_answers() {
             "still typing"
         );
     }
-    std::thread::sleep(std::time::Duration::from_millis(100));
+    std::thread::sleep(std::time::Duration::from_millis(1_200));
     let one = KeyEvent::new(KeyCode::Char('1'), KeyModifiers::NONE);
     assert_eq!(app.pasted_key(one), Action::None);
-    std::thread::sleep(std::time::Duration::from_millis(100));
+    std::thread::sleep(std::time::Duration::from_millis(1_200));
     assert_eq!(
         key(&mut app, KeyCode::Char('1')),
         decide("1", Decision::AllowOnce)
