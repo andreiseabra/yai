@@ -2,6 +2,7 @@
 //!
 //! Outputs are short, stable, never empty, and errors say what to do next.
 
+mod command;
 mod edit;
 mod read;
 mod search;
@@ -24,6 +25,10 @@ pub struct Workspace {
     seen: Arc<Mutex<HashMap<PathBuf, [u8; 32]>>>,
     /// Held while a file is changed, so two edits cannot undo each other.
     writing: Arc<Mutex<()>>,
+    /// Commands left running in the background.
+    jobs: Arc<Mutex<Vec<command::Job>>>,
+    /// Output files still referred to, removed after the jobs are stopped.
+    logs: Arc<Mutex<Vec<command::Log>>>,
 }
 
 impl Workspace {
@@ -32,6 +37,8 @@ impl Workspace {
             root,
             seen: Arc::default(),
             writing: Arc::default(),
+            jobs: Arc::default(),
+            logs: Arc::default(),
         }
     }
 
@@ -169,6 +176,21 @@ pub fn definitions() -> Vec<ToolDefinition> {
             }),
             &["path", "content"],
         )),
+        changes(definition(
+            "run_command",
+            if cfg!(windows) {
+                "Run a PowerShell command in the workspace. It cannot be given input."
+            } else {
+                "Run a shell command (sh) in the workspace. It cannot be given input."
+            },
+            json!({
+                "cmd": text("The command."),
+                "cwd": text("Directory to run in, relative to the workspace."),
+                "timeout": count("Seconds before it is stopped; 120 by default, at most 600."),
+                "background": { "type": "boolean", "description": "Leave it running, for servers and watchers; do not use &." },
+            }),
+            &["cmd"],
+        )),
     ]
 }
 
@@ -187,6 +209,7 @@ pub fn run(workspace: &Workspace, tool: &str, args: &Value) -> Result<String, To
         "grep" => search::grep(workspace, arguments(args)?),
         "edit_file" => edit::edit_file(workspace, arguments(args)?),
         "write_file" => edit::write_file(workspace, arguments(args)?),
+        "run_command" => command::run_command(workspace, arguments(args)?),
         _ => {
             let names: Vec<_> = definitions().into_iter().map(|t| t.name).collect();
             Err(ToolError(format!(

@@ -370,7 +370,7 @@ fn writing_asks_for_permission_by_default() {
         .filter(|t| t.default_permission == yai_protocol::PermissionRule::Ask)
         .map(|t| t.name.as_str())
         .collect();
-    assert_eq!(ask, ["edit_file", "write_file"]);
+    assert_eq!(ask, ["edit_file", "write_file", "run_command"]);
 }
 
 #[test]

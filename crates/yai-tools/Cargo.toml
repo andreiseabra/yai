@@ -16,9 +16,11 @@ grep-matcher = "0.1.10"
 grep-regex = "0.1.15"
 grep-searcher = "0.1.18"
 ignore = "0.4.35"
+portable-pty = "0.9.0"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sha2 = "0.11.3"
+sysinfo = "0.40.5"
 thiserror = "2.0.21"
 tree-sitter = "0.27.3"
 tree-sitter-javascript = "0.25.0"
@@ -31,3 +33,10 @@ yai-protocol = { version = "0.1.0", path = "../yai-protocol" }
 [dev-dependencies]
 insta = "1.49.0"
 yai-protocol = { path = "../yai-protocol" }
+
+[target."cfg(unix)".dependencies]
+nix = { version = "0.32.0", default-features = false, features = ["signal"] }
+
+[target."cfg(windows)".dependencies]
+win32job = "2.1.0"
+windows-sys = { version = "0.101.0", features = ["Win32_System_LibraryLoader"] }
