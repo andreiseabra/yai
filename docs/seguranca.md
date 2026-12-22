@@ -25,6 +25,7 @@ Consequências: `git init` e `git clone` por cima da raiz do projeto falham, e `
 - **A rede está aberta** (o proxy é a tarefa 04.5).
 - **Windows ainda não tem isolamento** (04.4).
 - No Linux não há o Landlock como alternativa quando falta o `bwrap`, nem filtro seccomp.
+- No Linux, o `/tmp` e o `/run` do comando começam vazios e não persistem entre comandos; o que aparecer em `.git/hooks`, `.git/config` e afins durante o comando é apagado ao fim.
 - Os caches de Cargo e Go são graváveis: um comando malicioso pode envenenar compilações futuras.
 - Segredos guardados no Chaveiro podem ser pedidos ao serviço do sistema.
 - `core.hooksPath` apontando para uma pasta do projeto (como `.husky/`) continua gravável.

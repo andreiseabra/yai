@@ -96,6 +96,9 @@ fn real(path: &Path) -> PathBuf {
 pub(crate) struct Wrapper {
     pub program: PathBuf,
     pub args: Vec<String>,
+    /// Protected paths that did not exist: what a mount cannot cover is removed
+    /// once the command is gone.
+    pub created: Vec<PathBuf>,
 }
 
 /// `None` where there is no way to isolate here.
@@ -104,12 +107,14 @@ pub(crate) fn wrapper(root: &Path, home: Option<&Path>, yai: Option<&Path>) -> O
         return Some(Wrapper {
             program: "/usr/bin/sandbox-exec".into(),
             args: vec!["-p".into(), profile(root, home, yai)],
+            created: Vec::new(),
         });
     }
     if cfg!(target_os = "linux") {
         return Some(Wrapper {
             program: bubblewrap()?.to_owned(),
             args: mounts(root, home, yai),
+            created: missing(root),
         });
     }
     None
@@ -127,7 +132,19 @@ pub(crate) fn bubblewrap() -> Option<&'static Path> {
                 .filter(|path| path.is_absolute() && path.is_file())
                 .find(|path| {
                     std::process::Command::new(path)
-                        .args(["--ro-bind", "/", "/", "--", "/bin/sh", "-c", ":"])
+                        // With the namespaces of the real run, or it says nothing.
+                        .args(NAMESPACES)
+                        .args([
+                            "--ro-bind",
+                            "/",
+                            "/",
+                            "--proc",
+                            "/proc",
+                            "--",
+                            "/bin/sh",
+                            "-c",
+                            ":",
+                        ])
                         .output()
                         .is_ok_and(|out| out.status.success())
                 })
@@ -135,21 +152,65 @@ pub(crate) fn bubblewrap() -> Option<&'static Path> {
         .as_deref()
 }
 
+/// Its own processes: nothing outside can be seen, signalled or read through
+/// `/proc`, and everything it started ends with it.
+const NAMESPACES: [&str; 3] = ["--unshare-user", "--unshare-pid", "--unshare-ipc"];
+
+/// What git would run that does not exist yet in the project's repositories.
+fn missing(root: &Path) -> Vec<PathBuf> {
+    repositories(&real(root))
+        .iter()
+        .filter(|git| !git.is_file())
+        .flat_map(|git| GIT_RUNS.iter().map(move |name| git.join(name)))
+        .filter(|path| path.symlink_metadata().is_err())
+        .collect()
+}
+
 /// The mounts of `bwrap`, the whole system read-only first; later ones cover
 /// earlier ones.
 fn mounts(root: &Path, home: Option<&Path>, yai: Option<&Path>) -> Vec<String> {
     let root = real(root);
     let home = home.map(real);
-    let mut args: Vec<String> = ["--die-with-parent", "--ro-bind", "/", "/", "--dev", "/dev"]
-        .map(String::from)
-        .to_vec();
+    let mut args: Vec<String> = NAMESPACES.map(String::from).to_vec();
+    // The system's sockets (session bus, systemd, containers) and everyone's
+    // temporary files are ways out: both folders start empty. The name server's
+    // settings live under `/run` and stay.
+    args.extend(
+        [
+            "--ro-bind",
+            "/",
+            "/",
+            "--dev",
+            "/dev",
+            "--proc",
+            "/proc",
+            "--tmpfs",
+            "/run",
+            "--ro-bind-try",
+            "/run/systemd/resolve",
+            "/run/systemd/resolve",
+            "--ro-bind-try",
+            "/run/NetworkManager",
+            "/run/NetworkManager",
+            "--ro-bind-try",
+            "/run/resolvconf",
+            "/run/resolvconf",
+            "--tmpfs",
+            "/tmp",
+            "--tmpfs",
+            "/var/tmp",
+            "--setenv",
+            "TMPDIR",
+            "/tmp",
+        ]
+        .map(String::from),
+    );
     let mut mount = |flag: &str, from: &Path, to: &Path| {
         args.extend([flag, &from.to_string_lossy(), &to.to_string_lossy()].map(String::from));
     };
-    mount("--bind-try", Path::new("/tmp"), Path::new("/tmp"));
-    mount("--bind-try", Path::new("/var/tmp"), Path::new("/var/tmp"));
     // A project that holds the whole home would make every file of it writable.
-    if !home.as_ref().is_some_and(|home| home.starts_with(&root)) {
+    let writable = !home.as_ref().is_some_and(|home| home.starts_with(&root));
+    if writable {
         mount("--bind", &root, &root);
     }
     if let Some(home) = &home {
@@ -158,10 +219,22 @@ fn mounts(root: &Path, home: Option<&Path>, yai: Option<&Path>) -> Vec<String> {
             mount("--bind-try", &path, &path);
         }
     }
-    // A mount point cannot be renamed, so these folders stay where their rules are.
     let repositories = repositories(&root);
-    for folder in repositories.iter().chain([&root.join(".yai")]) {
-        if folder.is_dir() {
+    if writable {
+        // A mount point cannot be renamed, but a folder above one can: every
+        // folder on the way to a protected one is made a mount point too.
+        let own = root.join(".yai");
+        let mut pinned: Vec<PathBuf> = repositories
+            .iter()
+            .chain([&own])
+            .flat_map(|folder| folder.ancestors().take_while(|a| *a != root))
+            .filter(|folder| folder.is_dir())
+            .map(Path::to_owned)
+            .collect();
+        // Parents before what is inside them.
+        pinned.sort();
+        pinned.dedup();
+        for folder in &pinned {
             mount("--bind", folder, folder);
         }
     }
@@ -185,7 +258,9 @@ fn mounts(root: &Path, home: Option<&Path>, yai: Option<&Path>) -> Vec<String> {
         let private = crate::confine::PRIVATE.iter().chain(SECRETS);
         private.map(move |path| home.join(path))
     });
-    let sockets = ["/var/run/docker.sock", "/run/docker.sock"].map(PathBuf::from);
+    let sockets = home
+        .iter()
+        .flat_map(|home| [home.join(".docker/run"), home.join(".1password")]);
     for path in both(secrets.chain(sockets).collect()) {
         let path = real(&path);
         if path.is_dir() {
@@ -348,6 +423,7 @@ mod linux_tests {
             root.join(".git/hooks"),
             root.join(".yai"),
             home.join(".ssh"),
+            root.join("vendor/lib/.git"),
         ] {
             std::fs::create_dir_all(folder).expect("folder");
         }
@@ -377,6 +453,11 @@ mod linux_tests {
         assert!(!ok(format!("echo x > {}", at(root.join(".git/config")))));
         assert!(!ok(format!("cd {} && mv .git g", at(root.clone()))));
         assert!(!ok(format!("cat {}", at(home.join(".ssh/id_test")))));
+        // Another repository's folder cannot be moved out from under its rules.
+        assert!(!ok(format!("cd {} && mv vendor v", at(root.clone()))));
+        // Nothing of the host's processes or system sockets is there.
+        assert!(!ok(format!("kill -0 {}", std::process::id())));
+        assert!(!ok("test -e /run/dbus/system_bus_socket".into()));
         let _ = std::fs::remove_dir_all(&base);
     }
 }

@@ -371,7 +371,13 @@ fn shell(cmd: &str, isolation: Option<Wrapper>) -> CommandBuilder {
     }
     // The agent of the user's keys would sign for whoever asks.
     if isolated {
-        command.env_remove("SSH_AUTH_SOCK");
+        for name in [
+            "SSH_AUTH_SOCK",
+            "DBUS_SESSION_BUS_ADDRESS",
+            "XDG_RUNTIME_DIR",
+        ] {
+            command.env_remove(name);
+        }
     }
     // Nothing here can answer a pager or a prompt.
     for (name, value) in [
@@ -460,6 +466,8 @@ fn harden_library_search() {
 /// A command and everything it started.
 pub(crate) struct Job {
     child: Box<dyn Child + Send + Sync>,
+    /// What the command must not leave behind.
+    sweep: Vec<PathBuf>,
     reaped: bool,
     /// Closing the terminal would hang up on the process.
     _master: Box<dyn MasterPty + Send>,
@@ -478,6 +486,17 @@ impl Job {
 impl Drop for Job {
     fn drop(&mut self) {
         kill_tree(self.child.as_mut(), self.reaped);
+        for path in &self.sweep {
+            // Never through a link: only the link itself goes.
+            let Ok(found) = path.symlink_metadata() else {
+                continue;
+            };
+            // Best effort: what stays is still refused by the next command.
+            let _ = match found.is_dir() {
+                true => std::fs::remove_dir_all(path),
+                false => std::fs::remove_file(path),
+            };
+        }
     }
 }
 
@@ -563,7 +582,11 @@ pub(crate) fn run_command(workspace: &Workspace, args: RunCommand) -> Result<Str
         .map_err(|e| failed(&e))?;
     let reader = pair.master.try_clone_reader().map_err(|e| failed(&e))?;
     let writer = pair.master.take_writer().map_err(|e| failed(&e))?;
-    let mut command = shell(&args.cmd, workspace.isolation());
+    let isolation = workspace.isolation();
+    let sweep = isolation
+        .as_ref()
+        .map_or_else(Vec::new, |w| w.created.clone());
+    let mut command = shell(&args.cmd, isolation);
     command.cwd(&cwd);
     let child = pair.slave.spawn_command(command).map_err(|e| failed(&e))?;
     drop(pair.slave);
@@ -574,6 +597,7 @@ pub(crate) fn run_command(workspace: &Workspace, args: RunCommand) -> Result<Str
         #[cfg(windows)]
         _contained: contain(child.as_ref()),
         child,
+        sweep,
         reaped: false,
         _master: pair.master,
     };
