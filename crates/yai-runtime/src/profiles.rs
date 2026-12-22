@@ -52,6 +52,13 @@ pub struct Profile {
     pub id: String,
     when: Vec<Condition>,
     pub llm: Llm,
+    /// Whether guessing the next prompt is worth its cost here.
+    #[serde(default = "yes")]
+    pub suggestions: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Deserialize)]

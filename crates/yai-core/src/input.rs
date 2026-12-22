@@ -138,7 +138,7 @@ pub(crate) fn compose(session: &mut Session, text: &str, attachments: &[Attachme
 }
 
 impl Core {
-    fn project_of(&self, id: &SessionId) -> Result<Arc<agent::Project>, CoreError> {
+    pub(crate) fn project_of(&self, id: &SessionId) -> Result<Arc<agent::Project>, CoreError> {
         self.inner
             .with(id, |session| session.project.clone())?
             .ok_or_else(|| CoreError::Project("this session has no project".into()))

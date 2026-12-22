@@ -29,6 +29,7 @@ pub struct LocalOptions {
 pub struct LocalModel {
     pub id: String,
     pub context: u32,
+    pub(crate) suggestions: bool,
     server: Arc<LlamaServer>,
 }
 
@@ -103,7 +104,8 @@ impl InferenceBackend for Deferred {
 fn load(options: LocalOptions) -> Result<(LocalModel, LlamaServerBackend), CoreError> {
     let hardware = hardware::detect().map_err(|e| CoreError::Hardware(e.to_string()))?;
     let catalog = Catalog::builtin()?;
-    let profile = &catalog.select(&hardware).profile.llm;
+    let selected = catalog.select(&hardware).profile;
+    let profile = &selected.llm;
     let store = ModelStore::open(&options.home)?;
     let installed: Vec<String> = store.list()?.into_iter().map(|r| r.id).collect();
     let id = pick_model(options.model.as_deref(), &profile.model, &installed)
@@ -121,6 +123,7 @@ fn load(options: LocalOptions) -> Result<(LocalModel, LlamaServerBackend), CoreE
     let model = LocalModel {
         id,
         context: llm.ctx,
+        suggestions: selected.suggestions,
         server,
     };
     Ok((model, backend))

@@ -1159,3 +1159,129 @@ fn a_short_screen_says_that_there_is_more_and_keeps_the_hint() {
         "{shown}"
     );
 }
+
+/// A finished turn with a guess in the empty box.
+fn guessed(guess: &str) -> App {
+    let mut app = app();
+    app.suggesting = true;
+    write(&mut app, "oi");
+    key(&mut app, KeyCode::Enter);
+    token(&mut app, "Feito.");
+    let asked = app.event(Event::Result {
+        text: String::new(),
+        usage: Usage::default(),
+        truncated: false,
+    });
+    assert_eq!(asked, Action::Suggest);
+    app.suggestion(Some(guess.into()));
+    app.take_finished();
+    app
+}
+
+#[test]
+fn enter_on_an_empty_box_never_sends_the_suggestion() {
+    let mut app = guessed("Adicione testes");
+    insta::assert_snapshot!("suggestion", card(&app));
+    assert_eq!(key(&mut app, KeyCode::Enter), Action::None);
+    assert_eq!(app.input().0, "");
+}
+
+#[test]
+fn tab_or_the_right_arrow_takes_it_into_the_box_to_be_edited() {
+    for accept in [KeyCode::Tab, KeyCode::Right] {
+        let mut app = guessed("Adicione testes");
+        assert_eq!(key(&mut app, accept), Action::None);
+        assert_eq!(app.input().0, "Adicione testes");
+        write(&mut app, " agora");
+        let sent = key(&mut app, KeyCode::Enter);
+        assert_eq!(sent, Action::Send("Adicione testes agora".into()));
+        let counts = app.counts;
+        assert_eq!((counts.shown, counts.accepted, counts.edited), (1, 1, 1));
+    }
+}
+
+#[test]
+fn typing_or_pasting_drops_it_and_tab_then_does_nothing() {
+    let mut app = guessed("Adicione testes");
+    write(&mut app, "a");
+    key(&mut app, KeyCode::Backspace);
+    assert_eq!(app.ghost(), None);
+    key(&mut app, KeyCode::Tab);
+    assert_eq!(app.input().0, "");
+    assert_eq!(app.counts.dismissed, 1);
+    let mut app = guessed("Adicione testes");
+    app.paste("x");
+    assert_eq!(app.ghost(), None);
+}
+
+#[test]
+fn a_late_guess_is_not_shown_over_what_is_being_done() {
+    let mut app = guessed("um");
+    write(&mut app, "x");
+    app.suggestion(Some("dois".into()));
+    assert_eq!(app.ghost(), None);
+    assert_eq!(app.counts.shown, 1);
+}
+
+#[test]
+fn the_usage_command_counts_the_suggestions() {
+    let mut app = guessed("um");
+    key(&mut app, KeyCode::Tab);
+    for _ in 0..2 {
+        key(&mut app, KeyCode::Backspace);
+    }
+    write(&mut app, "/uso");
+    key(&mut app, KeyCode::Enter);
+    let said = format!("{:?}", app.take_finished());
+    assert!(
+        said.contains("1 mostradas, 1 aceitas, 1 editadas"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_free_answer_takes_its_ghost_text_with_tab() {
+    let mut asking = dinner();
+    asking.kind = QuestionKind::Text;
+    asking.options.clear();
+    asking.suggested = Some("sopa".into());
+    let mut app = asked(vec![asking]);
+    assert!(card(&app).contains("sopa [Tab]"), "{}", card(&app));
+    key(&mut app, KeyCode::Tab);
+    let said = answers(key(&mut app, KeyCode::Enter));
+    assert_eq!(said["q1"].other_text.as_deref(), Some("sopa"));
+}
+
+#[test]
+fn a_guess_does_not_survive_a_rewind_a_new_conversation_or_ctrl_c() {
+    let mut app = guessed("um");
+    app.went_back("oi");
+    for _ in 0..2 {
+        key(&mut app, KeyCode::Backspace);
+    }
+    assert_eq!(app.ghost(), None);
+    let mut app = guessed("um");
+    app.cleared();
+    assert_eq!(app.ghost(), None);
+    let mut app = guessed("um");
+    press(&mut app, KeyCode::Char('c'), KeyModifiers::CONTROL);
+    assert_eq!(app.ghost(), None);
+}
+
+#[test]
+fn a_tab_inside_an_unmarked_paste_does_not_take_the_guess() {
+    let mut app = guessed("um");
+    app.pasted_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
+    assert_eq!(app.input().0, "");
+    assert_eq!(app.ghost(), None);
+}
+
+#[test]
+fn with_tab_enter_an_enter_typed_before_reading_sends_nothing() {
+    let mut app = guessed("um");
+    app.tab_enter = true;
+    app.drawn();
+    assert_eq!(key(&mut app, KeyCode::Enter), Action::None);
+    app.guard = std::time::Duration::ZERO;
+    assert_eq!(key(&mut app, KeyCode::Enter), Action::Send("um".into()));
+}

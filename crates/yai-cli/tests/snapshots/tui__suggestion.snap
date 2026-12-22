@@ -1,0 +1,7 @@
+---
+source: crates/yai-cli/tests/tui.rs
+expression: card(&app)
+---
+› Adicione testes [Tab]
+Enter envia · Ctrl+C sai
+Manual · pronto

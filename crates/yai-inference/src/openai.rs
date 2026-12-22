@@ -176,6 +176,9 @@ pub(crate) fn chat_body(model: &str, request: &ChatRequest) -> Value {
     if let Some(max_tokens) = request.max_tokens {
         body["max_tokens"] = json!(max_tokens);
     }
+    if request.no_thinking {
+        body["chat_template_kwargs"] = json!({ "enable_thinking": false });
+    }
     if let Some(temperature) = request.temperature {
         body["temperature"] = json!(temperature);
     }

@@ -280,6 +280,12 @@ impl QuestionCard {
                     ..Answer::default()
                 });
             }
+            // The ghost text of a free answer.
+            KeyCode::Tab if row == Row::Other && self.drafts[self.at].text.is_empty() => {
+                if let Some(guess) = self.questions[self.at].suggested.clone() {
+                    self.type_text(&visible(&guess));
+                }
+            }
             KeyCode::Char(c) if row == Row::Other => self.type_text(c.encode_utf8(&mut [0; 4])),
             KeyCode::Backspace if row == Row::Other => {
                 let draft = &mut self.drafts[self.at];
@@ -400,9 +406,12 @@ impl QuestionCard {
                         QuestionKind::Text => say(language, "Resposta", "Answer"),
                         QuestionKind::Choice => say(language, "Outro", "Other"),
                     };
-                    match d.text.is_empty() && !is_focused {
-                        true => format!("✎ {label}…"),
-                        false => format!("✎ {label}: {}", visible(&d.text)),
+                    match (d.text.is_empty(), &q.suggested) {
+                        (true, Some(guess)) if is_focused => {
+                            format!("✎ {label}: {} [Tab]", visible(guess))
+                        }
+                        (true, _) if !is_focused => format!("✎ {label}…"),
+                        _ => format!("✎ {label}: {}", visible(&d.text)),
                     }
                 }
                 (Row::Skip, ..) => say(language, "Pular", "Skip").to_owned(),

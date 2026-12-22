@@ -41,6 +41,13 @@ pub trait CoreClient: Send + Sync {
         answers: BTreeMap<String, Answer>,
     ) -> Result<(), CoreError>;
     async fn set_mode(&self, id: SessionId, mode: PermissionMode) -> Result<(), CoreError>;
+    /// A guess of what the user will ask next; dropping it cancels.
+    async fn suggest(
+        &self,
+        id: SessionId,
+        max_tokens: u32,
+        forced: bool,
+    ) -> Result<Option<String>, CoreError>;
     /// The project's files, for the user to mention.
     async fn files(&self, id: SessionId) -> Result<Vec<String>, CoreError>;
     /// Runs a command the user typed; dropping the future stops it.
@@ -105,6 +112,15 @@ impl CoreClient for InProcess {
 
     async fn set_mode(&self, id: SessionId, mode: PermissionMode) -> Result<(), CoreError> {
         self.0.set_mode(&id, mode)
+    }
+
+    async fn suggest(
+        &self,
+        id: SessionId,
+        max_tokens: u32,
+        forced: bool,
+    ) -> Result<Option<String>, CoreError> {
+        self.0.suggest(&id, max_tokens, forced).await
     }
 
     async fn files(&self, id: SessionId) -> Result<Vec<String>, CoreError> {

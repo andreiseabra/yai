@@ -45,6 +45,8 @@ pub struct ChatRequest {
     pub temperature: Option<f32>,
     /// The answer must be JSON following this schema.
     pub response_schema: Option<serde_json::Value>,
+    /// Answer at once, for short side requests.
+    pub no_thinking: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

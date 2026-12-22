@@ -1,0 +1,1 @@
+Do not answer the conversation. Write, in a single line and in the user's voice, the request they would most likely make now. No quotes, no explanation. If there is no clear next request, answer only NONE.

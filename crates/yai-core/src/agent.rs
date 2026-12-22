@@ -11,7 +11,7 @@ use yai_agent::{Answers, Host, Limits};
 use yai_inference::{ChatChunk, ChatRequest, FinishReason};
 use yai_protocol::{
     Decision, Event, Language, Message, OnQuestion, PermissionMode, PermissionRule, Question,
-    QuestionRequest, Role, SessionId, SessionOpts, ToolCall, Usage,
+    QuestionRequest, Role, SessionId, SessionOpts, ToolCall, ToolDefinition, Usage,
 };
 use yai_tools::Workspace;
 
@@ -248,6 +248,35 @@ impl Host for SessionHost<'_> {
 }
 
 /// Returns the usage and whether the answer was cut short.
+/// What a side request about an idle session needs.
+pub(crate) struct Snapshot {
+    pub messages: Vec<Message>,
+    pub tools: Vec<ToolDefinition>,
+    pub language: Language,
+    /// The last thing the user typed, without what was attached to it.
+    pub typed: String,
+}
+
+impl Core {
+    /// What the next request of an idle session would begin with.
+    pub(crate) fn snapshot(&self, id: &SessionId) -> Result<Option<Snapshot>, CoreError> {
+        let project = self.project_of(id)?;
+        let tools = lock(&project.permissions).visible(yai_agent::tools());
+        let sessions = self.inner.sessions();
+        let session = sessions.open.get(id).ok_or(CoreError::UnknownSession)?;
+        Ok(session.idle().then(|| Snapshot {
+            messages: session.history.clone(),
+            tools,
+            language: project.language,
+            typed: session
+                .marks
+                .last()
+                .map(|mark| mark.text.clone())
+                .unwrap_or_default(),
+        }))
+    }
+}
+
 pub(crate) async fn run(guard: &TurnGuard, project: &Project) -> Result<(Usage, bool), String> {
     let host = SessionHost { guard, project };
     let tools = lock(&project.permissions).visible(yai_agent::tools());

@@ -13,6 +13,7 @@ use futures_util::{FutureExt, StreamExt};
 use ratatui::backend::CrosstermBackend;
 use ratatui::{Terminal, TerminalOptions, Viewport};
 use terminal_colorsaurus::{QueryOptions, ThemeMode, theme_mode};
+use yai_core::config::Suggestions;
 use yai_core::{CoreClient, CoreError};
 use yai_protocol::{Language, SessionOpts, UserInput};
 
@@ -96,6 +97,7 @@ pub async fn run(
     first: Option<String>,
     opts: SessionOpts,
     model: &dyn Fn() -> Status,
+    suggestions: Suggestions,
 ) -> io::Result<()> {
     let other = |e: CoreError| io::Error::other(e.to_string());
     let mode = opts.mode;
@@ -120,8 +122,14 @@ pub async fn run(
     let mut keys = EventStream::new();
     // The command the user is running, stopped by dropping it.
     let mut shell = None;
+    // The guess of the next prompt, cancelled by dropping it.
+    let mut guessing = None;
+    let max_tokens = suggestions.max_tokens.unwrap_or(24);
+    let forced = suggestions.enabled == Some(true);
     let mut app = App::new(language);
     app.set_mode(mode);
+    app.suggesting = suggestions.enabled != Some(false);
+    app.tab_enter = suggestions.tab_enter;
     let mut told = false;
     show(&mut app, model(), &mut told);
     // The server may restart on its own: look now and then.
@@ -215,6 +223,9 @@ pub async fn run(
                         Err(error) => app.note(&error.to_string()),
                     }
                 }
+                Action::Suggest => {
+                    guessing = Some(client.suggest(id.clone(), max_tokens, forced));
+                }
                 Action::Mode(mode) => client.set_mode(id.clone(), mode).await.map_err(other)?,
                 Action::None => {}
             }
@@ -224,6 +235,8 @@ pub async fn run(
             tokio::select! {
                 key = keys.next() => match key {
                     Some(Ok(TermEvent::Key(key))) if key.kind != KeyEventKind::Release => {
+                        // Typing comes first: the guess would only be in the way.
+                        guessing = None;
                         let mut next = Some(key);
                         let mut burst = false;
                         while let Some(key) = next.take() {
@@ -255,7 +268,10 @@ pub async fn run(
                             }
                         }
                     }
-                    Some(Ok(TermEvent::Paste(text))) => app.paste(&text),
+                    Some(Ok(TermEvent::Paste(text))) => {
+                        guessing = None;
+                        app.paste(&text);
+                    }
                     Some(Ok(_)) => {}
                     Some(Err(error)) => return Err(error),
                     None => break,
@@ -281,6 +297,16 @@ pub async fn run(
                         Ok(result) => app.shell_done(&result.content, result.is_error),
                         Err(error) => app.shell_done(&error.to_string(), true),
                     }
+                }
+                guess = async {
+                    match &mut guessing {
+                        Some(running) => running.await,
+                        None => std::future::pending().await,
+                    }
+                } => {
+                    guessing = None;
+                    // A guess that failed is just none.
+                    app.suggestion(guess.ok().flatten());
                 }
                 () = &mut ended => break,
                 _ = ticks.tick() => show(&mut app, model(), &mut told),

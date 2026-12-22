@@ -7,6 +7,7 @@ mod input;
 mod local;
 pub mod permissions;
 mod sessions;
+mod suggest;
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -111,6 +112,11 @@ impl Session {
     fn emit(&mut self, event: Event) {
         self.listeners
             .retain(|listener| listener.unbounded_send(event.clone()).is_ok());
+    }
+
+    /// No turn running and nothing waiting for the user.
+    pub(crate) fn idle(&self) -> bool {
+        self.turn.is_none() && self.question.is_none()
     }
 
     fn is_running(&self, turn: u64) -> bool {

@@ -43,6 +43,29 @@ pub struct Config {
     pub profile: Option<String>,
     pub language: Option<Language>,
     pub permission_mode: Option<PermissionMode>,
+    pub suggestions: Suggestions,
+}
+
+/// `[ui.suggestions]` of `15-interacao-guiada.md` §2.4.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Suggestions {
+    pub enabled: Option<bool>,
+    /// Enter on an empty box sends the suggestion; only the user's file can.
+    pub tab_enter: bool,
+    pub max_tokens: Option<u32>,
+}
+
+#[derive(Default, Deserialize)]
+struct Ui {
+    #[serde(default)]
+    suggestions: UiSuggestions,
+}
+
+#[derive(Default, Deserialize)]
+struct UiSuggestions {
+    enabled: Option<bool>,
+    accept: Option<String>,
+    max_tokens: Option<u32>,
 }
 
 #[derive(Default, Deserialize)]
@@ -51,6 +74,8 @@ struct File {
     profile: Option<String>,
     language: Option<String>,
     permission_mode: Option<String>,
+    #[serde(default)]
+    ui: Ui,
 }
 
 pub fn parse_language(text: &str) -> Option<Language> {
@@ -99,6 +124,15 @@ fn values(origin: &str, file: File) -> Result<Config, ConfigError> {
             .transpose()?,
         model: file.model,
         profile: file.profile,
+        suggestions: Suggestions {
+            enabled: file.ui.suggestions.enabled,
+            tab_enter: match file.ui.suggestions.accept.as_deref() {
+                None | Some("tab") => false,
+                Some("tab_enter") => true,
+                Some(other) => return Err(invalid("suggestions.accept", other)),
+            },
+            max_tokens: file.ui.suggestions.max_tokens,
+        },
     })
 }
 
@@ -212,6 +246,11 @@ impl Config {
             profile: self.profile.or(below.profile),
             language: self.language.or(below.language),
             permission_mode: self.permission_mode.or(below.permission_mode),
+            suggestions: Suggestions {
+                enabled: self.suggestions.enabled.or(below.suggestions.enabled),
+                tab_enter: self.suggestions.tab_enter || below.suggestions.tab_enter,
+                max_tokens: self.suggestions.max_tokens.or(below.suggestions.max_tokens),
+            },
         }
     }
 
@@ -232,6 +271,10 @@ impl Config {
         shared.permission_mode = shared
             .permission_mode
             .filter(|&mode| strictness(mode) > strictness(inherited));
+        // Nor may it change what a key press sends, or spend what was not asked.
+        shared.suggestions.tab_enter = false;
+        shared.suggestions.enabled = shared.suggestions.enabled.filter(|on| !on);
+        shared.suggestions.max_tokens = None;
 
         let set = |name: &str| env(name).filter(|value| !value.is_empty());
         let mut environment = Self {
@@ -239,6 +282,7 @@ impl Config {
             profile: set("YAI_PROFILE"),
             ..Self::default()
         };
+        environment.suggestions.enabled = set("YAI_SUGGESTIONS").map(|value| value != "0");
         for (name, value) in [
             ("YAI_LANG", set("YAI_LANG")),
             ("YAI_PERMISSION_MODE", set("YAI_PERMISSION_MODE")),

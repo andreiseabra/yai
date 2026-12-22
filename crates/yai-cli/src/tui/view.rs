@@ -481,6 +481,26 @@ pub fn draw(frame: &mut Frame, app: &App) {
         })
         .collect();
 
+    // The guess of the next prompt, faint, in the empty box.
+    let input = match app.ghost().filter(|_| text.is_empty()) {
+        Some(ghost) => {
+            let rows = wrap_input(&format!("{ghost} [Tab]"), inner, 0).0;
+            rows.into_iter()
+                .take(INPUT_ROWS)
+                .enumerate()
+                .map(|(i, row)| {
+                    let prompt = if i == 0 { "› " } else { "  " };
+                    Line::from(vec![
+                        Span::styled(prompt, theme::accent()),
+                        Span::styled(row, theme::muted().patch(theme::emphasis())),
+                    ])
+                })
+                .collect()
+        }
+        None => input,
+    };
+    let shown = input.len().max(1);
+
     // The end of the open text, right above the input.
     let input_rows = u16::try_from(shown).unwrap_or(1);
     // The task list stays right above the input while work remains.

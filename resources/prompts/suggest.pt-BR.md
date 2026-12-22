@@ -1,0 +1,1 @@
+Não responda à conversa. Escreva, em uma única linha e na voz do usuário, o pedido que ele provavelmente faria agora. Sem aspas e sem explicação. Se não houver um próximo pedido claro, responda apenas NENHUMA.

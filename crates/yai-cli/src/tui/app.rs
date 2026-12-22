@@ -26,6 +26,8 @@ pub enum Action {
     Quit,
     Decide(ApprovalId, Decision),
     Answer(QuestionId, std::collections::BTreeMap<String, Answer>),
+    /// A guess of the next prompt is wanted.
+    Suggest,
     Mode(PermissionMode),
     /// The user is mentioning a file: the list is wanted.
     Files,
@@ -103,6 +105,15 @@ impl Block {
     }
 }
 
+/// What happened to the suggestions, counted here and nowhere else.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Counts {
+    pub shown: u32,
+    pub accepted: u32,
+    pub edited: u32,
+    pub dismissed: u32,
+}
+
 pub struct App {
     pub language: Language,
     input: String,
@@ -124,6 +135,16 @@ pub struct App {
     pub tasks: Vec<Task>,
     thought: Option<(Instant, String)>,
     cards: VecDeque<Card>,
+    /// Whether to ask for suggestions, and whether Enter alone takes one.
+    pub suggesting: bool,
+    pub tab_enter: bool,
+    /// The next prompt guessed, shown in the empty box.
+    ghost: Option<String>,
+    /// Since the guess could be read.
+    ghost_since: Option<Instant>,
+    /// The suggestion taken into the box, until it is sent.
+    taken: Option<String>,
+    pub counts: Counts,
     /// The agent's question, open until it is answered or withdrawn.
     question: Option<QuestionCard>,
     /// Keys typed before the card could be read do not answer it.
@@ -167,6 +188,12 @@ impl App {
             tasks: Vec::new(),
             thought: None,
             question: None,
+            suggesting: false,
+            tab_enter: false,
+            ghost: None,
+            ghost_since: None,
+            taken: None,
+            counts: Counts::default(),
             cards: VecDeque::new(),
             guard: Duration::from_millis(600),
             mode: PermissionMode::default(),
@@ -206,6 +233,46 @@ impl App {
         self.question.as_ref()
     }
 
+    pub fn ghost(&self) -> Option<&str> {
+        self.ghost.as_deref()
+    }
+
+    /// The guess arrived; it is shown only if nothing else is going on.
+    pub fn suggestion(&mut self, text: Option<String>) {
+        let quiet = !self.busy
+            && self.input.is_empty()
+            && self.cards.is_empty()
+            && self.question.is_none()
+            && self.menu.is_none();
+        if let Some(text) = text.filter(|_| quiet) {
+            self.counts.shown += 1;
+            self.ghost = Some(text);
+            self.ghost_since = None;
+        }
+    }
+
+    fn dismiss(&mut self) {
+        if self.ghost.take().is_some() {
+            self.counts.dismissed += 1;
+        }
+    }
+
+    /// The conversation or the box is being thrown away.
+    fn forget_guess(&mut self) {
+        self.dismiss();
+        self.taken = None;
+    }
+
+    /// Into the box, where it can be edited; sending is another key.
+    fn accept(&mut self) {
+        if let Some(text) = self.ghost.take() {
+            self.counts.accepted += 1;
+            self.cursor = text.len();
+            self.taken = Some(text.clone());
+            self.input = text;
+        }
+    }
+
     /// Model, mode, share of the window, speed and server.
     pub fn status(&self) -> (String, &'static str, String) {
         let before = match self.model.as_str() {
@@ -240,6 +307,9 @@ impl App {
 
     /// The screen was drawn: the card can be read from now on.
     pub fn drawn(&mut self) {
+        if self.ghost.is_some() {
+            self.ghost_since.get_or_insert_with(Instant::now);
+        }
         if let Some(card) = &mut self.question
             && !card.drawn
         {
@@ -340,6 +410,7 @@ impl App {
             card.type_text(&printable(text));
             return;
         }
+        self.dismiss();
         // The list was about what was there before; typing rebuilds it.
         if matches!(self.menu, Some(Menu::Files { .. })) {
             self.menu = None;
@@ -477,6 +548,7 @@ impl App {
 
     /// The conversation is now before `text`, which is ready to be edited.
     pub fn went_back(&mut self, text: &str) {
+        self.forget_guess();
         self.note(self.text(
             "Voltei para antes desta mensagem; o que está acima dela continua valendo.",
             "Back to before this message; what is above it still holds.",
@@ -499,6 +571,7 @@ impl App {
 
     /// A new conversation starts here.
     pub fn cleared(&mut self) {
+        self.forget_guess();
         self.context = 0;
         self.speed = None;
         self.used = (0, 0);
@@ -561,14 +634,27 @@ impl App {
                 let (input, output) = self.used;
                 let speed = self.speed.map_or_else(|| "–".into(), |s| s.to_string());
                 let seconds = self.working.as_secs();
-                match self.language {
+                let c = self.counts;
+                let guesses = match self.language {
+                    _ if c.shown == 0 => String::new(),
+                    Language::PtBr => format!(
+                        "\nSugestões: {} mostradas, {} aceitas, {} editadas, {} descartadas",
+                        c.shown, c.accepted, c.edited, c.dismissed
+                    ),
+                    Language::En => format!(
+                        "\nSuggestions: {} shown, {} accepted, {} edited, {} dismissed",
+                        c.shown, c.accepted, c.edited, c.dismissed
+                    ),
+                };
+                let line = match self.language {
                     Language::PtBr => format!(
                         "{input} tokens de entrada, {output} de saída · {speed} tok/s · {seconds} s trabalhando"
                     ),
                     Language::En => format!(
                         "{input} input tokens, {output} output · {speed} tok/s · {seconds} s working"
                     ),
-                }
+                };
+                line + &guesses
             }
             Some(Command::Exit) => return Action::Quit,
             Some(core @ (Command::Memory | Command::Clear | Command::Undo)) => {
@@ -580,6 +666,12 @@ impl App {
     }
 
     pub fn submit(&mut self, text: String) -> Action {
+        self.dismiss();
+        if let Some(taken) = self.taken.take()
+            && taken != text
+        {
+            self.counts.edited += 1;
+        }
         self.menu = None;
         self.mention = None;
         self.files = None;
@@ -617,6 +709,7 @@ impl App {
                 return Action::Quit;
             }
             self.leaving = true;
+            self.forget_guess();
             // With a question open, Esc skips it: this is what stops the turn.
             if self.question.is_some() && self.busy {
                 return Action::Interrupt;
@@ -665,6 +758,29 @@ impl App {
         }
         if let Some(action) = self.menu_key(key) {
             return action;
+        }
+        if self.ghost.is_some() && self.input.is_empty() {
+            match key.code {
+                KeyCode::Tab | KeyCode::Right => {
+                    self.accept();
+                    return Action::None;
+                }
+                KeyCode::Enter if self.tab_enter && key.modifiers.is_empty() => {
+                    // Sent only once it could have been read.
+                    let read = self
+                        .ghost_since
+                        .is_some_and(|at| at.elapsed() >= self.guard);
+                    if !read {
+                        return Action::None;
+                    }
+                    self.accept();
+                    self.cursor = 0;
+                    let text = std::mem::take(&mut self.input);
+                    return self.submit(text);
+                }
+                KeyCode::Char(_) => self.dismiss(),
+                _ => {}
+            }
         }
         if key.code == KeyCode::Esc && !self.busy && self.input.is_empty() {
             self.escaped = !escaped;
@@ -881,6 +997,8 @@ impl App {
                         "(answer cut at the token limit)",
                     );
                     self.push(Block::Note(note.to_owned()));
+                } else if self.suggesting && self.input.is_empty() {
+                    return Action::Suggest;
                 }
             }
             Event::Interrupted => {
@@ -1007,6 +1125,8 @@ impl App {
             }
             return Action::None;
         }
+        // A Tab or an arrow inside a paste takes no suggestion.
+        self.dismiss();
         if key.code == KeyCode::Enter {
             self.paste("\n");
             return Action::None;

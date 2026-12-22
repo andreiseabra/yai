@@ -120,7 +120,7 @@ pub fn run(
                 on_question: OnQuestion::Ask,
                 ..opts
             };
-            tui::run::run(&client, language, first, opts, &status).await
+            tui::run::run(&client, language, first, opts, &status, config.suggestions).await
         }
     });
     match result {
