@@ -34,7 +34,9 @@
   import CommandPalette from "../src/components/CommandPalette.svelte";
   import { recall, remember } from "../src/remember";
   import { visible } from "../src/approval";
-  import { waiting } from "../src/agent/state";
+  import { working } from "../src/agent/state";
+  import { notify } from "../src/notices.svelte";
+  import Notices from "../src/components/Notices.svelte";
   import type { ParseMarkdown } from "../src/markdown";
   import { baseName, type Entry, type SessionAction } from "../src/sessions";
   import Settings from "../src/components/Settings.svelte";
@@ -161,6 +163,37 @@
     const session = agent?.sessions.find((session) => session.id === id);
     if (session) void agent?.open(session);
   }
+  // What the other areas could not do is said in the box at the top.
+  $effect(() => {
+    const error = editor.error;
+    if (error) untrack(() => notify({ code: error.code, subject: error.path && visible(error.path) }));
+  });
+  $effect(() => {
+    const error = models?.error;
+    if (error) untrack(() => notify({ code: error.code, message: visible(error.message) }));
+  });
+  $effect(() => {
+    const error = extensions?.error;
+    if (error) untrack(() => notify({ code: error.code, message: visible(error.message) }));
+  });
+  // Texts, so that asking again does not say the same one twice.
+  const broken = $derived(extensions?.overview?.problems.map(visible).join("\n"));
+  const listFailed = $derived(models?.overview?.error);
+  const downloadFailed = $derived(models?.overview?.download?.error);
+  const calibrationFailed = $derived(models?.overview?.calibration?.error);
+  $effect(() => {
+    if (broken) untrack(() => notify({ message: broken }));
+  });
+  $effect(() => {
+    if (listFailed) untrack(() => notify({ message: visible(listFailed) }));
+  });
+  $effect(() => {
+    if (downloadFailed) untrack(() => notify({ code: "download_failed", message: downloadFailed }));
+  });
+  $effect(() => {
+    if (calibrationFailed) untrack(() => notify({ code: "calibration_failed", message: calibrationFailed }));
+  });
+
   const found = $derived(
     shown.map((entry) => ({
       id: entry.id,
@@ -172,6 +205,8 @@
 </script>
 
 <svelte:window bind:innerWidth={width} />
+
+<Notices {lang} />
 
 <div class={["shell", open && "shell-split", collapsed && "shell-collapsed", narrow && "shell-narrow", covering && "shell-covered"]}>
   <Titlebar
@@ -235,15 +270,12 @@
       <OnboardingGuide {onboarding} {lang} {onlanguage} />
     {:else}
     {#if talking && chat}
-      <Conversation items={chat.items} hidden={chat.hidden} waiting={waiting(chat)} {markdown} {lang} />
+      <Conversation items={chat.items} hidden={chat.hidden} working={working(chat)} queued={chat.queued} preparing={chat.preparing} {markdown} {lang} />
     {:else}
       <h2 class="greeting">{greeting}</h2>
     {/if}
     {#if agent && chat}
       <div class="dock">
-        {#if agent.mode === "full_access" && folder}
-          <p class="notice-error" role="status">{t.fullAccess}</p>
-        {/if}
         {#if approval}
           <!-- A card of its own for each request: no focus or text goes from one to the next. -->
           {#key `${agent.current}/${approval.id}`}
@@ -263,7 +295,6 @@
             pending
             compact={talking}
             attachments={agent.attachments}
-            rejected={agent.rejected}
             onattach={() => void agent.attach()}
             onremove={(id) => void agent.detach(id)}
             disabled={!ready}

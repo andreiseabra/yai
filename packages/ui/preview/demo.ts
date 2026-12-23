@@ -81,6 +81,18 @@ function sampleAgent(): Agent {
         const items = [{ content: "Ler os arquivos", status: "completed" }, { content: "Escrever o resumo", status: "in_progress" }];
         on({ type: "tool_call", call: { id: "t", name: "todo_write", arguments: { items } } } as AgentEvent);
       }
+      if (message.includes("passos")) {
+        const html = "<!doctype html>\n" + "<p class=\"a\">Pedro Álvares Cabral</p>\n".repeat(179);
+        const read = { id: "r", name: "read_file", arguments: { path: "notas.md" } };
+        const write = { id: "w", name: "write_file", arguments: { path: "pedro-alvares-cabral.html", content: html } };
+        on({ type: "tool_call", call: read });
+        on({ type: "tool_result", result: { call_id: "r", content: "ok", is_error: false } });
+        on({ type: "tool_call", call: write });
+        on({ type: "approval_needed", request: { id: "1", call: write, summary: "write_file", allow_always_pattern: "Edit(./pedro-alvares-cabral.html)" } });
+      }
+      if (message.includes("gerando")) on({ type: "tool_preparing", index: 0, name: "write_file", target: "index.html", chars: 3400 } as AgentEvent);
+      if (message.includes("erro")) on({ type: "error", message: "stopped after 30 steps without an answer", code: "step_limit" } as AgentEvent);
+      if (message.includes("longo")) on({ type: "result", text: "linha longa\n\n".repeat(60), truncated: false, usage: {} } as AgentEvent);
       if (message.includes("responda")) on({ type: "result", text: "## Principais fatos", truncated: false, usage: {} } as AgentEvent);
     },
     interrupt: async () => on({ type: "interrupted" }),

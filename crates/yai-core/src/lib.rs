@@ -133,7 +133,17 @@ struct Session {
     question: Option<Pending>,
     /// An answer the turn has not written yet: an interrupt must not lose it.
     answered: Option<(ToolCallId, String)>,
+    /// Sent while a turn ran, for its next step.
+    queued: Vec<(String, Vec<Attachment>)>,
+    /// Tokens the server last counted in the window; 0 when unknown.
+    real_tokens: u32,
+    /// This turn called tools or took a queued message: it is never rewound,
+    /// whatever a compaction did to the history since.
+    worked: bool,
 }
+
+/// More waiting than this is not someone typing.
+const QUEUE: usize = 20;
 
 struct Pending {
     request: QuestionRequest,
@@ -172,6 +182,35 @@ impl Session {
         let mut notes = std::mem::take(&mut self.sent_notes);
         notes.append(&mut self.notes);
         self.notes = notes;
+    }
+
+    /// Appends what was queued, each message telling the listeners.
+    fn deliver_queued(&mut self) {
+        if self.queued.is_empty() {
+            return;
+        }
+        for (text, attachments) in std::mem::take(&mut self.queued) {
+            self.worked = true;
+            let sent = input::compose(self, &text, &attachments);
+            self.history.push(message(Role::User, sent));
+            let attachments = attachments
+                .iter()
+                .filter_map(|attachment| match attachment {
+                    Attachment::Upload { name, .. } => Some(history::clean_name(name)),
+                    _ => None,
+                })
+                .collect();
+            self.emit(Event::UserMessage { text, attachments });
+        }
+        self.save();
+    }
+
+    fn drop_queued(&mut self) {
+        if self.queued.is_empty() {
+            return;
+        }
+        let messages = self.queued.drain(..).map(|(text, _)| text).collect();
+        self.emit(Event::QueuedDropped { messages });
     }
 
     fn cancel_question(&mut self) {
@@ -233,10 +272,12 @@ impl Session {
 
     /// Whether this turn already called tools: that happened and must be kept.
     fn used_tools(&self) -> bool {
-        self.history
-            .iter()
-            .skip(self.before_turn)
-            .any(|m| !m.tool_calls.is_empty())
+        self.worked
+            || self
+                .history
+                .iter()
+                .skip(self.before_turn)
+                .any(|m| !m.tool_calls.is_empty())
     }
 
     /// Drops a turn that failed, unless it already changed things.
@@ -730,11 +771,48 @@ impl Core {
         if session.turn.is_some() {
             return Err(CoreError::Busy);
         }
+        self.start_turn(session, id, input, attachments)
+    }
+
+    /// Like `send_attached`, but while a turn runs the message waits for its
+    /// next step. True when it was queued.
+    pub fn send_or_queue(
+        &self,
+        id: SessionId,
+        input: UserInput,
+        attachments: &[Attachment],
+    ) -> Result<bool, CoreError> {
+        let mut sessions = self.inner.sessions();
+        let session = sessions
+            .open
+            .get_mut(&id)
+            .ok_or(CoreError::UnknownSession)?;
+        if session.turn.is_none() {
+            return self
+                .start_turn(session, id, input, attachments)
+                .map(|()| false);
+        }
+        if session.queued.len() >= QUEUE {
+            return Err(CoreError::Busy);
+        }
+        self.fits(session, &input.text, attachments)?;
+        session.queued.push((input.text, attachments.to_vec()));
+        Ok(true)
+    }
+
+    fn start_turn(
+        &self,
+        session: &mut Session,
+        id: SessionId,
+        input: UserInput,
+        attachments: &[Attachment],
+    ) -> Result<(), CoreError> {
         self.fits(session, &input.text, attachments)?;
         // Moving on leaves a question from before without an answer.
         session.cancel_question();
         session.answer_pending_calls("the user did not answer and sent a new message instead");
         session.before_turn = session.history.len();
+        session.worked = false;
         if let Some(project) = &session.project
             && session.history.is_empty()
         {
@@ -812,6 +890,7 @@ impl Core {
                 session.save();
             }
             let (_, task) = session.turn.take()?;
+            session.drop_queued();
             session.close_interrupted();
             session.save();
             session.emit(Event::Interrupted);
@@ -934,6 +1013,7 @@ impl Core {
                 drop(waiting.send(answers));
             }
             Reply::Saved(call) => {
+                session.worked = true;
                 let content = yai_agent::questions::result(&answers);
                 let mut result = message(Role::Tool, content.clone());
                 result.tool_call_id = Some(call.clone());
@@ -1019,7 +1099,7 @@ impl Core {
         while let Some(event) = events.next().await {
             match event {
                 Event::Result { text, .. } => return Ok(text),
-                Event::Error { message } => return Err(CoreError::Turn(message)),
+                Event::Error { message, .. } => return Err(CoreError::Turn(message)),
                 Event::Interrupted => break,
                 _ => {}
             }
@@ -1035,7 +1115,7 @@ impl Core {
         let answer = loop {
             match events.next().await {
                 Some(Event::Result { text, .. }) => break Ok(text),
-                Some(Event::Error { message }) => break Err(CoreError::Turn(message)),
+                Some(Event::Error { message, .. }) => break Err(CoreError::Turn(message)),
                 Some(Event::Interrupted) => break Err(CoreError::Turn("interrupted".into())),
                 Some(_) => {}
                 None => break Err(CoreError::Turn("the turn ended early".into())),
@@ -1071,7 +1151,7 @@ impl Inner {
     }
 
     /// Closes a turn, unless an interrupt or a newer turn got there first.
-    fn finish(&self, id: &SessionId, turn: u64, outcome: Result<(Usage, bool), String>) {
+    fn finish(self: &Arc<Self>, id: &SessionId, turn: u64, outcome: Outcome) {
         let _ = self.with(id, |session| {
             if !session.is_running(turn) {
                 return;
@@ -1086,16 +1166,31 @@ impl Inner {
                         usage,
                         truncated,
                     });
+                    // Queued after the last step looked: a turn of its own.
+                    if !session.queued.is_empty() {
+                        session.deliver_queued();
+                        let core = Core {
+                            inner: self.clone(),
+                        };
+                        core.spawn_turn(session, id.clone());
+                    }
                 }
-                Err(message) => {
+                Err((code, message)) => {
                     session.abandon();
                     session.save();
-                    session.emit(Event::Error { message });
+                    session.drop_queued();
+                    session.emit(Event::Error {
+                        message,
+                        code: code.into(),
+                    });
                 }
             }
         });
     }
 }
+
+/// Usage and whether the answer was cut short, or a code and why it failed.
+type Outcome = Result<(Usage, bool), (&'static str, String)>;
 
 /// Ends the turn even if its task panics, so no one waits forever.
 struct TurnGuard {
@@ -1116,7 +1211,7 @@ impl Drop for TurnGuard {
             return;
         }
         // Does nothing when the turn already ended.
-        let crashed = Err("the turn stopped unexpectedly".into());
+        let crashed = Err(("turn_failed", "the turn stopped unexpectedly".into()));
         self.inner.finish(&self.id, self.turn, crashed);
     }
 }
@@ -1134,31 +1229,31 @@ async fn run_turn(guard: TurnGuard, project: Option<Arc<agent::Project>>) {
 }
 
 /// A plain answer, without tools. Returns the usage and whether it was cut short.
-async fn stream_answer(guard: &TurnGuard) -> Result<(Usage, bool), String> {
+async fn stream_answer(guard: &TurnGuard) -> Outcome {
     let request = ChatRequest {
         messages: guard
             .inner
             .with(&guard.id, |session| session.history.clone())
-            .map_err(|error| error.to_string())?,
+            .map_err(|error| ("unknown_session", error.to_string()))?,
         ..ChatRequest::default()
     };
     guard.inner.touch_slot(&guard.id);
-    let mut stream = guard
-        .inner
-        .backend
-        .chat(request)
-        .await
-        .map_err(|error| error.to_string())?;
+    let mut stream = guard.inner.backend.chat(request).await.map_err(failed)?;
     let mut done = (Usage::default(), false);
     while let Some(chunk) = stream.next().await {
-        match chunk.map_err(|error| error.to_string())? {
+        match chunk.map_err(failed)? {
             ChatChunk::Token(text) => guard.inner.token(&guard.id, guard.turn, text),
             ChatChunk::Done { finish, usage } => done = (usage, finish == FinishReason::Length),
             // No tools are offered here, and thinking has no event of its own.
-            ChatChunk::Reasoning(_) | ChatChunk::ToolCall(_) => {}
+            ChatChunk::Reasoning(_) | ChatChunk::ToolCall(_) | ChatChunk::ToolCallDelta { .. } => {}
         }
     }
     Ok(done)
+}
+
+fn failed(error: yai_inference::InferenceError) -> (&'static str, String) {
+    let error = yai_agent::AgentError::from(error);
+    (error.code(), error.to_string())
 }
 
 /// The machine's policy comes before any mode the user asks for.
@@ -1174,6 +1269,30 @@ mod tests {
     use yai_inference::FakeBackend;
 
     use super::*;
+
+    #[test]
+    fn a_turn_that_did_something_is_not_rewound() {
+        // As a compaction leaves it: the calls are in the summary.
+        let history = vec![
+            message(Role::System, "s".into()),
+            message(Role::User, "<summary>".into()),
+            message(Role::Assistant, "ok".into()),
+            message(Role::User, "faça".into()),
+        ];
+        for stopped in [true, false] {
+            let mut session = Session {
+                history: history.clone(),
+                before_turn: 3,
+                worked: true,
+                ..Session::default()
+            };
+            match stopped {
+                true => session.close_interrupted(),
+                false => session.abandon(),
+            }
+            assert_eq!(session.history.len(), 4);
+        }
+    }
 
     #[tokio::test]
     async fn a_task_that_outlived_its_turn_cannot_touch_the_next_one() {
@@ -1192,7 +1311,8 @@ mod tests {
 
         // The first turn, finishing late on another thread.
         core.inner.token(&id, 1, "velho".into());
-        core.inner.finish(&id, 1, Err("tarde demais".into()));
+        core.inner
+            .finish(&id, 1, Err(("turn_failed", "tarde demais".into())));
 
         let state = core.inner.with(&id, |s| {
             (s.partial.clone(), s.history.len(), s.turn.is_some())

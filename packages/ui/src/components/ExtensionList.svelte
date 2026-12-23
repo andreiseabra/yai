@@ -107,7 +107,6 @@
   <Spinner label={t.settings} />
 {:else}
   <div class="settings">
-    {#each all.problems as problem, at (at)}<p class="notice-error">{visible(problem)}</p>{/each}
     {#if section === "skills"}
       <div class="row">
         <Button variant="primary" disabled={ext.asking} onclick={() => void ext.pick(false)}>{t.installFolder}</Button>

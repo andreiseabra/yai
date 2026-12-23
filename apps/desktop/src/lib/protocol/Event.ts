@@ -10,7 +10,23 @@ import type { Usage } from "./Usage";
 /**
  * What a session emits while it runs; one JSON object per line in `stream-json`.
  */
-export type Event = { "type": "token", text: string, } | { "type": "reasoning", text: string, } | { "type": "tool_call", call: ToolCall, } | { "type": "tool_result", result: ToolResult, } | { "type": "progress", 
+export type Event = { "type": "token", text: string, } | { "type": "reasoning", text: string, } | { "type": "tool_call", call: ToolCall, } | { "type": "tool_preparing", 
+/**
+ * Which call of this answer.
+ */
+index: number, name: string, 
+/**
+ * The path or command, once known.
+ */
+target?: string, 
+/**
+ * Bytes of arguments written so far.
+ */
+chars: number, } | { "type": "discarded" } | { "type": "user_message", text: string, 
+/**
+ * Names of the attached files.
+ */
+attachments?: Array<string>, } | { "type": "queued_dropped", messages: Array<string>, } | { "type": "tool_result", result: ToolResult, } | { "type": "progress", 
 /**
  * Tokens the conversation now takes in the context window.
  */
@@ -22,4 +38,8 @@ answers: { [key in string]: Answer }, } | { "type": "question_cancelled", questi
 /**
  * The answer stopped at the token or context limit.
  */
-truncated: boolean, } | { "type": "interrupted" } | { "type": "error", message: string, };
+truncated: boolean, } | { "type": "interrupted" } | { "type": "error", message: string, 
+/**
+ * Stable, for the interface to translate.
+ */
+code: string, };

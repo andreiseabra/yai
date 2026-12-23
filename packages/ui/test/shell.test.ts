@@ -1,5 +1,6 @@
 import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
+import { notices } from "../src/notices.svelte";
 import { Agent, type AgentIO } from "../src/agent/controller.svelte";
 import { fromHistory } from "../src/agent/state";
 import ActivityPanel from "../src/components/ActivityPanel.svelte";
@@ -25,11 +26,10 @@ describe("attachments", () => {
   it("sends their ids, names them in the message and clears them", async () => {
     const { agent, sent } = io();
     await agent.attach();
-    expect(agent.rejected).toEqual([{ name: "b.bin", reason: "binary" }]);
+    expect(notices.list).toContainEqual(expect.objectContaining({ code: "attach_binary", subject: "b.bin" }));
     await agent.send("veja", null);
     expect(sent).toEqual([["s1", "veja", ["f1"]]]);
     expect(agent.attachments).toEqual([]);
-    expect(agent.rejected).toEqual([]);
     expect(agent.chat.items.at(-1)).toMatchObject({ kind: "user", text: "veja", files: ["a.txt"] });
   });
 
@@ -65,13 +65,9 @@ describe("composer", () => {
     expect(render(Composer, { props: {} }).body).toContain("Nenhuma pasta");
   });
 
-  it("shows each attachment with a way to remove it, and why one was refused", () => {
-    const html = render(Composer, {
-      props: { attachments: [{ id: "f", name: "a.txt", size: 2048 }], rejected: [{ name: "b.bin", reason: "binary" }] },
-    }).body;
+  it("shows each attachment with a way to remove it", () => {
+    const html = render(Composer, { props: { attachments: [{ id: "f", name: "a.txt", size: 2048 }] } }).body;
     expect(html).toContain('aria-label="Remover a.txt"');
-    expect(html).toContain("b.bin");
-    expect(html).toContain("binário");
   });
 });
 

@@ -70,19 +70,6 @@
     ];
   });
 
-  const errors = $derived<Record<string, string>>({
-    binary: t.errorBinary,
-    not_utf8: t.errorNotUtf8,
-    too_large: t.errorTooLarge,
-    not_found: t.errorNotFound,
-    outside: t.errorOutside,
-    private: t.errorPrivate,
-    protected: t.errorProtected,
-    read_only: t.errorReadOnly,
-    unknown_workspace: t.errorWorkspace,
-    unavailable: t.errorUnavailable,
-  });
-
   async function show(path: string) {
     await editor.openFile(path);
     if (width && width < 480 && editor.current === path) explorer = false;
@@ -189,11 +176,6 @@
         <IconButton label={t.bottomPanel} icon="panel-bottom" pressed={bottom} onclick={() => (bottom = !bottom)} />
       {/if}
     </div>
-    <p class="editor-error" role="alert" hidden={!editor.error}>
-      {#if editor.error}
-        {editor.error.path ? `${visible(editor.error.path)}: ` : ""}{errors[editor.error.code] ?? t.errorOther}
-      {/if}
-    </p>
     {#if current}
       <p class="breadcrumbs">
         {visible(current.path.split("/").slice(0, -1).join(" › "))}

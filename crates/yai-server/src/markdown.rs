@@ -231,8 +231,8 @@ fn parse(text: &str) -> Option<Vec<Block>> {
             Event::End(end) => builder.end(end),
             Event::Text(text) | Event::Html(text) | Event::InlineHtml(text) => builder.text(&text),
             Event::Code(text) => builder.add(Inline::Code { text: text.into() }),
-            Event::SoftBreak => builder.text(" "),
-            Event::HardBreak => builder.add(Inline::Break),
+            // As typed: models end lines of a list or an address with one newline.
+            Event::SoftBreak | Event::HardBreak => builder.add(Inline::Break),
             Event::Rule => builder.block(Block::Rule),
             _ => {}
         }
@@ -287,7 +287,7 @@ mod tests {
         assert_eq!(
             of("um  \ndois\ntrês"),
             json!([{"type": "paragraph",
-                "inline": [said("um"), {"type": "break"}, said("dois três")]}])
+                "inline": [said("um"), {"type": "break"}, said("dois"), {"type": "break"}, said("três")]}])
         );
     }
 

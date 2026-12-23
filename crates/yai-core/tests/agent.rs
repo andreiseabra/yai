@@ -50,7 +50,7 @@ async fn until(events: &mut (impl StreamExt<Item = Event> + Unpin), wanted: fn(&
             .expect("in time")
             .expect("event");
         match event {
-            Event::Error { message } => panic!("{message}"),
+            Event::Error { message, .. } => panic!("{message}"),
             event if wanted(&event) => return,
             _ => {}
         }
@@ -104,7 +104,7 @@ async fn an_edit_asks_and_dont_ask_again_is_honored() {
                         .expect("respond");
                 }
                 Some(Event::Result { .. }) => break,
-                Some(Event::Error { message }) => panic!("{message}"),
+                Some(Event::Error { message, .. }) => panic!("{message}"),
                 _ => {}
             }
         }

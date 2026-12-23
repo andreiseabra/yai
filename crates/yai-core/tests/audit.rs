@@ -67,7 +67,7 @@ async fn turn(name: &str, script: Vec<Vec<ChatChunk>>) -> (PathBuf, PathBuf) {
                 .await
                 .expect("respond"),
             Some(Event::Result { .. }) => return (root, home),
-            Some(Event::Error { message }) => panic!("{message}"),
+            Some(Event::Error { message, .. }) => panic!("{message}"),
             _ => {}
         }
     }

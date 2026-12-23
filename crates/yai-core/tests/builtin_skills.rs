@@ -155,7 +155,7 @@ async fn each_built_in_skill_is_used_and_the_task_done() {
                     used |= call.name == "skill" && call.arguments["name"] == case.skill;
                 }
                 Event::Result { text, .. } => break text,
-                Event::Error { message } => break message,
+                Event::Error { message, .. } => break message,
                 _ => {}
             }
         };

@@ -85,7 +85,7 @@ async fn hooks_format_after_an_edit_and_cannot_free_what_is_denied() {
                 assert_eq!(text, "testei");
                 break;
             }
-            Some(Event::Error { message }) => panic!("{message}"),
+            Some(Event::Error { message, .. }) => panic!("{message}"),
             _ => {}
         }
     }

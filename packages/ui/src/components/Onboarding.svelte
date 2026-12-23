@@ -77,8 +77,6 @@
   {:else}
     {#if download?.id === id && download.cancelled}
       <p class="muted">{t.downloadCancelled}</p>
-    {:else if download?.id === id && download.error}
-      <p class="notice-error" role="alert">{fill(t.downloadFailed, { error: visible(download.error) })}</p>
     {/if}
     <div class="row">
       <Button variant="primary" disabled={models.asking || !!download?.running} onclick={start}>{t.download}</Button>
@@ -114,7 +112,6 @@
     {/each}
   {:else if !all}
     <Spinner label={t.serverStarting} />
-    {#if models.error}<p class="notice-error" role="alert">{visible(models.error.message)}</p>{/if}
   {:else if onboarding.step === "machine"}
     <h2 class="card-title">{t.machineTitle}</h2>
     <dl class="details">
@@ -139,7 +136,6 @@
     />
   {:else}
     <h2 class="card-title">{t.downloadStep}</h2>
-    {#if models.error}<p class="notice-error" role="alert">{visible(models.error.message)}</p>{/if}
     {#if !all.runtime.installed}
       <div class="card">
         {#if all.runtime.download_bytes === null}
@@ -165,7 +161,6 @@
         {:else if all.current === model.id}
           <p role="status">{fill(t.modelReady, { name: visible(model.name) })}</p>
         {:else if all.runtime.installed}
-          {#if all.error}<p class="notice-error">{visible(all.error)}</p>{/if}
           <div class="row">
             <Button variant="primary" disabled={models.asking} onclick={() => void models.use(model.id)}>
               {t.useModel}

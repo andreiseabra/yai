@@ -65,6 +65,7 @@ async fn picked_files_reach_the_session_and_activity_answers() {
     let files = store.get(&[picked.files[0].id.clone()]).expect("held");
 
     let huge = SendRequest {
+        queue: false,
         text: "leia".into(),
         attachments: vec![AttachedText {
             name: "big".into(),
@@ -75,6 +76,7 @@ async fn picked_files_reach_the_session_and_activity_answers() {
     assert!(matches!(refused, Err(CoreError::Attachments(m)) if m.contains("do not fit")));
 
     let body = SendRequest {
+        queue: false,
         text: "leia".into(),
         attachments: files,
     };

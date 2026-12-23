@@ -44,7 +44,7 @@ async fn turn(core: &Core, id: &SessionId, text: &str, files: &[Attachment]) {
                     .await
                     .expect("approve");
             }
-            Event::Error { message } => panic!("{message}"),
+            Event::Error { message, .. } => panic!("{message}"),
             _ => {}
         }
     }

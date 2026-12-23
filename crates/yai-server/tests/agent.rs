@@ -146,7 +146,7 @@ async fn a_task_of_ten_steps_is_followed_and_approved_through_the_feed() {
                 assert_eq!(text, "Feito.");
                 break;
             }
-            Event::Error { message } => panic!("{message}"),
+            Event::Error { message, .. } => panic!("{message}"),
             _ => {}
         }
     }

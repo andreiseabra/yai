@@ -8,7 +8,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use serde_json::{Value, json};
 use yai_agent::{Host, Limits, run_turn, tools};
-use yai_inference::{ChatChunk, FakeBackend, FinishReason};
+use yai_inference::{ChatChunk, FakeBackend, FakeReply, FinishReason, InferenceError};
 use yai_protocol::{Decision, Event, Message, PermissionRule, Role, ToolCall, ToolCallId, Usage};
 use yai_tools::Workspace;
 
@@ -379,4 +379,258 @@ async fn a_stopped_turn_does_not_call_the_model_again() {
             .is_err()
     );
     assert_eq!(backend.requests().len(), 1);
+}
+
+#[tokio::test]
+async fn a_long_task_runs_past_thirty_steps() {
+    let (ws, root) = workspace("long");
+    for n in 0..45 {
+        fs::write(root.join(format!("{n}.txt")), format!("{n}\n")).expect("write");
+    }
+    let mut script: Vec<_> = (0..45)
+        .map(|n| calls(&[read("x", &format!("{n}.txt"))]))
+        .collect();
+    script.push(says("pronto"));
+    let backend = FakeBackend::new(script);
+    let outcome = run_turn(&backend, &ws, tools(), &Fake::allow(), Limits::default())
+        .await
+        .expect("turn");
+    assert_eq!(outcome.text, "pronto");
+}
+
+#[tokio::test]
+async fn going_round_two_calls_is_told_and_then_stopped() {
+    let (ws, _) = workspace("cycle");
+    let backend = FakeBackend::new((0..40).map(|n| {
+        let path = if n % 2 == 0 { "a.txt" } else { "b.txt" };
+        calls(&[read("x", path)])
+    }));
+    let host = Fake::allow();
+    let error = run_turn(&backend, &ws, tools(), &host, Limits::default())
+        .await
+        .expect_err("stop");
+    assert_eq!(error.code(), "repeating_call");
+    let results = host.results();
+    assert!(results.len() < 20, "{}", results.len());
+    assert!(
+        results.iter().any(|r| r.contains("same result")),
+        "{results:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_call_cut_by_the_token_limit_is_asked_for_again() {
+    let (ws, _) = workspace("cut");
+    let cut = vec![
+        ChatChunk::ToolCallDelta {
+            index: 0,
+            name: "write_file".into(),
+            target: None,
+            chars: 10,
+        },
+        done(FinishReason::Length),
+    ];
+    let backend = FakeBackend::new(vec![cut.clone(), cut, says("pronto")]);
+    let host = Fake::allow();
+    let outcome = run_turn(&backend, &ws, tools(), &host, Limits::default())
+        .await
+        .expect("turn");
+    assert_eq!(outcome.text, "pronto");
+    let messages = host.messages();
+    assert!(
+        messages.iter().any(|m| m.content.starts_with("[yai] ")),
+        "{messages:?}"
+    );
+    let events = host.events.lock().expect("lock");
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, Event::ToolPreparing { .. }))
+    );
+}
+
+#[tokio::test]
+async fn a_malformed_call_and_an_empty_answer_do_not_end_the_task() {
+    let (ws, _) = workspace("bad");
+    let bad = InferenceError::InvalidToolCall {
+        name: "write_file".into(),
+    };
+    let backend = FakeBackend::replies([
+        FakeReply::Broken(Vec::new(), bad),
+        FakeReply::Answer(calls(&[read("1", "a.txt")])),
+        FakeReply::Answer(says("")),
+        FakeReply::Answer(says("pronto")),
+    ]);
+    let outcome = run_turn(&backend, &ws, tools(), &Fake::allow(), Limits::default())
+        .await
+        .expect("turn");
+    assert_eq!(outcome.text, "pronto");
+}
+
+#[tokio::test]
+async fn a_full_window_that_cannot_be_compacted_has_its_own_code() {
+    let (ws, _) = workspace("full");
+    let full = InferenceError::Status {
+        status: 400,
+        body: "exceed_context_size_error".into(),
+    };
+    let backend = FakeBackend::replies([FakeReply::Fail(full)]);
+    let error = run_turn(&backend, &ws, tools(), &Fake::allow(), Limits::default())
+        .await
+        .expect_err("full");
+    assert_eq!(error.code(), "context_full");
+}
+
+/// A host whose user sends a message while the first answer is being written.
+struct Late {
+    inner: Fake,
+    waiting: Mutex<bool>,
+}
+
+#[async_trait]
+impl Host for Late {
+    async fn requesting(&self) {
+        let answered = self
+            .inner
+            .messages()
+            .iter()
+            .any(|m| m.role == Role::Assistant);
+        let mut waiting = self.waiting.lock().expect("lock");
+        if answered && *waiting {
+            *waiting = false;
+            let mut message = self.inner.messages()[0].clone();
+            message.content = "depois".into();
+            self.inner.push(message);
+        }
+    }
+    fn has_queued(&self) -> bool {
+        *self.waiting.lock().expect("lock")
+    }
+    fn messages(&self) -> Vec<Message> {
+        self.inner.messages()
+    }
+    fn push(&self, message: Message) {
+        self.inner.push(message);
+    }
+    fn emit(&self, event: Event) {
+        self.inner.emit(event);
+    }
+    fn decide(&self, call: &ToolCall) -> PermissionRule {
+        self.inner.decide(call)
+    }
+    async fn approve(&self, call: &ToolCall) -> Decision {
+        self.inner.approve(call).await
+    }
+}
+
+#[tokio::test]
+async fn a_message_queued_during_the_last_answer_still_gets_one() {
+    let (ws, _) = workspace("late");
+    let backend = FakeBackend::new(vec![says("um"), says("dois")]);
+    let host = Late {
+        inner: Fake::allow(),
+        waiting: Mutex::new(true),
+    };
+    let outcome = run_turn(&backend, &ws, tools(), &host, Limits::default())
+        .await
+        .expect("turn");
+    assert_eq!(outcome.text, "dois");
+    let roles: Vec<Role> = host.messages().iter().map(|m| m.role).collect();
+    assert_eq!(roles, [Role::User, Role::Assistant, Role::User]);
+}
+
+fn writing(index: u32) -> ChatChunk {
+    ChatChunk::ToolCallDelta {
+        index,
+        name: "write_file".into(),
+        target: None,
+        chars: 10,
+    }
+}
+
+#[tokio::test]
+async fn what_is_asked_for_again_is_discarded_on_screen_too() {
+    let (ws, _) = workspace("discard");
+    let cut = vec![writing(0), done(FinishReason::Length)];
+    let backend = FakeBackend::new(vec![cut, says("pronto")]);
+    let host = Fake::allow();
+    run_turn(&backend, &ws, tools(), &host, Limits::default())
+        .await
+        .expect("turn");
+    let events = host.events.lock().expect("lock");
+    assert!(events.iter().any(|e| matches!(e, Event::Discarded)));
+}
+
+#[tokio::test]
+async fn a_cut_call_beside_whole_ones_is_told_after_their_results() {
+    let (ws, _) = workspace("cut-beside");
+    let mut first = vec![writing(0), writing(1)];
+    first.extend(calls(&[read("1", "a.txt")]));
+    *first.last_mut().expect("done") = done(FinishReason::Length);
+    let backend = FakeBackend::new(vec![first, says("pronto")]);
+    let host = Fake::allow();
+    run_turn(&backend, &ws, tools(), &host, Limits::default())
+        .await
+        .expect("turn");
+    let messages = host.messages();
+    let at = messages
+        .iter()
+        .position(|m| m.role == Role::Tool)
+        .expect("result");
+    assert!(
+        messages[at + 1].content.starts_with("[yai] "),
+        "{messages:?}"
+    );
+}
+
+#[tokio::test]
+async fn an_accepted_request_forgets_earlier_overflows() {
+    struct Roomy(Fake);
+    #[async_trait]
+    impl Host for Roomy {
+        async fn compact_now(&self) -> bool {
+            true
+        }
+        fn messages(&self) -> Vec<Message> {
+            self.0.messages()
+        }
+        fn push(&self, message: Message) {
+            self.0.push(message);
+        }
+        fn emit(&self, event: Event) {
+            self.0.emit(event);
+        }
+        fn decide(&self, call: &ToolCall) -> PermissionRule {
+            self.0.decide(call)
+        }
+        async fn approve(&self, call: &ToolCall) -> Decision {
+            self.0.approve(call).await
+        }
+    }
+    let (ws, _) = workspace("overflows");
+    let full = || {
+        FakeReply::Fail(InferenceError::Status {
+            status: 400,
+            body: "exceed_context_size_error".into(),
+        })
+    };
+    let step = |path: &str| FakeReply::Answer(calls(&[read("1", path)]));
+    let backend = FakeBackend::replies([
+        full(),
+        full(),
+        step("a.txt"),
+        full(),
+        step("b.txt"),
+        FakeReply::Answer(says("pronto")),
+    ]);
+    let outcome = run_turn(
+        &backend,
+        &ws,
+        tools(),
+        &Roomy(Fake::allow()),
+        Limits::default(),
+    )
+    .await
+    .expect("turn");
+    assert_eq!(outcome.text, "pronto");
 }

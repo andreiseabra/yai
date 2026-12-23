@@ -37,26 +37,9 @@
   const t = $derived(messages[lang]);
   const sections = ["skills", "agents", "mcp", "hooks"] as const;
   const extending = $derived(sections.find((section) => section === tab));
-  const problem = $derived.by(() => {
-    const error = extending ? extensions?.error : models.error;
-    if (!error) return undefined;
-    const known: Record<string, string> = {
-      busy: t.errorBusy,
-      unavailable: t.errorUnavailable,
-      unknown_action: t.errorUnknownAction,
-      nothing_to_undo: t.errorNothingToUndo,
-      unknown_workspace: t.errorWorkspace,
-      installed: t.errorInstalled,
-      changed: t.errorChanged,
-      expired: t.errorExpired,
-      unseen: t.errorUnseen,
-    };
-    return known[error.code] ?? error.message;
-  });
 </script>
 
 <div class="settings settings-screen">
-  {#if problem}<p class="notice-error" role="alert">{problem}</p>{/if}
   <Tabs
     label={t.settings}
     tabs={[

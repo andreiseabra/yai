@@ -42,7 +42,12 @@
   {#if trigger}<Dialog.Trigger class="button button-secondary">{trigger}</Dialog.Trigger>{/if}
   <Dialog.Portal>
     <Dialog.Overlay class="overlay" />
-    <Dialog.Content class={["dialog", wide && "dialog-wide", !closable && "dialog-framed"].filter(Boolean).join(" ")} onOpenAutoFocus={focus}>
+    <Dialog.Content class={["dialog", wide && "dialog-wide", !closable && "dialog-framed"].filter(Boolean).join(" ")} onOpenAutoFocus={focus}
+      onInteractOutside={(event) => {
+        // Closing an error box is not leaving the dialog.
+        if ((event.target as Element | null)?.closest?.(".notices")) event.preventDefault();
+      }}
+    >
       <Dialog.Title class="dialog-title">{title}</Dialog.Title>
       {#if description}
         <Dialog.Description class="muted">{description}</Dialog.Description>

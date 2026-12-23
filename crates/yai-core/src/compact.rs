@@ -121,9 +121,14 @@ impl Inner {
         })
     }
 
+    /// Past the profile's point by the estimate, or past three quarters of the
+    /// window by the server's own count, which includes the tools.
     pub(crate) fn is_full(&self, id: &SessionId) -> bool {
-        self.context_use(id)
-            .is_ok_and(|used| used.limit > 0 && used.total() > used.limit)
+        let counted = self.with(id, |session| session.real_tokens).unwrap_or(0);
+        self.context_use(id).is_ok_and(|used| {
+            used.limit > 0
+                && (used.total() > used.limit || used.window > 0 && counted > used.window / 4 * 3)
+        })
     }
 
     /// Replaces what is behind the current request by a summary. `None` when
@@ -145,10 +150,19 @@ impl Inner {
         let answered = history
             .last()
             .is_some_and(|m| m.role == Role::Assistant && m.tool_calls.is_empty());
+        let asked = |m: &Message| {
+            m.role == Role::User
+                && !m.content.starts_with("[hook] ")
+                && !m.content.starts_with("[yai] ")
+        };
         let request = (!answered)
-            .then(|| history.iter().rposition(|m| m.role == Role::User))
+            .then(|| history.iter().rposition(asked))
             .flatten();
-        let kept = kept_from(&history, request);
+        let mut kept = kept_from(&history, request);
+        // Kept whole, a huge call or result would leave no room at all.
+        if self.window() > 0 && measure(&history[kept..]).total() > self.window() / 2 {
+            kept = history.len();
+        }
         // Everything between the system prompt and what stays.
         let old: Vec<Message> = history[1..kept]
             .iter()
@@ -237,6 +251,7 @@ impl Inner {
                 .marks
                 .extend(mark.map(|mark| Mark { at: 3, ..mark }));
             session.history = new;
+            session.real_tokens = 0;
             session.compact_again = 0;
             if let Some(transcript) = &mut session.transcript {
                 transcript.cut(1);

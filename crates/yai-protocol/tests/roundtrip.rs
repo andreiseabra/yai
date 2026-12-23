@@ -164,9 +164,10 @@ fn events() {
     );
     roundtrip(
         Event::Error {
+            code: "x".into(),
             message: "modelo indisponível".into(),
         },
-        json!({"type": "error", "message": "modelo indisponível"}),
+        json!({"type": "error", "message": "modelo indisponível", "code": "x"}),
     );
 }
 

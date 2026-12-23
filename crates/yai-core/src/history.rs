@@ -205,6 +205,7 @@ fn shown(history: &[Message], marks: &[(usize, &str)]) -> Vec<Message> {
                 (Role::System, String::new())
             }
             Role::User if message.content.starts_with("[hook] ") => continue,
+            Role::User if message.content.starts_with("[yai] ") => continue,
             Role::User => {
                 let mark = marks.iter().find(|(marked, _)| *marked == at);
                 let text = mark.map_or_else(|| typed(&message.content), |(_, text)| text);

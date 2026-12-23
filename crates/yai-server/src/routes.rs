@@ -418,22 +418,29 @@ async fn send(
 ) -> Response {
     let id = SessionId(id);
     let input = UserInput { text: body.text };
-    let sent = match body.attachments.is_empty() {
+    let files: Vec<Attachment> = body
+        .attachments
+        .into_iter()
+        .map(|file| Attachment::Upload {
+            name: file.name,
+            body: file.body,
+        })
+        .collect();
+    if body.queue {
+        let sent = match app.core.connect_mcp(&id).await {
+            Ok(()) => app.core.send_or_queue(id, input, &files),
+            Err(error) => Err(error),
+        };
+        return app.reply(sent, |queued| {
+            (StatusCode::ACCEPTED, Json(SendReply { queued })).into_response()
+        });
+    }
+    let sent = match files.is_empty() {
         true => app.client.send(id, input).await,
-        false => {
-            let files: Vec<Attachment> = body
-                .attachments
-                .into_iter()
-                .map(|file| Attachment::Upload {
-                    name: file.name,
-                    body: file.body,
-                })
-                .collect();
-            match app.core.connect_mcp(&id).await {
-                Ok(()) => app.core.send_attached(id, input, &files),
-                Err(error) => Err(error),
-            }
-        }
+        false => match app.core.connect_mcp(&id).await {
+            Ok(()) => app.core.send_attached(id, input, &files),
+            Err(error) => Err(error),
+        },
     };
     app.reply(sent, |()| StatusCode::ACCEPTED.into_response())
 }
@@ -520,7 +527,7 @@ async fn stream(mut socket: WebSocket, mut events: BoxStream<'static, Event>, wa
         tokio::select! {
             event = events.next() => {
                 let Some(mut event) = event else { break };
-                if let Event::Error { message } = &mut event {
+                if let Event::Error { message, .. } = &mut event {
                     *message = watching.app.redact(message);
                 }
                 let Ok(text) = serde_json::to_string(&event) else { continue };

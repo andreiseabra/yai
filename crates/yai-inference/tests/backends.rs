@@ -112,7 +112,12 @@ async fn collect(
 }
 
 fn chunks(items: Vec<Result<ChatChunk, InferenceError>>) -> Vec<ChatChunk> {
-    items.into_iter().map(|c| c.expect("chunk")).collect()
+    items
+        .into_iter()
+        .map(|c| c.expect("chunk"))
+        // What tells of a call being written has a test of its own.
+        .filter(|c| !matches!(c, ChatChunk::ToolCallDelta { .. }))
+        .collect()
 }
 
 #[tokio::test]
@@ -254,7 +259,7 @@ async fn reports_what_went_wrong() {
     let (url, _, _) = serve("200 OK", sse(&events, true), false).await;
     let got = collect(&OpenAiCompatBackend::new(&url, "m", None), request()).await;
     assert!(
-        matches!(&got[0], Err(InferenceError::InvalidToolCall { name }) if name == "read"),
+        matches!(&got[1], Err(InferenceError::InvalidToolCall { name }) if name == "read"),
         "{got:?}"
     );
 }

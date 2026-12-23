@@ -447,17 +447,37 @@ impl Host for SessionHost<'_> {
     async fn requesting(&self) {
         let (inner, id) = (&self.guard.inner, &self.guard.id);
         if inner.is_full(id) {
-            match inner.compact(id).await {
-                Ok(Some((before_tokens, after_tokens))) => self.emit(Event::Compacted {
+            self.compact_now().await;
+        }
+        self.while_running(|session| session.deliver_queued());
+        inner.touch_slot(id);
+    }
+
+    fn has_queued(&self) -> bool {
+        self.while_running(|session| !session.queued.is_empty())
+            .unwrap_or_default()
+    }
+
+    async fn compact_now(&self) -> bool {
+        match self.guard.inner.compact(&self.guard.id).await {
+            Ok(Some((before_tokens, after_tokens))) => {
+                self.emit(Event::Compacted {
                     before_tokens,
                     after_tokens,
-                }),
-                Ok(None) => {}
-                // The turn goes on; the server says if it no longer fits.
-                Err(error) => tracing::warn!(%error, "could not compact"),
+                });
+                true
+            }
+            Ok(None) => false,
+            // The turn goes on; the server says if it no longer fits.
+            Err(error) => {
+                tracing::warn!(%error, "could not compact");
+                false
             }
         }
-        inner.touch_slot(id);
+    }
+
+    fn discard(&self) {
+        self.while_running(|session| session.partial.clear());
     }
 
     fn messages(&self) -> Vec<Message> {
@@ -471,6 +491,7 @@ impl Host for SessionHost<'_> {
             if message.role == Role::Assistant {
                 session.partial.clear();
             }
+            session.worked |= !message.tool_calls.is_empty();
             session.history.push(message);
             session.save();
         });
@@ -483,6 +504,9 @@ impl Host for SessionHost<'_> {
         self.while_running(|session| {
             if let Event::Token { text } = &event {
                 session.partial.push_str(text);
+            }
+            if let Event::Progress { context_tokens, .. } = &event {
+                session.real_tokens = *context_tokens;
             }
             session.emit(event);
         });
@@ -700,7 +724,7 @@ impl Core {
     }
 }
 
-pub(crate) async fn run(guard: &TurnGuard, project: &Project) -> Result<(Usage, bool), String> {
+pub(crate) async fn run(guard: &TurnGuard, project: &Project) -> crate::Outcome {
     let host = SessionHost {
         guard,
         project,
@@ -718,11 +742,13 @@ pub(crate) async fn run(guard: &TurnGuard, project: &Project) -> Result<(Usage, 
         },
     )
     .await
-    .map_err(|error| error.to_string())?;
+    .map_err(|error| (error.code(), error.to_string()))?;
     let Some(schema) = &project.output_schema else {
         return Ok((outcome.usage, outcome.truncated));
     };
-    structured(guard, &host, schema, outcome).await
+    structured(guard, &host, schema, outcome)
+        .await
+        .map_err(|message| ("model_error", message))
 }
 
 /// A second request, without tools, that only puts the answer in the schema's
@@ -770,7 +796,9 @@ async fn structured(
                 usage += used;
                 host.while_running(|session| session.partial = std::mem::take(&mut json));
             }
-            Ok(ChatChunk::Reasoning(_) | ChatChunk::ToolCall(_)) => {}
+            Ok(
+                ChatChunk::Reasoning(_) | ChatChunk::ToolCall(_) | ChatChunk::ToolCallDelta { .. },
+            ) => {}
             Err(_) => break,
         }
     }

@@ -97,7 +97,7 @@ async fn a_task_is_planned_approved_implemented_and_reviewed() {
                     reviewed |= call.name == "task" && call.arguments["agent"] == "revisor";
                 }
                 Event::Result { text, .. } => break text,
-                Event::Error { message } => break message,
+                Event::Error { message, .. } => break message,
                 _ => {}
             }
         };

@@ -4,4 +4,9 @@ import type { AttachedText } from "./AttachedText";
 /**
  * The body of a message: what was typed and what goes attached to it.
  */
-export type SendRequest = { text: string, attachments?: Array<AttachedText>, };
+export type SendRequest = { text: string, attachments?: Array<AttachedText>, 
+/**
+ * While a turn runs, keep the message for its next step instead of
+ * refusing it; the answer is then a [`SendReply`].
+ */
+queue?: boolean, };

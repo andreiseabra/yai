@@ -52,7 +52,7 @@ async fn a_new_note_leaves_the_start_of_the_session_alone() {
                     .expect("in time")
                 {
                     Some(Event::Result { .. }) => break,
-                    Some(Event::Error { message }) => panic!("{message}"),
+                    Some(Event::Error { message, .. }) => panic!("{message}"),
                     _ => {}
                 }
             }

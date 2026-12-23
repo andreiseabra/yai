@@ -58,7 +58,7 @@ async fn a_skill_is_listed_and_read_without_asking() {
             Some(Event::ToolResult { result }) => read = result.content,
             Some(Event::ApprovalNeeded { .. }) => panic!("reading a skill does not ask"),
             Some(Event::Result { .. }) => break,
-            Some(Event::Error { message }) => panic!("{message}"),
+            Some(Event::Error { message, .. }) => panic!("{message}"),
             _ => {}
         }
     }

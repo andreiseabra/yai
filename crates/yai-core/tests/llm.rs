@@ -58,7 +58,7 @@ async fn a_local_model_writes_and_runs_a_hello_world() {
                 println!("answer: {text}");
                 break;
             }
-            Event::Error { message } => panic!("{message}"),
+            Event::Error { message, .. } => panic!("{message}"),
             _ => {}
         }
     }
@@ -157,7 +157,7 @@ async fn twenty_tasks_produce_no_unreadable_tool_calls() {
                     invalid.push(result.content);
                 }
                 Event::Result { .. } => break,
-                Event::Error { message } => {
+                Event::Error { message, .. } => {
                     failed_turns.push(format!("{number}: {message}"));
                     break;
                 }

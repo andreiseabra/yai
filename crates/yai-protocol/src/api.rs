@@ -467,6 +467,17 @@ pub struct SendRequest {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(as = "Option<Vec<AttachedText>>", optional)]
     pub attachments: Vec<AttachedText>,
+    /// While a turn runs, keep the message for its next step instead of
+    /// refusing it; the answer is then a [`SendReply`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub queue: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SendReply {
+    pub queued: bool,
 }
 
 /// A picked file, held by the app until it is sent. Named by `id` alone.

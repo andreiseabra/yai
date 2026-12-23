@@ -3,6 +3,7 @@
 
 pub mod questions;
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
@@ -27,6 +28,16 @@ use yai_tools::Workspace;
 pub trait Host: Send + Sync {
     /// A request is about to go to the model.
     async fn requesting(&self) {}
+    /// Whether a message from the user waits for the next request.
+    fn has_queued(&self) -> bool {
+        false
+    }
+    /// Makes room in the window at once. False when nothing could be done.
+    async fn compact_now(&self) -> bool {
+        false
+    }
+    /// Forgets the text of an answer that is about to be asked for again.
+    fn discard(&self) {}
 
     /// The conversation so far.
     fn messages(&self) -> Vec<Message>;
@@ -80,6 +91,9 @@ pub trait Host: Send + Sync {
     }
 }
 
+/// Only a backstop: loops are caught by what they repeat.
+const MAX_STEPS: usize = 300;
+
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
     /// Most rounds of tool calls in one turn.
@@ -91,7 +105,7 @@ pub struct Limits {
 impl Default for Limits {
     fn default() -> Self {
         Self {
-            max_steps: 30,
+            max_steps: MAX_STEPS,
             think_every_step: false,
         }
     }
@@ -118,7 +132,50 @@ pub enum AgentError {
     Repeating,
     #[error("stopped after {0} steps without an answer")]
     TooManySteps(usize),
+    #[error("the conversation does not fit in the model's context, even summarised")]
+    ContextFull,
+    #[error("stopped: the model's calls kept being cut at the token limit")]
+    OutputTooLong,
 }
+
+impl AgentError {
+    /// Stable, for an interface to translate.
+    pub fn code(&self) -> &'static str {
+        use yai_inference::InferenceError as E;
+        match self {
+            Self::Model(E::Unavailable | E::Connection(_)) => "model_unreachable",
+            Self::Model(E::InvalidToolCall { .. }) => "invalid_tool_call",
+            Self::Model(_) => "model_error",
+            Self::Interrupted => "interrupted",
+            Self::Unanswered => "unanswered",
+            Self::Repeating => "repeating_call",
+            Self::TooManySteps(_) => "step_limit",
+            Self::ContextFull => "context_full",
+            Self::OutputTooLong => "output_too_long",
+        }
+    }
+}
+
+/// The server refused a request longer than its window.
+fn overflowed(error: &yai_inference::InferenceError) -> bool {
+    use yai_inference::InferenceError as E;
+    let said = match error {
+        E::Status { body, .. } => body,
+        E::Server(message) => message,
+        _ => return false,
+    };
+    said.contains("exceed_context")
+        || said.contains("context size")
+        || said.contains("context length")
+}
+
+/// Times the same call may give the same result, between changes to files.
+const NOTE_AT: usize = 3;
+const GIVE_UP_AT: usize = 8;
+/// Times a malformed or cut call is asked for again in a turn.
+const RETRIES: u8 = 3;
+
+const CUT: &str = "[yai] Your last tool call was cut off at the token limit and was not run. Do the work in smaller parts: write a short file first, then add to it with several edit_file calls.";
 
 /// Identical calls in a row before the model is told, and then stopped.
 const WARN_AT: usize = 3;
@@ -394,6 +451,22 @@ const STOPS: u8 = 3;
 
 const NOBODY: &str = "there is nobody to answer this question";
 
+fn cut_note() -> Message {
+    Message {
+        role: Role::User,
+        content: CUT.into(),
+        tool_calls: Vec::new(),
+        tool_call_id: None,
+        attachments: Vec::new(),
+    }
+}
+
+/// Drops what was streamed of an answer that is asked for again.
+fn discard<H: Host>(host: &H) {
+    host.discard();
+    host.emit(Event::Discarded);
+}
+
 /// Appends the result of a call and tells the listeners.
 fn answer<H: Host>(
     host: &H,
@@ -444,6 +517,9 @@ pub async fn run_turn<H: Host>(
     let mut held = 0;
     // The step before only looked, and all of it worked.
     let mut routine = false;
+    let mut seen: HashMap<(String, String, String), usize> = HashMap::new();
+    let (mut malformed, mut cut_calls, mut overflows) = (0, 0, 0);
+    let (mut worked, mut silent) = (false, false);
 
     for step in 1.. {
         // The script of the next turn is not this one's to use.
@@ -459,13 +535,35 @@ pub async fn run_turn<H: Host>(
             no_thinking: routine && !limits.think_every_step,
             ..ChatRequest::default()
         };
-        let mut stream = backend.chat(request).await?;
+        let mut stream = match backend.chat(request).await {
+            Ok(stream) => stream,
+            Err(error) if overflowed(&error) => {
+                overflows += 1;
+                if overflows <= 2 && host.compact_now().await {
+                    continue;
+                }
+                return Err(AgentError::ContextFull);
+            }
+            Err(error) => return Err(error.into()),
+        };
+        overflows = 0;
         let mut text = String::new();
         let mut calls = Vec::new();
         let mut truncated = false;
         let mut started = None;
+        // Calls begun, whole or not: they are numbered from zero.
+        let (mut begun, mut broken) = (0, false);
         while let Some(chunk) = stream.next().await {
-            let chunk = chunk?;
+            let chunk = match chunk {
+                Ok(chunk) => chunk,
+                Err(yai_inference::InferenceError::InvalidToolCall { .. })
+                    if malformed < RETRIES =>
+                {
+                    broken = true;
+                    break;
+                }
+                Err(error) => return Err(error.into()),
+            };
             if !matches!(chunk, ChatChunk::Done { .. }) {
                 started.get_or_insert_with(Instant::now);
             }
@@ -475,6 +573,20 @@ pub async fn run_turn<H: Host>(
                     host.emit(Event::Token { text: token });
                 }
                 ChatChunk::ToolCall(call) => calls.push(call),
+                ChatChunk::ToolCallDelta {
+                    index,
+                    name,
+                    target,
+                    chars,
+                } => {
+                    begun = begun.max(index as usize + 1);
+                    host.emit(Event::ToolPreparing {
+                        index,
+                        name,
+                        target,
+                        chars: u32::try_from(chars).unwrap_or(u32::MAX),
+                    });
+                }
                 ChatChunk::Done {
                     finish,
                     usage: used,
@@ -490,7 +602,45 @@ pub async fn run_turn<H: Host>(
                 ChatChunk::Reasoning(text) => host.emit(Event::Reasoning { text }),
             }
         }
+        if broken {
+            malformed += 1;
+            discard(host);
+            routine = false;
+            continue;
+        }
         if calls.is_empty() {
+            if truncated && begun > 0 {
+                cut_calls += 1;
+                if cut_calls > RETRIES {
+                    return Err(AgentError::OutputTooLong);
+                }
+                discard(host);
+                // Room first; told to write less only if that was not it.
+                if !host.compact_now().await || cut_calls > 1 {
+                    host.push(cut_note());
+                }
+                routine = false;
+                continue;
+            }
+            // Half way through a task, saying nothing is not an answer.
+            if worked && !silent && !truncated && text.trim().is_empty() {
+                silent = true;
+                discard(host);
+                routine = false;
+                continue;
+            }
+            // What the user sent meanwhile is still to be answered.
+            if host.has_queued() {
+                host.push(Message {
+                    role: Role::Assistant,
+                    content: text,
+                    tool_calls: Vec::new(),
+                    tool_call_id: None,
+                    attachments: Vec::new(),
+                });
+                routine = false;
+                continue;
+            }
             // A hook that is never satisfied does not keep the turn for ever.
             if held < STOPS
                 && !truncated
@@ -516,6 +666,9 @@ pub async fn run_turn<H: Host>(
             });
         }
 
+        worked = true;
+        // One call was cut after others that are whole.
+        let cut = truncated && begun > calls.len();
         host.push(Message {
             role: Role::Assistant,
             content: text,
@@ -542,6 +695,7 @@ pub async fn run_turn<H: Host>(
 
         routine = calls.iter().all(reads_only);
         let mut next = 0;
+        let mut going_round = false;
         while next < calls.len() {
             if counts[next] >= WARN_AT {
                 answer(
@@ -571,17 +725,46 @@ pub async fn run_turn<H: Host>(
                 return Err(AgentError::Unanswered);
             }
             routine &= outcomes.iter().all(Result::is_ok);
-            for (call, outcome) in batch.iter().zip(outcomes) {
+            for (call, mut outcome) in batch.iter().zip(outcomes) {
                 let diff = match reads_only(call) {
                     true => None,
                     false => workspace.take_diff(),
                 };
+                // A change to the files makes looking again worth it.
+                if matches!(call.name.as_str(), "write_file" | "edit_file") && outcome.is_ok() {
+                    seen.clear();
+                }
+                let key = (
+                    call.name.clone(),
+                    call.arguments.to_string(),
+                    outcome.clone().unwrap_or_else(|error| error),
+                );
+                let times = seen.entry(key).or_insert(0);
+                *times += 1;
+                going_round |= *times >= GIVE_UP_AT;
+                if *times >= NOTE_AT {
+                    let note = format!(
+                        "\n\n[note: this same call gave this same result {times} times; do something else or give your answer]"
+                    );
+                    outcome = outcome.map(|t| t + &note).map_err(|t| t + &note);
+                }
                 answer(host, call, outcome, diff);
             }
             next += together;
         }
 
         // Only a repeat made after the warning came back ends the turn.
+        if cut {
+            cut_calls += 1;
+            if cut_calls > RETRIES {
+                return Err(AgentError::OutputTooLong);
+            }
+            host.push(cut_note());
+            routine = false;
+        }
+        if going_round {
+            return Err(AgentError::Repeating);
+        }
         if warned && counts.iter().any(|&count| count >= STOP_AT) {
             return Err(AgentError::Repeating);
         }

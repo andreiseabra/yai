@@ -254,6 +254,25 @@ struct PartialCall {
     id: String,
     name: String,
     arguments: String,
+    /// What was last told about it: whether with a target, and how long.
+    told: Option<(bool, usize)>,
+}
+
+/// Arguments grown by this many bytes are told again.
+const TOLD_EVERY: usize = 2048;
+
+/// The path or command of arguments still being written, once it is whole.
+/// It is near the start, so only that is looked at.
+fn target(arguments: &str) -> Option<String> {
+    let start = arguments.get(..arguments.floor_char_boundary(600))?;
+    ["\"path\"", "\"cmd\""].iter().find_map(|key| {
+        let after = &start[start.find(key)? + key.len()..];
+        let value = after.trim_start().strip_prefix(':')?.trim_start();
+        let mut read = serde_json::Deserializer::from_str(value).into_iter::<String>();
+        read.next()?
+            .ok()
+            .map(|text| text.chars().take(200).collect())
+    })
 }
 
 /// Turns the bytes of an event stream into chunks.
@@ -344,6 +363,27 @@ impl Decoder {
                     call.arguments
                         .push_str(function.arguments.as_deref().unwrap_or_default());
                 }
+                if call.name.is_empty() {
+                    continue;
+                }
+                let chars = call.arguments.len();
+                let found = match call.told {
+                    Some((true, at)) if chars < at + TOLD_EVERY => continue,
+                    _ => target(&call.arguments),
+                };
+                if let Some((had, at)) = call.told
+                    && chars < at + TOLD_EVERY
+                    && (had || found.is_none())
+                {
+                    continue;
+                }
+                call.told = Some((found.is_some(), chars));
+                self.ready.push_back(Ok(ChatChunk::ToolCallDelta {
+                    index,
+                    name: call.name.clone(),
+                    target: found,
+                    chars,
+                }));
             }
             if let Some(reason) = choice.finish_reason {
                 self.finish = Some(match reason.as_str() {
@@ -498,5 +538,29 @@ impl InferenceBackend for OpenAiCompatBackend {
             native_tools: true,
             grammar: false,
         }
+    }
+}
+
+#[cfg(test)]
+mod delta_tests {
+    use super::*;
+
+    #[test]
+    fn a_long_call_shows_itself_before_it_is_whole() {
+        let mut decoder = Decoder::default();
+        let line = |arguments: String| {
+            let data = json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "1",
+                "function": {"name": "write_file", "arguments": arguments}}]}}]});
+            format!("data: {data}\n")
+        };
+        decoder.feed(line("{\"path\": \"a.html\", \"content\": \"".into()).as_bytes());
+        decoder.feed(line("x".repeat(3000)).as_bytes());
+        let seen: Vec<_> = decoder.ready.drain(..).filter_map(Result::ok).collect();
+        assert_eq!(seen.len(), 2, "{seen:?}");
+        assert!(
+            matches!(&seen[0], ChatChunk::ToolCallDelta { name, target, .. }
+            if name == "write_file" && target.as_deref() == Some("a.html"))
+        );
+        assert!(matches!(&seen[1], ChatChunk::ToolCallDelta { chars, .. } if *chars > 3000));
     }
 }

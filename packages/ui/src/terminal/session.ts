@@ -1,4 +1,5 @@
 /** What ties a terminal on screen to the user's shell behind it. */
+import { notify } from "../notices.svelte";
 
 export type TerminalEvent = { type: "output"; data: Uint8Array } | { type: "exit"; code: number };
 
@@ -73,7 +74,8 @@ export function connect(
     (error) => {
       over = true;
       const code = (error as { code?: unknown } | null)?.code;
-      if (!closed) screen.write(`${words.failed(typeof code === "string" ? code : "unavailable")}\r\n`);
+      const known = typeof code === "string" ? code : "unavailable";
+      if (!closed) notify({ code: known, message: words.failed(known) });
     },
   );
 

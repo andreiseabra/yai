@@ -26,15 +26,6 @@
   const busy = $derived(models.asking || !!all?.task);
   const fill = (text: string, values: Record<string, string>) =>
     text.replace(/\{(\w+)\}/g, (whole, key: string) => values[key] ?? whole);
-  const problem = $derived.by(() => {
-    if (models.error) {
-      const known: Record<string, string> = { busy: t.errorBusy, unavailable: t.errorUnavailable };
-      return known[models.error.code] ?? visible(models.error.message);
-    }
-    if (download?.error) return fill(t.downloadFailed, { error: visible(download.error) });
-    return all?.error ? visible(all.error) : undefined;
-  });
-
   let asked = $state.raw<ModelInfo>();
   let asking = $state(false);
   function ask(model: ModelInfo) {
@@ -119,7 +110,6 @@
           </div>
         {/if}
       {/each}
-      {#if problem}<p class="notice-error menu-note" role="alert">{problem}</p>{/if}
     </DropdownMenu.Content>
   </DropdownMenu.Portal>
 </DropdownMenu.Root>

@@ -95,7 +95,7 @@ async fn a_projects_server_waits_for_a_yes_and_its_tools_ask() {
                 }
                 Some(Event::ToolResult { result: got }) => result = got.content,
                 Some(Event::Result { .. }) => break,
-                Some(Event::Error { message }) => panic!("{message}"),
+                Some(Event::Error { message, .. }) => panic!("{message}"),
                 _ => {}
             }
         }

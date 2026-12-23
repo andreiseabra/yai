@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { render } from "svelte/server";
+import { notices } from "../src/notices.svelte";
 import { Agent, type AgentIO, type Picked } from "../src/agent/controller.svelte";
-import Conversation from "../src/components/Conversation.svelte";
+import { problem } from "../src/problems";
 
 const picked: Picked = { files: [{ id: "f1", name: "a.txt", size: 1 }], rejected: [{ name: "b", reason: "binary" }] };
 
@@ -25,7 +26,6 @@ const other = { id: "s2", workspace: "", mode: "manual" as const, language: "pt-
 describe("pending attachments", () => {
   const cleared = (agent: Agent, gone: string[]) => {
     expect(agent.attachments).toEqual([]);
-    expect(agent.rejected).toEqual([]);
     expect(gone).toEqual(["f1"]);
   };
 
@@ -89,9 +89,7 @@ describe("pending attachments", () => {
   });
 
   it("errors are said in the user's language", () => {
-    const items = ["unknown_attachment", "attachments_too_large"].map((code, id) => ({ id, kind: "notice" as const, notice: "error" as const, code, text: "raw" }));
-    for (const lang of ["pt-BR", "en"] as const) {
-      expect(render(Conversation, { props: { items, lang } }).body).not.toContain("raw");
-    }
+    for (const code of ["unknown_attachment", "attachments_too_large", "attach_binary"])
+      for (const lang of ["pt-BR", "en"] as const) expect(problem(lang, { code, message: "raw" }).detail).toBeUndefined();
   });
 });

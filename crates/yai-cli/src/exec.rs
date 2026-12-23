@@ -213,7 +213,7 @@ pub async fn run(
                     }
                     break;
                 }
-                Event::Error { message } => {
+                Event::Error { message, .. } => {
                     code = if report.question.is_some() {
                         UNANSWERED
                     } else {

@@ -70,7 +70,7 @@ async fn ask(client: &dyn CoreClient, text: &str) -> Result<(), String> {
                 return Ok(());
             }
             Event::Interrupted => return Err("interrompido".into()),
-            Event::Error { message } => return Err(format!("o modelo falhou: {message}")),
+            Event::Error { message, .. } => return Err(format!("o modelo falhou: {message}")),
             _ => {}
         }
     }

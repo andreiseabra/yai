@@ -76,7 +76,7 @@ async fn turn(
             Some(Event::ToolResult { result: got }) => result = got.content,
             Some(Event::ToolCall { call }) => seen.push(format!("{} {}", call.id.0, call.name)),
             Some(Event::Result { .. }) => return (asked, result, seen),
-            Some(Event::Error { message }) => panic!("{message}"),
+            Some(Event::Error { message, .. }) => panic!("{message}"),
             _ => {}
         }
     }

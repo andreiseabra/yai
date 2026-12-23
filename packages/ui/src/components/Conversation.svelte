@@ -1,8 +1,11 @@
 <!-- What was said and done. Everything from the model and its tools is drawn as
   text: no markup of theirs is read and no address is opened. -->
 <script lang="ts">
-  import { explained, type Item } from "../agent/state";
+  import { type Chat, explained, type Item, type Queued } from "../agent/state";
   import { type Lang, messages } from "../i18n";
+  import { visible } from "../approval";
+  import { bytes } from "../models/format";
+  import { step } from "./step";
   import Icon from "./Icon.svelte";
   import ChatMessage from "./ChatMessage.svelte";
   import type { ParseMarkdown } from "../markdown";
@@ -13,40 +16,52 @@
     items,
     hidden = false,
     lang = "pt-BR",
-    waiting = false,
+    working = null,
+    queued = [],
+    preparing,
     markdown,
   }: {
     items: Item[];
     hidden?: boolean;
     lang?: Lang;
-    /** A message is on its way and nothing of the answer shows. */
-    waiting?: boolean;
+    /** What the running turn is doing, when no tool line says it. */
+    working?: "thinking" | "writing" | "preparing" | null;
+    preparing?: Chat["preparing"];
+    queued?: Queued[];
     markdown?: ParseMarkdown;
   } = $props();
   const t = $derived(messages[lang]);
   const asked = $derived(explained(items));
 
-  function said(item: Extract<Item, { kind: "notice" }>): string {
-    if (item.notice === "interrupted") return t.interrupted;
-    if (item.notice === "compacted") return t.compacted;
-    if (item.notice === "truncated") return t.answerTruncated;
-    const known: Record<string, string> = {
-      busy: t.errorBusy,
-      in_use: t.errorInUse,
-      unknown_session: t.errorSessionGone,
-      unavailable: t.errorUnavailable,
-      unknown_workspace: t.errorWorkspace,
-      unknown_attachment: t.errorAttachmentUnknown,
-      attachments_too_large: t.errorAttachmentsTooLarge,
-      model_loading: t.errorModelLoading,
-    };
-    return known[item.code ?? ""] ?? item.text ?? t.errorOther;
+  const said = (item: Extract<Item, { kind: "notice" }>) =>
+    ({ interrupted: t.interrupted, compacted: t.compacted, truncated: t.answerTruncated })[item.notice];
+
+  const doing = $derived.by(() => {
+    if (working === "writing") return t.writing;
+    if (working !== "preparing" || !preparing) return t.thinking;
+    const told = { parts: [], target: preparing.target && visible(preparing.target) };
+    return `${step(lang, preparing.name, told, "running")}… · ${bytes(preparing.chars, lang)}`;
+  });
+
+  /** The user is reading above the end. */
+  let above = $state(false);
+  let box: HTMLElement;
+
+  function toEnd() {
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    box.scrollTo({ top: box.scrollHeight, behavior: still ? "auto" : "smooth" });
+    // The button goes away: the keyboard stays in the conversation.
+    box.focus({ preventScroll: true });
   }
 
   /** Follows the end while the user is there, and leaves them be while they read above. */
-  function follow(box: HTMLElement) {
+  function follow(element: HTMLElement) {
+    box = element;
     let atEnd = true;
-    const scrolled = () => (atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < box.clientHeight / 4);
+    const scrolled = () => {
+      atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < box.clientHeight / 8;
+      above = !atEnd;
+    };
     const changed = new MutationObserver(() => atEnd && (box.scrollTop = box.scrollHeight));
     box.addEventListener("scroll", scrolled);
     changed.observe(box, { childList: true, subtree: true, characterData: true });
@@ -63,6 +78,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex (it scrolls) -->
+<div class="conversation-area">
 <div class="conversation" role="log" aria-label={t.conversation} tabindex="0" {@attach follow}>
   <div class="conversation-column">
     {#if hidden}<p class="muted">{t.historyHidden}</p>{/if}
@@ -81,13 +97,27 @@
       {:else if item.kind === "answers"}
         <ChatMessage from="user" {lang}>{item.answers.map((a) => `${a.question} ${a.answer ?? `(${t.skipped})`}`).join("\n")}</ChatMessage>
       {:else if item.kind === "tool" && !asked.has(item.id)}
-        <ToolCallCard call={item.call} result={item.result} denied={item.denied} past={item.past} split {lang} />
+        <ToolCallCard call={item.call} result={item.result} denied={item.denied} past={item.past} size={item} split {lang} />
       {:else if item.kind === "notice"}
-        <p class={item.notice === "error" ? "notice-error" : "muted"}>{said(item)}</p>
+        <p class="muted">{said(item)}</p>
       {/if}
     {/each}
-    {#if waiting}
-      <p class="typing" role="status"><span class="sr-only">{t.typing}</span><span></span><span></span><span></span></p>
+    {#if working}
+      <p class="typing" role="status">
+        <span class="typing-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+        <span class="muted step-title">{doing}</span>
+      </p>
     {/if}
+    {#each queued as one (one.id)}
+      <ChatMessage from="user" {lang}>{one.text}{#if one.files}<ul class="chips" aria-label={t.attachments}>
+            {#each one.files as file, at (at)}<li class="chip"><Icon name="file" size="sm" /><span>{file}</span></li>{/each}
+          </ul>{/if}{#if !one.next}<span class="queued-mark">{t.queued}</span>{/if}</ChatMessage>
+    {/each}
   </div>
+</div>
+{#if above}
+  <button class="icon-button to-end" type="button" aria-label={t.toEnd} title={t.toEnd} onclick={toEnd}>
+    <Icon name="arrow-down" />
+  </button>
+{/if}
 </div>

@@ -353,7 +353,7 @@ impl Server {
                 } => return Ok(PromptResponse::new(StopReason::MaxTokens)),
                 Event::Result { .. } => return Ok(PromptResponse::new(StopReason::EndTurn)),
                 Event::Interrupted => return Ok(PromptResponse::new(StopReason::Cancelled)),
-                Event::Error { message } => return Err(Error::internal_error().data(message)),
+                Event::Error { message, .. } => return Err(Error::internal_error().data(message)),
                 _ => {}
             }
         }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { notices } from "../src/notices.svelte";
 import { clipboardAction, osOf } from "../src/terminal/keys";
 import { ACK_EVERY, connect, type TerminalEvent, type TerminalIO } from "../src/terminal/session";
 import { terminalTheme } from "../src/terminal/theme";
@@ -121,7 +122,7 @@ describe("a terminal's connection", () => {
   it("says why it did not open", async () => {
     const t = fake();
     await t.refused({ code: "too_many_terminals", message: "m" });
-    expect(t.log.at(-1)).toBe("draw failed too_many_terminals\r\n");
+    expect(notices.list).toContainEqual(expect.objectContaining({ code: "too_many_terminals" }));
   });
   it("closes what opens after the tab is gone", async () => {
     const t = fake();

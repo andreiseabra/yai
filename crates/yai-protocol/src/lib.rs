@@ -330,6 +330,33 @@ pub enum Event {
     ToolCall {
         call: ToolCall,
     },
+    /// A call the model is still writing: its `tool_call` comes when whole.
+    ToolPreparing {
+        /// Which call of this answer.
+        index: u32,
+        name: String,
+        /// The path or command, once known.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        target: Option<String>,
+        /// Bytes of arguments written so far.
+        chars: u32,
+    },
+    /// The answer being written is asked for again: what was streamed of it,
+    /// text and calls being written, is not part of the conversation.
+    Discarded,
+    /// A message sent while a turn ran has joined the conversation.
+    UserMessage {
+        text: String,
+        /// Names of the attached files.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[ts(as = "Option<Vec<String>>", optional)]
+        attachments: Vec<String>,
+    },
+    /// Queued messages that will not be sent: the turn was cancelled or failed.
+    QueuedDropped {
+        messages: Vec<String>,
+    },
     ToolResult {
         result: ToolResult,
     },
@@ -377,5 +404,8 @@ pub enum Event {
     Interrupted,
     Error {
         message: String,
+        /// Stable, for the interface to translate.
+        #[serde(default)]
+        code: String,
     },
 }

@@ -428,24 +428,25 @@ async fn agent_send(
     session: String,
     text: String,
     attachments: Option<Vec<String>>,
-) -> Result<(), ApiError> {
+) -> Result<SendReply, ApiError> {
     // The turn comes first.
     server.guess.cancel();
     let ids = attachments.unwrap_or_default();
     let body = SendRequest {
         text,
         attachments: server.attachments.get(&ids)?,
+        queue: true,
     };
-    remote(&server)
+    let queued = remote(&server)
         .await?
-        .send_attached(SessionId(session), body)
+        .send_queued(SessionId(session), body)
         .await
         .map_err(refusal)?;
     // Gone once sent; a refused message keeps them for another try.
     for id in &ids {
         server.attachments.remove(id);
     }
-    Ok(())
+    Ok(SendReply { queued })
 }
 
 #[tauri::command]

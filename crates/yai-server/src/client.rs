@@ -359,6 +359,22 @@ impl Remote {
             .await
     }
 
+    /// `send_attached`, queued when a turn is running. True when it was.
+    pub async fn send_queued(
+        &self,
+        id: SessionId,
+        mut body: SendRequest,
+    ) -> Result<bool, CoreError> {
+        self.subscribed(&id).await;
+        body.queue = true;
+        let body = serde_json::to_vec(&body).map_err(lost)?;
+        let answer = self
+            .call(Method::POST, Self::path(&id, "messages"), body)
+            .await?;
+        let reply: SendReply = serde_json::from_slice(&answer).map_err(lost)?;
+        Ok(reply.queued)
+    }
+
     pub async fn audit_undo(&self, id: i64) -> Result<AuditRestored, ApiError> {
         self.request(Method::POST, "/api/audit/undo".into(), &AuditUndo { id })
             .await
@@ -535,6 +551,7 @@ async fn listen(
 ) {
     let lost = |why: String| Event::Error {
         message: format!("lost the server: {why}"),
+        code: "connection_lost".into(),
     };
     let open = async {
         let mut request = format!("ws://{addr}{path}")

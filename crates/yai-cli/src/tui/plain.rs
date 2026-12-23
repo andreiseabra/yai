@@ -103,7 +103,7 @@ pub async fn run(
                         Err(error) => return Err(other(error)),
                     }
                 }
-                Event::Error { message } => {
+                Event::Error { message, .. } => {
                     writeln!(out, "✗ {}", printable(&message))?;
                     failed = true;
                     break;

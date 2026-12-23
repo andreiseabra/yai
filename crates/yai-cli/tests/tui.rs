@@ -252,6 +252,7 @@ fn errors_show_and_free_the_input() {
     app.paste("oi");
     key(&mut app, KeyCode::Enter);
     app.event(Event::Error {
+        code: "x".into(),
         message: "o modelo \u{1b}caiu".into(),
     });
     let shown = screen(&mut terminal, &mut app);

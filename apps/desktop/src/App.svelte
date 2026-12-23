@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import Home from "../../../packages/ui/preview/Home.svelte";
   import StatusDot from "../../../packages/ui/src/components/StatusDot.svelte";
@@ -15,6 +16,7 @@
   import { models as modelsIO } from "./models";
   import { terminal } from "./terminal";
   import { indicator, type ServerStatus } from "./server";
+  import { notify } from "../../../packages/ui/src/notices.svelte";
 
   let server = $state<ServerStatus>({ state: "starting", lang: "pt-BR" });
   const shown = $derived(indicator(server));
@@ -89,6 +91,12 @@
       done = true;
       clearTimeout(timer);
     };
+  });
+
+  // Said once when it happens; the dot keeps showing it.
+  const broken = $derived(server.state === "failed" || server.state === "lost" ? server.state : undefined);
+  $effect(() => {
+    if (broken) untrack(() => notify({ code: `server_${broken}`, subject: server.detail }));
   });
 
   $effect(() => {

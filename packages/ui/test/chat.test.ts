@@ -73,7 +73,7 @@ describe("tools and approvals", () => {
   it.each([
     ["a result", result("x")],
     ["an interruption", { type: "interrupted" } as AgentEvent],
-    ["an error", { type: "error", message: "boom" } as AgentEvent],
+    ["an error", { type: "error", message: "boom", code: "" } as AgentEvent],
   ])("forgets what waits and leaves no call running after %s", (_, last) => {
     const chat = run(called("a"), approval("1", "a"), last);
     expect(chat.approvals).toEqual([]);
@@ -85,11 +85,6 @@ describe("tools and approvals", () => {
   it("marks a refused call", () => {
     const chat = run(called("a"), { type: "permission_denied", call: call("a") }, answered("a", "no", true));
     expect(tools(chat)[0]?.denied).toBe(true);
-  });
-
-  it("shows disguising characters in an error", () => {
-    const chat = run({ type: "error", message: "a\u202eb" });
-    expect(chat.items[0]).toMatchObject({ text: "a\\u202eb" });
   });
 });
 

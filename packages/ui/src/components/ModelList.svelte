@@ -83,7 +83,6 @@
         <p>{all.task === "calibrating" ? t.modelCalibrating : t.modelLoading}</p>
       {/if}
     </div>
-    {#if all.error}<p class="notice-error">{visible(all.error)}</p>{/if}
     {#each all.models as model (model.id)}
       <div class="card">
         <div class="card-head">
@@ -101,13 +100,9 @@
           <Progress label={progress(model, download)} value={(download.received / Math.max(1, download.total)) * 100} />
         {:else if download?.id === model.id && download.cancelled}
           <p class="muted">{t.downloadCancelled}</p>
-        {:else if download?.id === model.id && download.error}
-          <p class="notice-error">{fill(t.downloadFailed, { error: visible(download.error) })}</p>
         {/if}
         {#if all.calibration?.id === model.id}
-          {#if all.calibration.error}
-            <p class="notice-error">{fill(t.calibrationFailed, { error: visible(all.calibration.error) })}</p>
-          {:else}
+          {#if !all.calibration.error}
             <p class="muted">{calibrated(all.calibration)}</p>
           {/if}
         {/if}

@@ -186,7 +186,7 @@ mod measured {
                         .expect("respond"),
                     Event::ToolCall { call } => calls.push(call.arguments.to_string()),
                     Event::Result { text, .. } => break text,
-                    Event::Error { message } => break message,
+                    Event::Error { message, .. } => break message,
                     _ => {}
                 }
             };

@@ -1090,10 +1090,15 @@ impl App {
                 let note = self.text("interrompido", "interrupted").to_owned();
                 self.push(Block::Note(note));
             }
-            Event::Error { message } => {
+            Event::Error { message, .. } => {
                 self.end_turn();
                 self.push(Block::Note(format!("✗ {}", printable(&message))));
             }
+            // For interfaces that show a call being written, or queue messages.
+            Event::ToolPreparing { .. }
+            | Event::UserMessage { .. }
+            | Event::QueuedDropped { .. }
+            | Event::Discarded => {}
         }
         Action::None
     }

@@ -1,6 +1,7 @@
 /** The session on screen and what the user does with it, over whatever carries it to the server. */
 import { visible } from "../approval";
 import type { AgentEvent, Answer, ApiError, ContextUse, Decision, Message, PermissionMode, Session } from "../protocol";
+import { fail, notify } from "../notices.svelte";
 import { apply, type Chat, emptyChat, fromHistory, push } from "./state";
 
 export type AgentIO = {
@@ -10,7 +11,7 @@ export type AgentIO = {
   resume(session: string, mode: PermissionMode): Promise<Message[]>;
   /** From now on `on` gets the session's events; the session watched before is left. */
   watch(session: string, on: (event: AgentEvent) => void): Promise<void>;
-  send(session: string, text: string, attachments: string[]): Promise<void>;
+  send(session: string, text: string, attachments: string[]): Promise<unknown>;
   /** The system's file dialog: what was taken, and what was refused and why. */
   attach(): Promise<Picked>;
   detach(id: string): Promise<unknown>;
@@ -66,7 +67,6 @@ export class Agent {
   tabEnter = $state(false);
   /** Files that go with the next message. */
   attachments = $state.raw<Attached[]>([]);
-  rejected = $state.raw<Rejected[]>([]);
   #picking = false;
   /** Counts the times the pending files were let go: a dialog asked before is stale. */
   #dropped = 0;
@@ -102,7 +102,7 @@ export class Agent {
       const { files, rejected } = await this.io.attach();
       if (asked !== this.#dropped) return this.#release(files);
       this.attachments = [...this.attachments, ...files];
-      this.rejected = rejected;
+      for (const file of rejected) notify({ code: `attach_${file.reason}`, subject: visible(file.name) });
     } catch (error) {
       this.#fail(error);
     } finally {
@@ -112,7 +112,6 @@ export class Agent {
 
   async detach(id: string): Promise<void> {
     this.attachments = this.attachments.filter((file) => file.id !== id);
-    this.rejected = [];
     await this.io.detach(id).catch(() => {});
   }
 
@@ -126,7 +125,6 @@ export class Agent {
     this.#dropped++;
     this.#release(this.attachments);
     this.attachments = [];
-    this.rejected = [];
   }
 
   /** The folder chosen for a new session; another one lets the pending files go. */
@@ -195,8 +193,7 @@ export class Agent {
   }
 
   #fail(error: unknown): void {
-    const { code, message } = (error ?? {}) as Partial<ApiError>;
-    push(this.chat, { kind: "notice", notice: "error", text: message ?? String(error), ...(code && { code }) });
+    fail(error);
   }
 
   async #watch(session: string): Promise<void> {
@@ -204,7 +201,17 @@ export class Agent {
     const watching = ++this.#watching;
     await this.io.watch(session, (event) => {
       if (shown !== this.#shown || watching !== this.#watching) return;
+      // Dropped messages come back to the box, to be sent again.
+      if (event.type === "queued_dropped") {
+        this.draft = [this.#draft, ...event.messages].filter(Boolean).join("\n");
+        // Their files went with them over there.
+        const lost = this.chat.queued.some((one) => one.files && event.messages.includes(one.text));
+        if (lost) notify({ code: "queued_files_lost" });
+      }
       apply(this.chat, event);
+      if (event.type === "error") {
+        notify({ code: event.code, message: visible(event.message) });
+      }
       if (this.chat.busy || this.chat.question) this.dismiss();
       if (event.type === "result" && !event.truncated && this.#draft === "") void this.#suggest(session);
       if (event.type === "result" || event.type === "interrupted" || event.type === "error") {
@@ -273,14 +280,14 @@ export class Agent {
 
   async send(text: string, folder: Folder | null): Promise<void> {
     this.dismiss();
-    if (this.chat.busy || this.chat.question || this.opening) {
+    if (this.chat.question || this.opening || (this.chat.busy && this.current === undefined)) {
       this.draft = text;
       return;
     }
+    if (this.chat.busy) return this.#queue(this.current!, text);
     this.draft = "";
     const files = this.attachments;
     this.attachments = [];
-    this.rejected = [];
     this.chat.busy = true;
     const dropped = this.#dropped;
     try {
@@ -297,7 +304,7 @@ export class Agent {
         await this.#watch(session);
         await this.#changes;
       }
-      push(this.chat, { kind: "user", text, ...(files.length && { files: files.map((file) => visible(file.name)) }) });
+      push(this.chat, { kind: "user", text, echo: true, ...(files.length && { files: files.map((file) => visible(file.name)) }) });
       await this.io.send(session, text, files.map((file) => file.id));
       void this.refresh();
     } catch (error) {
@@ -311,6 +318,41 @@ export class Agent {
       this.#fail(error);
     } finally {
       this.opening = false;
+    }
+  }
+
+  /** Sent while a turn runs: it waits on screen until the server takes it. */
+  async #queue(session: string, text: string): Promise<void> {
+    this.draft = "";
+    const files = this.attachments;
+    this.attachments = [];
+    const chat = this.chat;
+    const id = chat.next++;
+    chat.queued.push({ id, text, ...(files.length && { files: files.map((file) => visible(file.name)) }) });
+    const dropped = this.#dropped;
+    const ended = chat.ends.length;
+    try {
+      const reply = await this.io.send(session, text, files.map((file) => file.id));
+      // Not queued: the turn had just ended, and this one started another.
+      const at = chat.queued.findIndex((one) => one.id === id);
+      if (at < 0 || (reply as { queued?: boolean } | undefined)?.queued) return;
+      const boundary = chat.ends[ended];
+      // The running turn has yet to be seen ending: the message waits for that.
+      if (boundary === undefined) return void (chat.queued[at]!.next = true);
+      // It ended during the wait: the message goes before what the new turn has said.
+      const [one] = chat.queued.splice(at, 1);
+      push(chat, { kind: "user", text, echo: true, ...(one?.files && { files: one.files }) });
+      const bubble = chat.items.pop()!;
+      const after = chat.items.findIndex((item) => item.id >= boundary);
+      chat.items.splice(after < 0 ? chat.items.length : after, 0, bubble);
+    } catch (error) {
+      chat.queued = chat.queued.filter((one) => one.id !== id);
+      if (dropped !== this.#dropped) this.#release(files);
+      else {
+        this.attachments = [...files, ...this.attachments];
+        if (this.draft === "") this.draft = text;
+      }
+      this.#fail(error);
     }
   }
 

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { type Snippet, untrack } from "svelte";
-  import type { Attached, Rejected } from "../agent/controller.svelte";
+  import type { Attached } from "../agent/controller.svelte";
   import { visible } from "../approval";
   import { type Lang, messages, unavailable } from "../i18n";
   import { bytes } from "../models/format";
@@ -31,14 +31,12 @@
     folders,
     compact = false,
     attachments = [],
-    rejected = [],
     onattach,
     onremove,
   }: {
     /** A started conversation: one row, and no folder to choose. */
     compact?: boolean;
     attachments?: Attached[];
-    rejected?: Rejected[];
     /** Without it attaching is not offered. */
     onattach?: () => void;
     onremove?: (id: string) => void;
@@ -81,8 +79,6 @@
     if (untrack(() => refocus) && document.activeElement === document.body) box.focus();
   }
 
-  const reasons = $derived({ binary: t.attachBinary, too_large: t.attachTooLarge, unreadable: t.attachUnreadable, too_many: t.attachTooMany });
-
   /** In one row the box is as tall as its text, up to the stylesheet's limit. */
   function grow(box: HTMLTextAreaElement) {
     $effect(() => {
@@ -100,7 +96,7 @@
   });
 
   /** Something to send, and nothing in the way of sending it. */
-  const written = $derived(text.trim() !== "" && !busy);
+  const written = $derived(text.trim() !== "");
   function send() {
     const message = text.trim();
     if (!message || !onsend) return;
@@ -128,8 +124,7 @@
     const message = submission(event, text);
     // An empty box must not get a new line from a plain Enter either.
     if (isSendKey(event)) event.preventDefault();
-    // While a turn runs, what is typed stays in the box.
-    if (message === null || !onsend || busy) return;
+    if (message === null || !onsend) return;
     text = "";
     onsend(message);
   }
@@ -159,6 +154,9 @@
 {/snippet}
 
 {#snippet actions()}
+  {#if written}
+    <IconButton label={extra(t.voice)} disabled={soon || pending} icon="audio-lines" />
+  {/if}
   <IconButton label={extra(t.dictate)} disabled={soon || pending} icon="mic" />
   {#if written}
     <button class="icon-button send-button" type="button" aria-label={t.send} title={t.send} disabled={soon || disabled} onclick={send}>
@@ -185,13 +183,6 @@
             <span class="chip-size">{bytes(file.size, lang)}</span>
             <IconButton label={t.removeAttachment.replace("{name}", () => visible(file.name))} icon="x" onclick={() => onremove?.(file.id)} />
           </li>
-        {/each}
-      </ul>
-    {/if}
-    {#if rejected.length}
-      <ul class="notice-error" role="alert">
-        {#each rejected as file, at (at)}
-          <li>{visible(file.name)}: {reasons[file.reason] ?? t.attachUnreadable}</li>
         {/each}
       </ul>
     {/if}

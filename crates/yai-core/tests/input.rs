@@ -52,7 +52,7 @@ async fn until(events: &mut (impl StreamExt<Item = Event> + Unpin), wanted: fn(&
             .expect("in time")
             .expect("event");
         match event {
-            Event::Error { message } => panic!("{message}"),
+            Event::Error { message, .. } => panic!("{message}"),
             event if wanted(&event) => return,
             _ => {}
         }

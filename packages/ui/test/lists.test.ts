@@ -1,6 +1,6 @@
 import { render } from "svelte/server";
 import { describe, expect, it, vi } from "vitest";
-import { emptyChat, push, waiting } from "../src/agent/state";
+import { emptyChat, push, working } from "../src/agent/state";
 import Composer from "../src/components/Composer.svelte";
 import Markdown from "../src/components/Markdown.svelte";
 import Sidebar from "../src/components/Sidebar.svelte";
@@ -50,7 +50,10 @@ describe("the composer", () => {
     expect(empty).not.toContain('aria-label="Enviar"');
     const written = render(Composer, { props: { text: "oi", onsend: () => {} } }).body;
     expect(written).toContain('aria-label="Enviar"');
-    expect(written).not.toContain("Conversa por voz");
+    // Voice stays, to the left of the microphone.
+    const order = ["Conversa por voz", "Ditar", 'aria-label="Enviar"'].map((label) => written.indexOf(label));
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(order[0]).toBeGreaterThan(-1);
   });
 });
 
@@ -58,16 +61,16 @@ describe("waiting for the answer", () => {
   it("shows while nothing of it is on screen", () => {
     const chat = emptyChat();
     chat.busy = true;
-    expect(waiting(chat)).toBe(true);
+    expect(working(chat)).toBe("thinking");
     push(chat, { kind: "user", text: "oi" });
     push(chat, { kind: "reasoning", text: "hm" });
-    expect(waiting(chat)).toBe(true);
+    expect(working(chat)).toBe("thinking");
     push(chat, { kind: "tool", call: { id: "1", name: "shell", arguments: {} } });
-    expect(waiting(chat)).toBe(false);
+    expect(working(chat)).toBeNull();
     push(chat, { kind: "agent", text: "olá" });
-    expect(waiting(chat)).toBe(false);
+    expect(working(chat)).toBe("writing");
     chat.busy = false;
-    expect(waiting(chat)).toBe(false);
+    expect(working(chat)).toBeNull();
   });
 });
 

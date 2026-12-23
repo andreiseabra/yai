@@ -63,6 +63,16 @@ pub enum ChatChunk {
     Reasoning(String),
     /// A complete call; fragments are joined before it is emitted.
     ToolCall(ToolCall),
+    /// A call still being written, so that a long one is not silence: sent when
+    /// its name is known, when its target is, and as the arguments grow.
+    ToolCallDelta {
+        index: u32,
+        name: String,
+        /// The path or command, once it was written whole.
+        target: Option<String>,
+        /// Bytes of arguments so far.
+        chars: usize,
+    },
     /// Always the last chunk of a successful answer.
     Done {
         finish: FinishReason,

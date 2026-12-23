@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { notices } from "../src/notices.svelte";
 import { Agent, type AgentIO } from "../src/agent/controller.svelte";
 import type { AgentEvent, Session } from "../src/protocol";
 
@@ -47,10 +48,10 @@ describe("a conversation", () => {
     expect(log[0]).toEqual(["start", 3, "manual"]);
     expect(agent.chat.busy).toBe(true);
     expect(agent.folder).toBe("projeto");
-    // A second send while busy does nothing and keeps the text.
+    // A second send while busy goes too; this server did not queue it.
     await agent.send("outra", null);
-    expect(log).toHaveLength(3);
-    expect(agent.draft).toBe("outra");
+    expect(log.map((l) => l[0]).slice(3)).toEqual(["send"]);
+    expect(agent.draft).toBe("");
   });
 
   it("gives the text back when it could not be sent", async () => {
@@ -58,7 +59,19 @@ describe("a conversation", () => {
     await agent.send("oi", null);
     expect(agent.draft).toBe("oi");
     expect(agent.chat.busy).toBe(false);
-    expect(agent.chat.items.map((i) => i.kind)).toEqual(["notice"]);
+    expect(agent.chat.items).toEqual([]);
+    expect(notices.list).toContainEqual(expect.objectContaining({ code: "unavailable" }));
+  });
+
+  it("keeps a message sent during a turn as queued", async () => {
+    let calls = 0;
+    const { agent, emit } = fake({ send: async () => (calls++ ? { queued: true } : undefined) });
+    await agent.send("oi", null);
+    await agent.send("e mais", null);
+    expect(agent.chat.queued.map((one) => one.text)).toEqual(["e mais"]);
+    emit({ type: "user_message", text: "e mais" });
+    expect(agent.chat.queued).toEqual([]);
+    expect(agent.chat.items.at(-1)).toMatchObject({ kind: "user", text: "e mais" });
   });
 
   it("answers each approval once", async () => {

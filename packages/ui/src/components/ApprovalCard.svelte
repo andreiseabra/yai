@@ -1,9 +1,12 @@
 <!-- `docs/plano/10-permissoes.md` §3.4. Keys 1, 2, 3 and Esc work with the focus inside. -->
 <script lang="ts">
-  import { approvalChoice, type Choice, command, isShortcut, visible } from "../approval";
+  import { approvalChoice, type Choice, isShortcut, visible } from "../approval";
   import { type Lang, messages } from "../i18n";
   import type { ApprovalRequest, Decision } from "../protocol";
+  import { describeCall } from "../summary";
   import { isSendKey } from "../submit";
+  import CallParts from "./CallParts.svelte";
+  import { headline } from "./headline";
 
   let {
     request,
@@ -18,8 +21,8 @@
   const id = $props.id();
   let denying = $state(false);
   let instruction = $state("");
-  const shown = $derived(command(request.call.arguments));
-  const lineCount = $derived(shown.split("\n").length);
+  const call = $derived(describeCall(request.call));
+  const lineCount = $derived(call.command?.split("\n").length ?? 0);
   const pattern = $derived(
     request.allow_always_pattern === undefined ? undefined : visible(request.allow_always_pattern),
   );
@@ -67,11 +70,22 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div class="card" role="group" tabindex="-1" aria-labelledby="{id}-title" onkeydown={keydown}>
-  <p class="card-title" id="{id}-title">{visible(request.summary)}</p>
+  <p class="card-title" id="{id}-title">{headline(lang, request.call, call) ?? visible(request.summary)}</p>
   <p class="muted">{visible(request.call.name)}</p>
-  <!-- Never cut: all of what will run is on screen. -->
-  <pre class="code code-full">{shown}</pre>
-  {#if lineCount > 1}<p class="muted">{t.lines.replace("{count}", String(lineCount))}</p>{/if}
+  {#if call.command !== undefined}
+    <!-- Never cut: all of what will run is on screen. -->
+    <pre class="code code-full">{call.command}</pre>
+    {#if lineCount > 1}<p class="muted">{t.lines.replace("{count}", String(lineCount))}</p>{/if}
+    {#each call.parts as part (part.key)}<p class="code-name">{part.key}: {part.text}</p>{/each}
+  {:else if call.parts.length}
+    {#key request.id}
+      <details class="call-content">
+        <summary>{t.showContent}</summary>
+        <CallParts parts={call.parts} {lang} />
+      </details>
+    {/key}
+  {/if}
+  <div class="card-choices">
   {#if denying}
     <input
       class="input"
@@ -98,4 +112,5 @@
       </button>
     </div>
   {/if}
+  </div>
 </div>
