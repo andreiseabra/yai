@@ -251,7 +251,14 @@ pub fn locate(home: &Path, hardware: &Hardware) -> Option<PathBuf> {
         .build(os, arch, backend)
         .and_then(|build| releases.installed(home, build))
         .or_else(|| {
-            std::env::split_paths(&std::env::var_os("PATH")?)
+            let path = std::env::var_os("PATH").unwrap_or_default();
+            // An app opened from the Finder gets a `PATH` without Homebrew's.
+            let homebrew: &[&str] = match cfg!(target_os = "macos") {
+                true => &["/opt/homebrew/bin", "/usr/local/bin"],
+                false => &[],
+            };
+            std::env::split_paths(&path)
+                .chain(homebrew.iter().map(PathBuf::from))
                 .map(|folder| folder.join(BINARY))
                 .find(|path| path.is_absolute() && path.is_file())
         })

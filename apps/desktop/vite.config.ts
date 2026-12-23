@@ -1,8 +1,28 @@
 import { svelte } from "@sveltejs/vite-plugin-svelte";
-import { defineConfig } from "vite";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { defineConfig, type Plugin } from "vite";
+
+/** Lists the npm packages that ended up in the build, for their notices. */
+function bundledPackages(): Plugin {
+  const folder = fileURLToPath(new URL("./src-tauri/notices/", import.meta.url));
+  return {
+    name: "yai-bundled-packages",
+    apply: "build",
+    generateBundle() {
+      const found = new Set<string>();
+      for (const id of this.getModuleIds()) {
+        const match = /^\0*(.*\/node_modules\/(?:@[^/]+\/)?[^/?]+)\//.exec(id.replaceAll("\\", "/"));
+        if (match) found.add(match[1]);
+      }
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(`${folder}npm.json`, JSON.stringify([...found].sort()));
+    },
+  };
+}
 
 export default defineConfig({
-  plugins: [svelte()],
+  plugins: [svelte(), bundledPackages()],
   // The components live in packages/ui: one Svelte runtime for both.
   resolve: { dedupe: ["svelte"] },
   clearScreen: false,

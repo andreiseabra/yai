@@ -1,0 +1,50 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "build": {
+    "beforeBuildCommand": ""
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app", "dmg", "nsis", "deb", "rpm"],
+    "externalBin": [
+      "binaries/yai-server"
+    ],
+    "resources": {
+      "notices/THIRD-PARTY-LICENSES.txt": "THIRD-PARTY-LICENSES.txt"
+    },
+    "category": "DeveloperTool",
+    "shortDescription": "Local-first AI coding agent",
+    "longDescription": "Yai is a local-first AI IDE: a coding agent and an editor that run on your own computer.",
+    "publisher": "Andrei Seabra",
+    "copyright": "Yai contributors. MIT OR Apache-2.0.",
+    "license": "MIT OR Apache-2.0",
+    "macOS": {
+      "signingIdentity": "-",
+      "minimumSystemVersion": "12.0"
+    },
+    "windows": {
+      "webviewInstallMode": {
+        "type": "skip"
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": [
+          "PortugueseBR",
+          "English"
+        ]
+      }
+    },
+    "linux": {
+      "deb": {
+        "recommends": [
+          "bubblewrap"
+        ]
+      },
+      "rpm": {
+        "recommends": [
+          "bubblewrap"
+        ]
+      }
+    }
+  }
+}
