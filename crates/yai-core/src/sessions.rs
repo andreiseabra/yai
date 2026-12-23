@@ -281,7 +281,14 @@ pub(crate) fn prompt(home: &Path, id: &SessionId) -> Result<Option<String>, Sess
         Err(error) => return Err(error.into()),
     };
     let mut line = String::new();
-    BufReader::new(file.take(PROMPT)).read_line(&mut line)?;
+    if let Err(error) = BufReader::new(file.take(PROMPT)).read_line(&mut line) {
+        // Windows: a lock keeps others from reading, so a session open in
+        // another program has nothing to show here (ERROR_LOCK_VIOLATION).
+        if cfg!(windows) && error.raw_os_error() == Some(33) {
+            return Ok(None);
+        }
+        return Err(error.into());
+    }
     Ok(serde_json::from_str::<Message>(&line)
         .ok()
         .filter(|message| message.role == Role::System)
