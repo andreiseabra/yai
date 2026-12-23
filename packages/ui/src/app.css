@@ -76,6 +76,8 @@ textarea:focus-visible {
   border-radius: var(--radius-sm);
   color: var(--color-text-muted);
 }
+.stop-button { color: var(--color-text-default); }
+
 .icon-button:hover,
 .icon-button[aria-current="page"] {
   background: var(--color-bg-hover);

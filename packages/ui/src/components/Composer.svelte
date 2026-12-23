@@ -139,7 +139,9 @@
         <IconButton label={extra(t.voice)} disabled={soon || pending} icon="audio-lines" />
       {/if}
       {#if busy}
-        <IconButton label={t.stop} icon="square" onclick={onstop} />
+        <button class="icon-button stop-button" type="button" aria-label={t.stop} title={t.stop} onclick={onstop}>
+          <Icon name="stop" />
+        </button>
       {/if}
     </div>
   </div>
