@@ -1,6 +1,6 @@
 {
   "identifier": "main",
-  "description": "The main window may ask how the server is and use the files of a folder the user picked in a native dialog. It cannot name a folder to open. It may also type into a shell of the user in such a folder: what runs in the webview is the app's own code only (CSP, no other page). It may drive the agent: sessions in a folder picked that way or in none, without permission rules of its own. It may manage models, always by id (never a path or an address): download a catalogued one, cancel, switch, calibrate. It may read the audit log and undo one of its actions.",
+  "description": "The main window may ask how the server is and use the files of a folder the user picked in a native dialog. It cannot name a folder to open. It may also type into a shell of the user in such a folder: what runs in the webview is the app's own code only (CSP, no other page). It may drive the agent: sessions in a folder picked that way or in none, without permission rules of its own. It may manage models, always by id (never a path or an address): download a catalogued one, cancel, switch, calibrate. It may read the audit log and undo one of its actions. It may list skills, agents, MCP servers and hooks (never the values of their keys), review a skill picked in a native dialog and install exactly that, remove one of the user's skills or servers, and accept a hook or server of an open folder exactly as shown.",
   "windows": ["main"],
   "permissions": [
     "allow-server-status",
@@ -32,6 +32,13 @@
     "allow-models-use",
     "allow-models-bench",
     "allow-audit-list",
-    "allow-audit-undo"
+    "allow-audit-undo",
+    "allow-ext-overview",
+    "allow-skill-pick",
+    "allow-skill-install",
+    "allow-skill-discard",
+    "allow-skill-remove",
+    "allow-mcp-remove",
+    "allow-ext-accept"
   ]
 }

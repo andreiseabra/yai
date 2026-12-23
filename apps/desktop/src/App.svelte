@@ -6,6 +6,8 @@
   import { Agent } from "../../../packages/ui/src/agent/controller.svelte";
   import { agent as agentIO } from "./agent";
   import { Models } from "../../../packages/ui/src/models/controller.svelte";
+  import { Extensions } from "../../../packages/ui/src/extensions/controller.svelte";
+  import { extensions as extensionsIO } from "./extensions";
   import { files } from "./files";
   import { models as modelsIO } from "./models";
   import { terminal } from "./terminal";
@@ -17,6 +19,7 @@
   const unsaved = $derived(editor.dirty);
   const agent = new Agent(agentIO);
   const models = new Models(modelsIO);
+  const extensions = new Extensions(extensionsIO);
   const ready = $derived(server.state === "ready" || server.state === "loading");
 
   $effect(() => {
@@ -80,7 +83,7 @@
 
 <svelte:window onkeydown={keydown} oncontextmenu={contextmenu} onbeforeunload={beforeunload} />
 
-<Home live lang={server.lang} {editor} {terminal} {agent} {ready} {models} model={server.model} context={server.context}>
+<Home live lang={server.lang} {editor} {terminal} {agent} {ready} {models} {extensions} model={server.model} context={server.context}>
   {#snippet status()}
     <span role="status" title={shown.detail}><Badge label={shown.label} tone={shown.tone} /></span>
   {/snippet}

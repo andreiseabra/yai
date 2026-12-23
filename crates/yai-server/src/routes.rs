@@ -42,7 +42,7 @@ const FROM_CLIENT: usize = 4 * 1024;
 /// Actions of the audit log in one answer.
 const AUDIT_LIMIT: u32 = 500;
 
-struct App {
+pub(crate) struct App {
     core: Core,
     client: InProcess,
     token: Token,
@@ -55,13 +55,15 @@ struct App {
     /// Folders open in the editor, the oldest first.
     opened: Mutex<Opened>,
     /// Yai's own folder.
-    home: PathBuf,
+    pub(crate) home: PathBuf,
     /// Event streams open for each session.
     watching: Mutex<HashMap<SessionId, usize>>,
     models: crate::models::Models,
+    /// Skills put aside, waiting for a yes.
+    pub(crate) staged: Mutex<crate::ext::Staging>,
 }
 
-type Shared = Arc<App>;
+pub(crate) type Shared = Arc<App>;
 
 #[derive(Default)]
 struct Opened {
@@ -93,6 +95,7 @@ pub(crate) fn router(
         home,
         watching: Mutex::default(),
         models: crate::models::Models::new(models),
+        staged: Mutex::default(),
     });
     let fs = Router::new()
         .route("/open", post(fs_open))
@@ -132,6 +135,7 @@ pub(crate) fn router(
         .route("/api/sessions", get(sessions).post(start))
         .nest("/api/sessions/{id}", session)
         .nest("/api/fs", fs)
+        .merge(crate::ext::routes())
         .route("/api/models", get(list_models))
         .route("/api/models/pull", post(pull_model))
         .route("/api/models/cancel", post(cancel_download))
@@ -238,7 +242,7 @@ async fn guard(State(app): State<Shared>, request: Request, next: Next) -> Respo
 }
 
 /// A JSON body, refused in the same shape as every other error.
-struct Body<T>(T);
+pub(crate) struct Body<T>(pub(crate) T);
 
 impl<S, T> FromRequest<S> for Body<T>
 where
@@ -265,7 +269,7 @@ where
 }
 
 impl App {
-    fn redact(&self, text: &str) -> String {
+    pub(crate) fn redact(&self, text: &str) -> String {
         self.folders
             .iter()
             .fold(text.to_owned(), |text, (folder, name)| {
@@ -637,7 +641,7 @@ async fn blocking<T: serde::Serialize + Send + 'static>(
 
 impl App {
     /// A folder open in the editor.
-    fn folder(&self, workspace: u32) -> Option<Arc<Folder>> {
+    pub(crate) fn folder(&self, workspace: u32) -> Option<Arc<Folder>> {
         self.opened
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -648,7 +652,7 @@ impl App {
     }
 }
 
-fn unknown_workspace() -> Response {
+pub(crate) fn unknown_workspace() -> Response {
     refuse(
         StatusCode::NOT_FOUND,
         "unknown_workspace",

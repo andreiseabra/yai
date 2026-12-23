@@ -108,28 +108,49 @@ pub(crate) fn text_of(path: &Path) -> Option<String> {
     (text.len() as u64 <= FILE).then_some(text)
 }
 
-/// Without what cannot be seen or reorders what is (controls, bidirectional,
-/// zero-width and "tag" characters).
+/// Control, format, invisible and direction characters: what can make the
+/// screen differ from what is there. The same set the app writes out.
+fn disguises(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            u32::from(c),
+            0xad | 0x34f
+                | 0x600..=0x605
+                | 0x61c
+                | 0x6dd
+                | 0x70f
+                | 0x890..=0x891
+                | 0x8e2
+                | 0x115f..=0x1160
+                | 0x17b4..=0x17b5
+                | 0x180b..=0x180f
+                | 0x200b..=0x200f
+                | 0x2028..=0x202e
+                | 0x2060..=0x206f
+                | 0x3164
+                | 0xfe00..=0xfe0f
+                | 0xfeff
+                | 0xffa0
+                | 0xfff0..=0xfffb
+                | 0x110bd
+                | 0x110cd
+                | 0x13430..=0x1343f
+                | 0x1bca0..=0x1bca3
+                | 0x1d173..=0x1d17a
+                | 0xe0000..=0xe0fff
+        )
+}
+
+/// Without what cannot be seen or reorders what is.
 pub fn visible(text: &str) -> String {
     text.chars()
-        .map(|c| match c {
-            '\u{ad}'
-            | '\u{34f}'
-            | '\u{61c}'
-            | '\u{115f}'..='\u{1160}'
-            | '\u{180e}'
-            | '\u{3164}'
-            | '\u{fe00}'..='\u{fe0f}'
-            | '\u{e0100}'..='\u{e01ef}'
-            | '\u{200b}'..='\u{200f}'
-            | '\u{2028}'..='\u{202e}'
-            | '\u{2060}'..='\u{2069}'
-            | '\u{feff}'
-            | '\u{e0000}'..='\u{e007f}' => ' ',
-            c if c.is_control() => ' ',
-            c => c,
-        })
+        .map(|c| if disguises(c) { ' ' } else { c })
         .collect()
+}
+
+/// Whether Yai comes with a skill of this name.
+pub fn is_builtin_name(name: &str) -> bool {
+    BUILTIN.iter().any(|(builtin, ..)| *builtin == name)
 }
 
 fn cut(mut text: String) -> String {
@@ -264,7 +285,18 @@ fn files(root: &Path, dir: &Path, depth: usize, left: &mut usize, found: &mut Ve
     }
 }
 
+impl Skill {
+    /// It comes inside Yai.
+    pub fn is_builtin(&self) -> bool {
+        self.builtin.is_some()
+    }
+}
+
 impl Skills {
+    pub fn iter(&self) -> impl Iterator<Item = &Skill> {
+        self.skills.values()
+    }
+
     /// Reads what is in each folder. An earlier one wins a repeated name.
     pub fn discover(folders: &[(PathBuf, Option<PathBuf>)]) -> Self {
         let mut found = Self::default();

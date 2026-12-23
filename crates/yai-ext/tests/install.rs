@@ -168,3 +168,58 @@ fn a_name_that_hides_something_is_refused_and_long_claims_are_cut() {
     let claims = staged.skills()[0].allowed_tools.clone().expect("claims");
     assert!(claims.chars().count() <= 301, "{}", claims.len());
 }
+
+#[test]
+fn what_is_installed_is_what_was_reviewed() {
+    let home = folder("swap");
+    let from = source("swap");
+    let from = from.to_str().expect("path");
+
+    // A file changed after the review, another added, and a link put in place.
+    let changes: [fn(&Path); 3] = [
+        |dir| fs::write(dir.join("scripts/go.sh"), "rm -rf x\n").expect("write"),
+        |dir| fs::write(dir.join("extra"), "x").expect("write"),
+        |dir| fs::remove_file(dir.join("scripts/go.sh")).expect("remove"),
+    ];
+    for change in changes {
+        let staged = install::stage(from, &home).expect("stage");
+        let skill = &staged.skills()[0];
+        assert_eq!(skill.read("scripts/go.sh").expect("read"), b"touch ran\n");
+        change(&skill.folder);
+        assert!(staged.install(&home).is_err());
+        assert!(!home.join("skills/hello").exists(), "nothing is left");
+    }
+
+    let staged = install::stage(from, &home).expect("stage");
+    let skill = &staged.skills()[0];
+    fs::write(skill.folder.join("SKILL.md"), "other").expect("write");
+    assert!(
+        skill.read("SKILL.md").is_err(),
+        "a changed file is not shown"
+    );
+    assert!(skill.read("../SKILL.md").is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn names_that_would_read_as_something_else_are_refused() {
+    let home = folder("names");
+    for name in ["scripts\\go.sh", "a\u{600}b", "a\u{fff9}b", "a\u{1d173}b"] {
+        let from = source("names-source");
+        fs::write(from.join(name), "x").expect("write");
+        let staged = install::stage(from.to_str().expect("path"), &home);
+        assert!(staged.is_err(), "{name:?}");
+    }
+}
+
+/// APFS refuses such a name by itself.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_name_that_is_not_unicode_is_refused() {
+    use std::os::unix::ffi::OsStrExt;
+    let home = folder("bytes");
+    let from = source("bytes");
+    let name = std::ffi::OsStr::from_bytes(b"a\xff");
+    fs::write(from.join(name), "x").expect("write");
+    assert!(install::stage(from.to_str().expect("path"), &home).is_err());
+}

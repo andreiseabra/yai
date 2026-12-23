@@ -30,6 +30,8 @@ tracing = "0.1.45"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
 async-trait = "0.1.92"
 yai-core = { version = "0.1.0", path = "../yai-core" }
+yai-ext = { version = "0.1.0", path = "../yai-ext" }
+yai-mcp = { version = "0.1.0", path = "../yai-mcp" }
 yai-protocol = { version = "0.1.0", path = "../yai-protocol" }
 yai-runtime = { version = "0.1.0", path = "../yai-runtime" }
 yai-tools = { version = "0.1.0", path = "../yai-tools" }

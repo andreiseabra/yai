@@ -46,7 +46,11 @@ pub(crate) fn configured(root: &Path, home: &Path) -> Servers {
     if project.canonicalize().ok() != home.canonicalize().ok() {
         // Without knowing what was accepted, none of them starts.
         if let Ok(waiting) = crate::permissions::pending(root, home) {
-            for (name, server) in read(&project.join("mcp.json")) {
+            let brought = crate::permissions::project_servers(root, &project.join("mcp.json"));
+            for (name, server) in brought.unwrap_or_else(|error| {
+                tracing::warn!("{error}");
+                BTreeMap::new()
+            }) {
                 if !waiting.contains(&approval(&name, &server)) {
                     servers.entry(name).or_insert((server, root.to_owned()));
                 }

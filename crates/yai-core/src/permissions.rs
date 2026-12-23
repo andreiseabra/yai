@@ -3,6 +3,7 @@
 //! Rules about shell commands are a convenience, not a security boundary: the
 //! operating system sandbox is that, in a later stage.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Component, Path, PathBuf};
@@ -342,7 +343,10 @@ impl Permissions {
             (project.join("settings.json"), false),
             (project.join("settings.local.json"), false),
         ] {
-            let settings = read_settings(&path)?;
+            let settings = match own {
+                true => read_settings(&path)?,
+                false => read_project(workspace, &path)?,
+            };
             if settings.get("permissions").is_some_and(|p| !p.is_object()) {
                 return Err(PermissionError::File {
                     path,
@@ -948,8 +952,12 @@ pub fn accepted_server(
 
 /// The user's hooks, then the project's that were accepted.
 pub(crate) fn hooks(workspace: &Path, user_dir: &Path) -> Vec<(HookEvent, Hook)> {
-    let declared = |path: &Path| {
-        let settings = read_settings(path).map_err(|error| error.to_string());
+    let declared = |path: &Path, own: bool| {
+        let settings = match own {
+            true => read_settings(path),
+            false => read_project(workspace, path),
+        };
+        let settings = settings.map_err(|error| error.to_string());
         settings
             .and_then(|settings| yai_ext::hooks::declared(&settings))
             .unwrap_or_else(|error| {
@@ -957,14 +965,14 @@ pub(crate) fn hooks(workspace: &Path, user_dir: &Path) -> Vec<(HookEvent, Hook)>
                 Vec::new()
             })
     };
-    let mut found = declared(&user_dir.join("settings.json"));
+    let mut found = declared(&user_dir.join("settings.json"), true);
     let project = workspace.join(".yai");
     // Without knowing what was accepted, none of the project's runs.
     if project.canonicalize().ok() != user_dir.canonicalize().ok()
         && let Ok(waiting) = pending(workspace, user_dir)
     {
         for name in ["settings.json", "settings.local.json"] {
-            let accepted = declared(&project.join(name)).into_iter();
+            let accepted = declared(&project.join(name), false).into_iter();
             found.extend(accepted.filter(|(event, hook)| {
                 !waiting.contains(&yai_ext::hooks::approval(*event, hook))
             }));
@@ -984,7 +992,7 @@ pub fn pending(workspace: &Path, user_dir: &Path) -> Result<Vec<String>, Permiss
     let approved = approved(workspace, user_dir);
     let mut waiting = Vec::new();
     for name in ["settings.json", "settings.local.json"] {
-        let settings = read_settings(&project.join(name))?;
+        let settings = read_project(workspace, &project.join(name))?;
         let list = settings
             .pointer("/permissions/allow")
             .and_then(Value::as_array);
@@ -997,7 +1005,7 @@ pub fn pending(workspace: &Path, user_dir: &Path) -> Result<Vec<String>, Permiss
     }
     // Its hooks are commands that would run by themselves.
     for name in ["settings.json", "settings.local.json"] {
-        let settings = read_settings(&project.join(name))?;
+        let settings = read_project(workspace, &project.join(name))?;
         for (event, hook) in yai_ext::hooks::declared(&settings).unwrap_or_default() {
             let asked = yai_ext::hooks::approval(event, &hook);
             if !approved.contains(&asked) && !waiting.contains(&asked) {
@@ -1007,7 +1015,7 @@ pub fn pending(workspace: &Path, user_dir: &Path) -> Result<Vec<String>, Permiss
     }
     // Its MCP servers are programs that would start by themselves.
     // A broken file starts nothing, and must not hide the rules above.
-    let servers = yai_mcp::read(&project.join("mcp.json")).unwrap_or_default();
+    let servers = project_servers(workspace, &project.join("mcp.json")).unwrap_or_default();
     for (name, server) in &servers {
         let asked = crate::mcp::approval(name, server);
         if !approved.contains(&asked) {
@@ -1040,13 +1048,63 @@ pub fn approve(workspace: &Path, user_dir: &Path, rules: &[String]) -> Result<()
     replace(&temporary, &path, &(text + "\n")).map_err(failed)
 }
 
+/// Past this a file of settings is not one.
+const MOST_SETTINGS: u64 = 1024 * 1024;
+
+/// What a folder brings is read only from a regular file inside it: a link may
+/// not lead elsewhere, and a pipe or a device would never end.
+fn inside(root: &Path, path: &Path) -> io::Result<()> {
+    match path.symlink_metadata() {
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+        Ok(_) => {}
+    }
+    let real = path.canonicalize()?;
+    if real.starts_with(root.canonicalize()?) && real.metadata()?.is_file() {
+        Ok(())
+    } else {
+        Err(io::Error::other("not a regular file inside the folder"))
+    }
+}
+
+/// [`read_settings`] of a file the folder brings.
+pub(crate) fn read_project(root: &Path, path: &Path) -> Result<Value, PermissionError> {
+    inside(root, path).map_err(|error| PermissionError::File {
+        path: path.to_owned(),
+        error,
+    })?;
+    read_settings(path)
+}
+
+/// The servers a folder brings.
+pub(crate) fn project_servers(
+    root: &Path,
+    path: &Path,
+) -> Result<BTreeMap<String, yai_mcp::ServerConfig>, String> {
+    inside(root, path).map_err(|error| format!("{}: {error}", path.display()))?;
+    yai_mcp::read(path).map_err(|error| error.to_string())
+}
+
 /// An absent file has no rules; a broken one is an error.
-fn read_settings(path: &Path) -> Result<Value, PermissionError> {
+pub(crate) fn read_settings(path: &Path) -> Result<Value, PermissionError> {
     let failed = |error| PermissionError::File {
         path: path.to_owned(),
         error,
     };
-    match fs::read_to_string(path) {
+    let text = || -> io::Result<String> {
+        // Asked before opening: opening a pipe would wait for ever.
+        if !fs::metadata(path)?.is_file() {
+            return Err(io::Error::other("not a regular file"));
+        }
+        let mut text = String::new();
+        let file = fs::File::open(path)?;
+        io::Read::read_to_string(&mut io::Read::take(file, MOST_SETTINGS + 1), &mut text)?;
+        if text.len() as u64 > MOST_SETTINGS {
+            return Err(io::Error::other("too large"));
+        }
+        Ok(text)
+    };
+    match text() {
         Ok(text) => serde_json::from_str(&text).map_err(|e| failed(e.into())),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(json!({})),
         Err(error) => Err(failed(error)),

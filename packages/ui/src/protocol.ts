@@ -30,3 +30,14 @@ export type { ModelInfo } from "../../../apps/desktop/src/lib/protocol/ModelInfo
 export type { ModelsOverview } from "../../../apps/desktop/src/lib/protocol/ModelsOverview";
 export type { ModelTask } from "../../../apps/desktop/src/lib/protocol/ModelTask";
 export type { ModelTier } from "../../../apps/desktop/src/lib/protocol/ModelTier";
+export type { AgentInfo } from "../../../apps/desktop/src/lib/protocol/AgentInfo";
+export type { ExtOrigin } from "../../../apps/desktop/src/lib/protocol/ExtOrigin";
+export type { ExtOverview } from "../../../apps/desktop/src/lib/protocol/ExtOverview";
+export type { ExtStatus } from "../../../apps/desktop/src/lib/protocol/ExtStatus";
+export type { HookInfo } from "../../../apps/desktop/src/lib/protocol/HookInfo";
+export type { McpInfo } from "../../../apps/desktop/src/lib/protocol/McpInfo";
+export type { SkillFile } from "../../../apps/desktop/src/lib/protocol/SkillFile";
+export type { SkillInfo } from "../../../apps/desktop/src/lib/protocol/SkillInfo";
+export type { SkillInstalled } from "../../../apps/desktop/src/lib/protocol/SkillInstalled";
+export type { SkillReview } from "../../../apps/desktop/src/lib/protocol/SkillReview";
+export type { SkillStaged } from "../../../apps/desktop/src/lib/protocol/SkillStaged";

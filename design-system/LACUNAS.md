@@ -35,3 +35,9 @@ O que o wireframe e `docs/plano/14` não definem. Até a definição, vale o pro
   lateral de ícones ou pelo nome do modelo na caixa de mensagem; são abas com cartões. O modelo
   escolhido é lembrado. Faltam: apagar e importar modelo (só na CLI) e a tela de
   licenças e créditos. Para ver com dados de exemplo: `pnpm -C packages/ui dev` e `/?ajustes`.
+- **Configurações: skills, agentes, MCP e hooks (07.7)**: não desenhadas. Abas na mesma tela, com
+  cartões; a revisão de uma skill ocupa a aba até instalar ou cancelar; o aceite de hook ou
+  servidor do projeto e a remoção usam o diálogo. Não há botão de ligar/desligar: a Yai não tem
+  isso. Só na CLI: criar skill, agente ou servidor MCP, adicionar servidor MCP, instalar de um
+  endereço git, e aceitar servidor com variáveis, cabeçalhos ou chaves no endereço. Dados de
+  exemplo em `/?ajustes`.

@@ -31,6 +31,7 @@
   import { visible } from "../src/approval";
   import Settings from "../src/components/Settings.svelte";
   import type { Models } from "../src/models/controller.svelte";
+  import type { Extensions } from "../src/extensions/controller.svelte";
 
   let {
     live = false,
@@ -43,6 +44,7 @@
     model,
     context = 0,
     models,
+    extensions,
   }: {
     live?: boolean;
     lang?: Lang;
@@ -57,6 +59,7 @@
     context?: number;
     /** The settings area: models and audit. */
     models?: Models;
+    extensions?: Extensions;
   } = $props();
   let area = $state<"agent" | "settings">("agent");
   const t = $derived(messages[lang]);
@@ -143,9 +146,11 @@
     {#if area === "settings" && models}
       <Settings
         {models}
+        {extensions}
         {lang}
         sessions={listed}
         workspace={editor.folder?.workspace}
+        folder={editor.folder?.name}
       />
     {:else}
     {#if talking && chat}

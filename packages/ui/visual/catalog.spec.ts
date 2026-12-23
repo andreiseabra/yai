@@ -28,6 +28,18 @@ for (const theme of themes) {
   });
 }
 
+test("a skill is reviewed before it is installed", async ({ page }) => {
+  await open(page, "ajustes");
+  await page.getByRole("button", { name: "Configurações" }).click();
+  await page.getByRole("tab", { name: "Skills" }).click();
+  await page.getByRole("button", { name: "Instalar de uma pasta" }).click();
+  await expect(page.getByRole("heading", { name: "Revisar antes de instalar" })).toBeVisible();
+  await expect(page.getByText("echo olá")).toBeVisible();
+  await expect(page.getByText("Bash(echo:*)")).toBeVisible();
+  await page.getByRole("button", { name: "Instalar", exact: true }).click();
+  await expect(page.getByText("Instalado: ola")).toBeVisible();
+});
+
 test("more contrast when the system asks for it", async ({ page }) => {
   const muted = () =>
     page.evaluate(() =>

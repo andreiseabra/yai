@@ -31,6 +31,13 @@ fn main() {
         "models_bench",
         "audit_list",
         "audit_undo",
+        "ext_overview",
+        "skill_pick",
+        "skill_install",
+        "skill_discard",
+        "skill_remove",
+        "mcp_remove",
+        "ext_accept",
     ]);
     if let Err(error) = tauri_build::try_build(tauri_build::Attributes::new().app_manifest(app)) {
         println!("cargo::error={error:#}");

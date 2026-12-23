@@ -323,6 +323,86 @@ async fn agent_context(
         .map_err(refusal)
 }
 
+// Skills, agents, MCP servers and hooks. A folder is named by the number the
+// server gave it; the source of a skill comes from the system's dialog only.
+
+async fn ext<T: DeserializeOwned>(
+    server: &Server,
+    route: &str,
+    body: &impl Serialize,
+) -> Result<T, ApiError> {
+    remote(server).await?.ext(route, body).await
+}
+
+#[tauri::command]
+async fn ext_overview(
+    server: tauri::State<'_, Server>,
+    workspace: Option<u32>,
+) -> Result<ExtOverview, ApiError> {
+    ext(&server, "", &ExtRequest { workspace }).await
+}
+
+/// Picks a folder or a `.zip` and puts its skills aside to be reviewed.
+#[tauri::command]
+async fn skill_pick(
+    window: tauri::Window,
+    server: tauri::State<'_, Server>,
+    zip: bool,
+) -> Result<Option<SkillStaged>, ApiError> {
+    let dialog = rfd::AsyncFileDialog::new()
+        .set_title(words(server.language).choose_skill)
+        .set_parent(&window);
+    let picked = match zip {
+        true => dialog.add_filter("zip", &["zip"]).pick_file().await,
+        false => dialog.pick_folder().await,
+    };
+    let Some(picked) = picked else {
+        return Ok(None);
+    };
+    let Some(path) = picked.path().to_str().map(str::to_owned) else {
+        return Err(ApiError {
+            code: "bad_request".into(),
+            message: "the name is not Unicode".into(),
+        });
+    };
+    ext(&server, "skills/stage", &SkillStageRequest { path })
+        .await
+        .map(Some)
+}
+
+#[tauri::command]
+async fn skill_install(
+    server: tauri::State<'_, Server>,
+    stage: u32,
+    unseen: bool,
+) -> Result<SkillInstalled, ApiError> {
+    ext(&server, "skills/install", &SkillInstall { stage, unseen }).await
+}
+
+#[tauri::command]
+async fn skill_discard(server: tauri::State<'_, Server>, stage: u32) -> Result<ExtDone, ApiError> {
+    ext(&server, "skills/discard", &SkillStageRef { stage }).await
+}
+
+#[tauri::command]
+async fn skill_remove(server: tauri::State<'_, Server>, name: String) -> Result<ExtDone, ApiError> {
+    ext(&server, "skills/remove", &ExtName { name }).await
+}
+
+#[tauri::command]
+async fn mcp_remove(server: tauri::State<'_, Server>, name: String) -> Result<ExtDone, ApiError> {
+    ext(&server, "mcp/remove", &ExtName { name }).await
+}
+
+#[tauri::command]
+async fn ext_accept(
+    server: tauri::State<'_, Server>,
+    workspace: u32,
+    id: String,
+) -> Result<ExtDone, ApiError> {
+    ext(&server, "accept", &ExtAccept { workspace, id }).await
+}
+
 // Models are named by id alone: the server takes no path and no address.
 
 #[tauri::command]
@@ -572,7 +652,14 @@ pub fn run() -> tauri::Result<()> {
             models_use,
             models_bench,
             audit_list,
-            audit_undo
+            audit_undo,
+            ext_overview,
+            skill_pick,
+            skill_install,
+            skill_discard,
+            skill_remove,
+            mcp_remove,
+            ext_accept
         ])
         .setup(move |app| {
             #[cfg(target_os = "macos")]

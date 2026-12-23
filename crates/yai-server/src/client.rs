@@ -255,6 +255,17 @@ impl Remote {
     }
 
     /// The models of this machine and what is being done to them.
+    /// Skills, agents, MCP servers and hooks; an empty `route` lists them.
+    pub async fn ext<T: DeserializeOwned>(
+        &self,
+        route: &str,
+        body: &impl Serialize,
+    ) -> Result<T, ApiError> {
+        let slash = if route.is_empty() { "" } else { "/" };
+        self.request(Method::POST, format!("/api/ext{slash}{route}"), body)
+            .await
+    }
+
     pub async fn models(&self) -> Result<ModelsOverview, ApiError> {
         self.request(Method::GET, "/api/models".into(), &()).await
     }

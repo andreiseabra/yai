@@ -7,6 +7,7 @@
 pub mod app;
 mod claim;
 pub mod client;
+mod ext;
 pub mod feed;
 pub mod host;
 mod models;

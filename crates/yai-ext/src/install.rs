@@ -2,11 +2,14 @@
 //! (`docs/plano/04-agente.md` §8.3). What comes in is first put aside and
 //! described; only a yes moves it into place. Nothing in it is ever run.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use sha2::{Digest, Sha256};
 
 use crate::skills::{header, valid_name, visible};
 
@@ -40,6 +43,8 @@ pub enum InstallError {
     Name(String),
     #[error("there is no skill `{0}` installed")]
     Unknown(String),
+    #[error("the files changed after they were reviewed; nothing was installed")]
+    Changed,
 }
 
 /// What a skill would bring, to be read before saying yes.
@@ -55,6 +60,47 @@ pub struct Review {
     /// What the skill says it would use. Yai grants nothing because of it.
     pub allowed_tools: Option<String>,
     dir: PathBuf,
+    /// The content of each file as it was when brought in.
+    digests: Digests,
+}
+
+type Digests = BTreeMap<String, [u8; 32]>;
+
+impl Review {
+    /// One of `files`, only while it is still what was brought in.
+    pub fn read(&self, file: &str) -> Result<Vec<u8>, InstallError> {
+        let digest = self.digests.get(file).ok_or(InstallError::Changed)?;
+        let path = self.dir.join(file);
+        if !path.symlink_metadata()?.is_file() {
+            return Err(InstallError::Changed);
+        }
+        let content = fs::read(path)?;
+        if *digest != <[u8; 32]>::from(Sha256::digest(&content)) {
+            return Err(InstallError::Changed);
+        }
+        Ok(content)
+    }
+}
+
+/// Every file below `dir`; anything that is not a file or a folder is refused.
+fn digests(root: &Path, dir: &Path, found: &mut Digests) -> Result<(), InstallError> {
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            digests(root, &path, found)?;
+        } else if kind.is_file() {
+            let relative = path.strip_prefix(root).map_err(|_| InstallError::Changed)?;
+            found.insert(
+                relative.to_string_lossy().replace('\\', "/"),
+                Sha256::digest(fs::read(&path)?).into(),
+            );
+        } else {
+            return Err(InstallError::Changed);
+        }
+    }
+    Ok(())
 }
 
 /// Skills put aside. Dropping this removes what was not installed.
@@ -224,13 +270,27 @@ fn size(folder: &Path) -> u64 {
         .sum()
 }
 
-fn list(root: &Path, dir: &Path, found: &mut Vec<String>) -> io::Result<()> {
+/// The files below `dir`, by their names with `/`. A name that cannot be
+/// written that way as it is (not Unicode, or with a `\`) goes to `bad`.
+fn list(
+    root: &Path,
+    dir: &Path,
+    found: &mut Vec<String>,
+    bad: &mut Option<String>,
+) -> io::Result<()> {
     for entry in fs::read_dir(dir)? {
         let path = entry?.path();
         if path.is_dir() {
-            list(root, &path, found)?;
+            list(root, &path, found, bad)?;
         } else if let Ok(relative) = path.strip_prefix(root) {
-            found.push(relative.to_string_lossy().replace('\\', "/"));
+            let parts: Option<Vec<&str>> = relative
+                .components()
+                .map(|part| part.as_os_str().to_str().filter(|p| !p.contains('\\')))
+                .collect();
+            match parts {
+                Some(parts) => found.push(parts.join("/")),
+                None => *bad = Some(relative.to_string_lossy().into_owned()),
+            }
         }
     }
     found.sort();
@@ -340,15 +400,19 @@ pub fn stage(source: &str, home: &Path) -> Result<Staged, InstallError> {
             continue;
         }
         let mut files = Vec::new();
-        list(&dir, &dir, &mut files)?;
-        if let Some(bad) = files.iter().find(|file| is_deceptive(file)) {
+        let mut bad = None;
+        list(&dir, &dir, &mut files, &mut bad)?;
+        if let Some(bad) = bad.or_else(|| files.iter().find(|f| is_deceptive(f)).cloned()) {
             staged.problems.push(format!(
                 "`{name}` has a file whose name hides something: {}",
-                visible(bad)
+                visible(&bad)
             ));
             continue;
         }
+        let mut hashed = Digests::new();
+        digests(&dir, &dir, &mut hashed)?;
         staged.skills.push(Review {
+            digests: hashed,
             name,
             description,
             scripts: files
@@ -398,6 +462,18 @@ impl Staged {
                 }
                 return Err(error.into());
             }
+        }
+        // Checked where they ended up: what is there is what was shown.
+        let same = |skill: &Review| {
+            let dir = skills.join(&skill.name);
+            let mut now = Digests::new();
+            digests(&dir, &dir, &mut now).is_ok() && now == skill.digests
+        };
+        if !self.skills.iter().all(same) {
+            for moved in &self.skills {
+                let _ = fs::remove_dir_all(skills.join(&moved.name));
+            }
+            return Err(InstallError::Changed);
         }
         Ok(self.skills.iter().map(|s| s.name.clone()).collect())
     }

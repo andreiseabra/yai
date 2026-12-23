@@ -77,6 +77,7 @@ pub fn of_health(health: Health) -> (State, Option<String>) {
 /// What the app's native dialogs and menu say.
 pub struct Words {
     pub open_folder: &'static str,
+    pub choose_skill: &'static str,
     pub unsaved: &'static str,
     pub discard: &'static str,
     pub cancel: &'static str,
@@ -87,6 +88,7 @@ pub fn words(language: Language) -> Words {
     match language {
         Language::PtBr => Words {
             open_folder: "Abrir pasta",
+            choose_skill: "Escolher a skill para revisar",
             unsaved: "Há alterações não salvas no editor. Sair e descartá-las?",
             discard: "Descartar e sair",
             cancel: "Cancelar",
@@ -94,6 +96,7 @@ pub fn words(language: Language) -> Words {
         },
         Language::En => Words {
             open_folder: "Open folder",
+            choose_skill: "Choose the skill to review",
             unsaved: "The editor has unsaved changes. Quit and discard them?",
             discard: "Discard and quit",
             cancel: "Cancel",

@@ -4,7 +4,7 @@ import "../src/tokens.css";
 import "../src/app.css";
 import Catalog from "./Catalog.svelte";
 import Home from "./Home.svelte";
-import { sampleModels } from "./settingsSample";
+import { sampleExtensions, sampleModels } from "./settingsSample";
 
 const target = document.getElementById("app");
 // `?catalogo` shows the components; `?ajustes` gives the settings gear sample data;
@@ -12,4 +12,8 @@ const target = document.getElementById("app");
 const query = new URLSearchParams(location.search);
 if (query.get("tema") === "light") document.documentElement.dataset.theme = "light";
 if (target && query.has("catalogo")) mount(Catalog, { target });
-else if (target) mount(Home, { target, props: query.has("ajustes") ? { models: sampleModels() } : {} });
+else if (target)
+  mount(Home, {
+    target,
+    props: query.has("ajustes") ? { models: sampleModels(), extensions: sampleExtensions() } : {},
+  });

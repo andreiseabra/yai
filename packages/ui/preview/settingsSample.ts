@@ -1,6 +1,7 @@
 // Sample data to look at the settings screen: `?ajustes`.
+import { Extensions, type ExtensionsIO } from "../src/extensions/controller.svelte";
 import { Models, type ModelsIO } from "../src/models/controller.svelte";
-import type { AuditEntry, ModelInfo, ModelsOverview } from "../src/protocol";
+import type { AuditEntry, ExtOverview, ModelInfo, ModelsOverview, SkillStaged } from "../src/protocol";
 
 const model = (id: string, name: string, size: number, more: Partial<ModelInfo> = {}): ModelInfo => ({
   id,
@@ -67,4 +68,51 @@ export function sampleModels(): Models {
     undo: () => Promise.resolve({ files: ["src/soma.rs"] }),
   };
   return new Models(io);
+}
+
+const extensionsOverview: ExtOverview = {
+  problems: [],
+  skills: [
+    { name: "testes", description: "Escreve testes antes do código.", origin: "builtin" },
+    { name: "notas-de-versao", description: "Escreve as notas de uma versão.", origin: "user" },
+  ],
+  agents: [
+    { name: "revisor", description: "Revisão independente.", origin: "builtin", tools: ["read_file", "grep"], instructions: "Revise o que mudou." },
+  ],
+  mcp: [
+    { name: "exemplo", origin: "project", command: "python3", args: ["mcp/exemplo/server.py"], url: null, env: [], headers: [], status: "waiting", accept: "a1" },
+    { name: "docs", origin: "user", command: null, args: [], url: "https://example.com/mcp", env: [], headers: ["Authorization"], status: "active", accept: null },
+  ],
+  hooks: [{ origin: "project", event: "post_tool", tools: "edit_file", command: "cargo fmt", status: "waiting", accept: "h1" }],
+};
+
+const staged: SkillStaged = {
+  stage: 1,
+  problems: [],
+  skills: [
+    {
+      name: "ola",
+      description: "Diz olá.",
+      allowed_tools: "Bash(echo:*)",
+      replaces_builtin: false,
+      files: [
+        { path: "SKILL.md", size: 74, script: false, content: "---\nname: ola\ndescription: Diz olá.\n---\nRode scripts/ola.sh\n" },
+        { path: "scripts/ola.sh", size: 9, script: true, content: "echo olá\n" },
+      ],
+    },
+  ],
+};
+
+export function sampleExtensions(): Extensions {
+  const done = () => Promise.resolve({});
+  const io: ExtensionsIO = {
+    overview: () => Promise.resolve(extensionsOverview),
+    pick: () => Promise.resolve(staged),
+    install: () => Promise.resolve({ names: ["ola"] }),
+    discard: done,
+    removeSkill: done,
+    removeServer: done,
+    accept: done,
+  };
+  return new Extensions(io);
 }

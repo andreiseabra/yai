@@ -7,6 +7,27 @@ use ts_rs::TS;
 
 use crate::{Answer, ApprovalId, Decision, PermissionMode, QuestionId, SessionId};
 
+/// Where a skill, agent, server or hook comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ExtOrigin {
+    Builtin,
+    User,
+    Project,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ExtStatus {
+    Active,
+    /// The folder's, not accepted yet: it does not run.
+    Waiting,
+    /// The user's one of the same name is used instead.
+    Shadowed,
+}
+
 /// How the window is being used.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -262,4 +283,102 @@ bodies! {
     AuditRestored {
         files: Vec<String>,
     }
+    /// Skills, agents, MCP servers and hooks: the user's, and those of a
+    /// folder open in the editor.
+    ExtRequest {
+        workspace: Option<u32>,
+    }
+    SkillInfo {
+        name: String,
+        description: String,
+        origin: ExtOrigin,
+    }
+    AgentInfo {
+        name: String,
+        description: String,
+        origin: ExtOrigin,
+        /// Absent: the read-only ones.
+        tools: Option<Vec<String>>,
+        instructions: String,
+    }
+    /// An MCP server as configured. Values of its environment and headers
+    /// hold keys: only their names are here.
+    McpInfo {
+        name: String,
+        origin: ExtOrigin,
+        command: Option<String>,
+        args: Vec<String>,
+        /// Without user, query or fragment.
+        url: Option<String>,
+        env: Vec<String>,
+        headers: Vec<String>,
+        status: ExtStatus,
+        /// What accepts it; absent when it cannot be accepted here, because
+        /// not all of it can be shown.
+        accept: Option<String>,
+    }
+    HookInfo {
+        origin: ExtOrigin,
+        event: String,
+        /// The tools it applies to; absent: all.
+        tools: Option<String>,
+        command: String,
+        status: ExtStatus,
+        accept: Option<String>,
+    }
+    ExtOverview {
+        skills: Vec<SkillInfo>,
+        agents: Vec<AgentInfo>,
+        mcp: Vec<McpInfo>,
+        hooks: Vec<HookInfo>,
+        problems: Vec<String>,
+    }
+    /// A folder or a `.zip` of this computer with skills to review.
+    SkillStageRequest {
+        path: String,
+    }
+    SkillFile {
+        path: String,
+        #[ts(type = "number")]
+        size: u64,
+        /// It is a program.
+        script: bool,
+        /// Absent when it is not text or too large to show.
+        content: Option<String>,
+    }
+    SkillReview {
+        name: String,
+        description: String,
+        /// What the skill says it would use; nothing is granted because of it.
+        allowed_tools: Option<String>,
+        files: Vec<SkillFile>,
+        /// It would be used in place of one that comes inside Yai.
+        replaces_builtin: bool,
+    }
+    /// Skills put aside, waiting for a yes.
+    SkillStaged {
+        stage: u32,
+        skills: Vec<SkillReview>,
+        problems: Vec<String>,
+    }
+    SkillStageRef {
+        stage: u32,
+    }
+    /// The yes to a review; `unseen` says yes also to the files not shown.
+    SkillInstall {
+        stage: u32,
+        unseen: bool,
+    }
+    SkillInstalled {
+        names: Vec<String>,
+    }
+    ExtName {
+        name: String,
+    }
+    /// Accepts one hook or server of the folder's, exactly as it was listed.
+    ExtAccept {
+        workspace: u32,
+        id: String,
+    }
+    ExtDone {}
 }

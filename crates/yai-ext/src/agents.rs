@@ -52,6 +52,11 @@ pub struct Agent {
 }
 
 impl Agent {
+    /// It comes inside Yai.
+    pub fn is_builtin(&self) -> bool {
+        self.english.is_some()
+    }
+
     pub fn prompt_in(&self, portuguese: bool) -> &str {
         match &self.english {
             Some(english) if !portuguese => english,
@@ -228,6 +233,10 @@ impl Agents {
             },
         );
         self
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &Agent> {
+        self.agents.values()
     }
 
     pub fn is_empty(&self) -> bool {
