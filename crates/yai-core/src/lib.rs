@@ -11,6 +11,7 @@ mod guarded;
 mod history;
 mod input;
 mod local;
+mod manage;
 mod map;
 pub mod mask;
 mod mcp;
@@ -453,7 +454,7 @@ impl Core {
                 home: std::env::var_os("YAI_HOME")
                     .map(PathBuf::from)
                     .filter(|folder| folder.is_absolute())
-                    .or_else(|| Some(std::env::home_dir()?.join(".yai"))),
+                    .or_else(yai_tools::user_home),
             }),
         }
     }
@@ -825,14 +826,27 @@ impl Core {
         Ok(())
     }
 
-    /// The mode of the calls not yet decided.
+    /// The mode of the calls not yet decided, and the one a saved session is
+    /// listed with.
     fn set_mode(&self, id: &SessionId, mode: PermissionMode) -> Result<(), CoreError> {
         allowed(mode)?;
-        self.inner.with(id, |session| {
+        let open = self.inner.with(id, |session| {
             if let Some(project) = &session.project {
                 project.set_mode(mode);
             }
-        })
+        });
+        let saved = self.save_mode(id, mode);
+        match (open, saved) {
+            (Ok(()), Ok(())) => Ok(()),
+            // Open without a project: there is nothing saved to change.
+            (Ok(()), Err(CoreError::Session(SessionError::Unknown))) => Ok(()),
+            (Ok(()), Err(error)) => {
+                tracing::warn!("could not save the mode: {error}");
+                Ok(())
+            }
+            (Err(_), Ok(())) => Ok(()),
+            (Err(unknown), Err(_)) => Err(unknown),
+        }
     }
 
     fn respond_question(

@@ -5,7 +5,7 @@ import type { AgentEvent, Session } from "../src/protocol";
 function fake(over: Partial<AgentIO> = {}) {
   const log: unknown[][] = [];
   let emit: (event: AgentEvent) => void = () => {};
-  const session: Session = { id: "s1", workspace: "/home/x/projeto", mode: "full_access", language: "pt-BR", created_at_ms: 0 };
+  const session: Session = { id: "s1", workspace: "/home/x/projeto", mode: "full_access", language: "pt-BR", created_at_ms: 0, pinned: false };
   const note = async (...what: unknown[]) => void log.push(what);
   const io: AgentIO = {
     sessions: async () => [session],
@@ -22,6 +22,11 @@ function fake(over: Partial<AgentIO> = {}) {
     mode: (...a) => note("mode", ...a),
     suggest: async () => ({ suggestion: null, tab_enter: false }),
     cancelSuggestion: async () => {},
+    rename: async () => {},
+    remove: async () => {},
+    pin: async () => {},
+    archive: async () => {},
+    fork: async (id) => ({ id: `${id}-fork`, workspace: "", mode: "manual", language: "pt-BR", created_at_ms: 0, pinned: false }),
     context: async () => ({ system: 1, conversation: 2, tool_results: 3, limit: 0, window: 100 }),
     ...over,
   };
@@ -164,5 +169,42 @@ describe("a conversation", () => {
     await change;
     expect(agent.mode).toBe("plan");
     expect(agent.chat.items).toEqual([]);
+  });
+});
+
+describe("what is done to a session", () => {
+  it("leaves for a new session when the one on screen is deleted or archived", async () => {
+    const { agent, session } = fake();
+    await agent.open(session);
+    await agent.remove("other");
+    expect(agent.current).toBe("s1");
+    await agent.archive("s1");
+    expect(agent.current).toBeUndefined();
+  });
+
+  it("opens another session before changing its mode, so it shows", async () => {
+    const { agent, log, session } = fake();
+    await agent.refresh();
+    await agent.setSessionMode(session.id, "plan");
+    expect(log.map((l) => l[0])).toEqual(["resume", "watch", "mode"]);
+    expect(agent.mode).toBe("plan");
+  });
+
+  it("opens the copy a fork makes", async () => {
+    const { agent, log, session } = fake();
+    await agent.open(session);
+    await agent.fork("s1");
+    expect(agent.current).toBe("s1-fork");
+    expect(log.filter((l) => l[0] === "resume").at(-1)).toEqual(["resume", "s1-fork", "manual"]);
+  });
+});
+
+describe("a long list of sessions", () => {
+  it("keeps every pinned one and caps only the rest", async () => {
+    const all = Array.from({ length: 130 }, (_, at): Session => ({ id: `${at}`, workspace: "", mode: "manual", language: "pt-BR", created_at_ms: 0, pinned: at >= 125 }));
+    const { agent } = fake({ sessions: async () => all });
+    await agent.refresh();
+    expect(agent.sessions.filter((s) => s.pinned)).toHaveLength(5);
+    expect(agent.sessions.filter((s) => !s.pinned).map((s) => s.id)).toEqual(all.slice(0, 100).map((s) => s.id));
   });
 });

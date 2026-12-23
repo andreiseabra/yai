@@ -7,6 +7,9 @@ import type { EditorIO } from "../../../packages/ui/src/editor/controller.svelte
  */
 export const files: EditorIO = {
   openFolder: () => invoke("open_folder"),
+  recent: () => invoke("recent_workspaces"),
+  select: (id) => invoke("workspace_select", { id }),
+  clear: () => invoke("workspace_clear"),
   list: (workspace, dir) => invoke("fs_list", { request: { workspace, dir } }),
   read: (workspace, path) => invoke("fs_read", { request: { workspace, path } }),
   write: (workspace, file) => invoke("fs_write", { request: { workspace, ...file } }),

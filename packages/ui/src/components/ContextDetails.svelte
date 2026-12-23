@@ -8,7 +8,7 @@
   const count = $derived(new Intl.NumberFormat(lang));
 </script>
 
-<div class="details">
+<div class="context-details">
   <p class="details-row">
     <span class="details-title">{t.contextWindow}</span>
     <span class="details-value">{share}%</span>

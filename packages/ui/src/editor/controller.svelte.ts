@@ -11,6 +11,12 @@ import { createState } from "./state";
 export interface EditorIO {
   /** The user picks a folder; `null` when they give up. */
   openFolder(): Promise<FsOpened | null>;
+  /** The folders used before; absent where there are none to offer. */
+  recent?(): Promise<Recent[]>;
+  /** Opens one of them again, by its id: the screen never names a path. */
+  select?(id: string): Promise<FsOpened>;
+  /** No folder. */
+  clear?(): Promise<unknown>;
   list(workspace: number, dir: string): Promise<FsListing>;
   read(workspace: number, path: string): Promise<FsFile>;
   write(workspace: number, file: Omit<FsWriteRequest, "workspace">): Promise<FsWritten>;
@@ -46,10 +52,13 @@ export class Doc {
   }
 }
 
+export type Recent = { id: string; name: string; path: string; current: boolean };
+type PickFolder = () => Promise<FsOpened | null>;
+
 /** A question that has to be answered before something is lost. */
 export type Pending =
   | { kind: "close"; path: string }
-  | { kind: "folder"; opened?: FsOpened }
+  | { kind: "folder"; opened?: FsOpened; pick?: PickFolder | "none" }
   | { kind: "conflict"; path: string };
 
 export function errorCode(error: unknown): string {
@@ -67,6 +76,7 @@ export class Editor {
   /** The code of the last refusal, and the file it was about. */
   error = $state.raw<{ code: string; path?: string }>();
   pending = $state.raw<Pending>();
+  recent = $state.raw<Recent[]>([]);
   results = $state.raw<FsSearchResult>();
   searching = $state(false);
   /** Asks the view to show the cursor; counts so the same place can be asked twice. */
@@ -89,21 +99,62 @@ export class Editor {
   }
 
   /** Asks first when the folder now open has changes that would be lost. */
-  async openFolder(): Promise<void> {
+  async openFolder(pick?: PickFolder): Promise<void> {
     if (this.dirty) {
-      this.pending = { kind: "folder" };
+      this.pending = { kind: "folder", pick };
       return;
     }
-    await this.#pick();
+    await this.#pick(pick);
   }
 
-  async #pick(): Promise<void> {
+  async selectFolder(id: string): Promise<void> {
+    const select = this.#io.select;
+    if (select) await this.openFolder(() => select(id));
+  }
+
+  async clearFolder(): Promise<void> {
+    if (!this.folder) return;
+    if (this.dirty) {
+      this.pending = { kind: "folder", pick: "none" };
+      return;
+    }
+    await this.#clear();
+  }
+
+  async loadRecent(): Promise<void> {
+    try {
+      this.recent = (await this.#io.recent?.()) ?? [];
+    } catch {
+      // The list stays as it was.
+    }
+  }
+
+  async #clear(): Promise<void> {
+    this.error = undefined;
+    try {
+      await this.#io.clear?.();
+    } catch (error) {
+      this.error = { code: errorCode(error) };
+      return;
+    }
+    const before = this.folder;
+    this.#empty(null);
+    if (before) this.#release(before);
+  }
+
+  /** What was picked, after what was asked. */
+  #proceed({ opened, pick }: { opened?: FsOpened; pick?: PickFolder | "none" }): Promise<void> {
+    if (opened) return this.#switch(opened);
+    return pick === "none" ? this.#clear() : this.#pick(pick);
+  }
+
+  async #pick(pick: PickFolder = () => this.#io.openFolder()): Promise<void> {
     this.error = undefined;
     // What the user has already agreed to lose, or has saved.
     const agreed = new Map(this.docs.map((doc) => [doc, doc.state.doc]));
     let opened: FsOpened | null;
     try {
-      opened = await this.#io.openFolder();
+      opened = await pick();
     } catch (error) {
       this.error = { code: errorCode(error) };
       return;
@@ -117,15 +168,19 @@ export class Editor {
     await this.#switch(opened);
   }
 
-  async #switch(opened: FsOpened): Promise<void> {
-    const before = this.folder;
-    this.folder = opened;
+  #empty(folder: FsOpened | null) {
+    this.folder = folder;
     this.listings = new Map();
     this.expanded = [];
     this.docs = [];
     this.current = undefined;
     this.results = undefined;
     this.searching = false;
+  }
+
+  async #switch(opened: FsOpened): Promise<void> {
+    const before = this.folder;
+    this.#empty(opened);
     if (before) this.#release(before);
     await this.list("");
   }
@@ -261,7 +316,7 @@ export class Editor {
     const pending = this.pending;
     this.pending = undefined;
     if (pending?.kind === "close") this.#drop(pending.path);
-    else if (pending?.kind === "folder") await (pending.opened ? this.#switch(pending.opened) : this.#pick());
+    else if (pending?.kind === "folder") await this.#proceed(pending);
     else if (pending?.kind === "conflict") await this.#reload(pending.path);
   }
 
@@ -285,7 +340,7 @@ export class Editor {
         }
       }
       if (this.dirty) return;
-      await (pending.opened ? this.#switch(pending.opened) : this.#pick());
+      await this.#proceed(pending);
     } else if (pending?.kind === "conflict") {
       await this.#overwrite(pending.path);
     }

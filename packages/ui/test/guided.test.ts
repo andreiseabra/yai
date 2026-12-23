@@ -30,6 +30,11 @@ function fake(guess: () => Promise<Guess> = async () => ({ suggestion: "Adicione
     context: async () => ({ system: 0, conversation: 0, tool_results: 0, limit: 0, window: 1 }),
     suggest: async () => (calls.suggest++, guess()),
     cancelSuggestion: async () => void calls.cancel++,
+    rename: async () => {},
+    remove: async () => {},
+    pin: async () => {},
+    archive: async () => {},
+    fork: async (id) => ({ id: `${id}-fork`, workspace: "", mode: "manual", language: "pt-BR", created_at_ms: 0, pinned: false }),
   };
   return { agent: new Agent(io), calls, emit: (event: AgentEvent) => emit(event) };
 }

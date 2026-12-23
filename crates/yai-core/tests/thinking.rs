@@ -30,7 +30,7 @@ async fn only_the_steps_that_follow_a_plain_look_skip_the_thinking() {
         calls(3, "list_dir", json!({"path": "."})),
         vec![ChatChunk::Token("pronto".into())],
     ]));
-    let client = InProcess(Core::new(backend.clone()));
+    let client = InProcess(Core::new(backend.clone()).with_home(base.join("home")));
     let opts: SessionOpts = serde_json::from_value(json!({"workspace": base,
         "mode": "accept_edits", "language": "pt-BR", "on_question": "skip",
         "allow": [], "deny": []}))

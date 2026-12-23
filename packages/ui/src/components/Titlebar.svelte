@@ -1,7 +1,11 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { type Lang, messages, unavailable } from "../i18n";
+  import { DropdownMenu } from "bits-ui";
+  import type { Entry, SessionAction } from "../sessions";
+  import Icon from "./Icon.svelte";
   import IconButton from "./IconButton.svelte";
+  import SessionItems from "./SessionItems.svelte";
 
   let {
     title,
@@ -12,6 +16,10 @@
     status,
     tasks = false,
     ontasks,
+    session,
+    onaction,
+    locked = false,
+    running = false,
   }: {
     title: string;
     lang?: Lang;
@@ -22,6 +30,11 @@
     status?: Snippet;
     tasks?: boolean;
     ontasks?: () => void;
+    /** The started conversation on screen: only it has options. */
+    session?: Entry;
+    onaction?: (entry: Entry, action: SessionAction) => void;
+    locked?: boolean;
+    running?: boolean;
   } = $props();
   const t = $derived(messages[lang]);
   const name = $derived((label: string) => (soon ? unavailable(lang, label) : label));
@@ -35,7 +48,12 @@
   <div class="titlebar-main">
     <div class="titlebar-group">
       <h1 class="session-title">{title}</h1>
-      <IconButton label={name(t.sessionOptions)} disabled={soon} icon="ellipsis" />
+      {#if session && onaction}
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger class="icon-button" aria-label={t.sessionOptions}><Icon name="ellipsis" /></DropdownMenu.Trigger>
+          <SessionItems kind="dropdown" entry={session} {lang} {locked} {running} onaction={(action) => onaction(session, action)} />
+        </DropdownMenu.Root>
+      {/if}
     </div>
     <div class="titlebar-group">
       {@render status?.()}

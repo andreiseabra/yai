@@ -11,4 +11,8 @@ workspace: string, mode: PermissionMode, language: Language, title?: string,
 /**
  * Milliseconds since the Unix epoch.
  */
-created_at_ms: number, };
+created_at_ms: number, 
+/**
+ * The user keeps it at the top of the list.
+ */
+pinned: boolean, };

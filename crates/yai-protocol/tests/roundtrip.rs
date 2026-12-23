@@ -31,9 +31,11 @@ fn session() {
             language: Language::PtBr,
             title: None,
             created_at_ms: 1_700_000_000_000,
+            pinned: true,
         },
         json!({"id": "s1", "workspace": "/tmp/p", "mode": "accept_edits",
-               "language": "pt-BR", "created_at_ms": 1_700_000_000_000_u64}),
+               "language": "pt-BR", "created_at_ms": 1_700_000_000_000_u64,
+               "pinned": true}),
     );
 }
 

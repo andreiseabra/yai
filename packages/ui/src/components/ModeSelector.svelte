@@ -1,7 +1,10 @@
 <script lang="ts">
+  import { DropdownMenu } from "bits-ui";
+  import "../input";
   import { type Lang, messages } from "../i18n";
+  import { modes } from "../modes";
   import type { PermissionMode } from "../protocol";
-  import Select from "./Select.svelte";
+  import Icon from "./Icon.svelte";
 
   let {
     mode = $bindable("manual"),
@@ -9,14 +12,26 @@
     disabled = false,
   }: { mode?: PermissionMode; lang?: Lang; disabled?: boolean } = $props();
   const t = $derived(messages[lang]);
-  const options = $derived([
-    { value: "plan", label: t.modePlan },
-    { value: "manual", label: t.modeManual },
-    { value: "accept_edits", label: t.modeAcceptEdits },
-    { value: "auto", label: t.modeAuto },
-    { value: "dont_ask", label: t.modeDontAsk },
-    { value: "full_access", label: t.modeFullAccess },
-  ]);
+  const options = $derived(modes(lang));
+  const chosen = $derived(options.find((option) => option.value === mode)?.label);
 </script>
 
-<Select label={t.mode} {options} typeahead={false} {disabled} bind:value={() => mode, (next) => (mode = next as PermissionMode)} />
+<DropdownMenu.Root>
+  <DropdownMenu.Trigger class="select" aria-label={t.mode} {disabled}>
+    {chosen}<Icon name="chevron-down" size="sm" />
+  </DropdownMenu.Trigger>
+  <DropdownMenu.Portal>
+    <DropdownMenu.Content class="menu" side="top" align="end" sideOffset={8}>
+      <DropdownMenu.RadioGroup bind:value={() => mode, (next) => (mode = next as PermissionMode)}>
+        {#each options as option (option.value)}
+          <DropdownMenu.RadioItem class="menu-item" value={option.value}>
+            {#snippet children({ checked })}
+              {option.label}
+              {#if checked}<span class="menu-check"><Icon name="check" size="sm" /></span>{/if}
+            {/snippet}
+          </DropdownMenu.RadioItem>
+        {/each}
+      </DropdownMenu.RadioGroup>
+    </DropdownMenu.Content>
+  </DropdownMenu.Portal>
+</DropdownMenu.Root>

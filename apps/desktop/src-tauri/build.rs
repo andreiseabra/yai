@@ -44,6 +44,15 @@ fn main() {
         "onboarding_done",
         "onboarding_finish",
         "set_language",
+        "agent_session_rename",
+        "agent_session_delete",
+        "agent_session_pin",
+        "agent_session_archive",
+        "agent_session_fork",
+        "recent_workspaces",
+        "workspace_select",
+        "workspace_clear",
+        "markdown_blocks",
     ]);
     if let Err(error) = tauri_build::try_build(tauri_build::Attributes::new().app_manifest(app)) {
         println!("cargo::error={error:#}");

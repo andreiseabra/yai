@@ -43,6 +43,8 @@ struct Server {
     /// The folders picked in the dialog, by the number the server gave each:
     /// the webview names a folder only by it.
     folders: std::sync::Mutex<HashMap<u32, String>>,
+    /// The folder open last, to mark it among the recent ones.
+    current: std::sync::Mutex<Option<u32>>,
 }
 
 #[tauri::command]
@@ -73,6 +75,23 @@ async fn server_status(server: tauri::State<'_, Server>) -> Result<ServerStatus,
 }
 
 impl Server {
+    fn opened(&self, workspace: u32, path: String) {
+        self.folders
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(workspace, path);
+        *self.current.lock().unwrap_or_else(PoisonError::into_inner) = Some(workspace);
+    }
+
+    fn current_path(&self) -> Option<String> {
+        let current = *self.current.lock().unwrap_or_else(PoisonError::into_inner);
+        self.folders
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&current?)
+            .cloned()
+    }
+
     fn language(&self) -> Language {
         match self.english.load(Ordering::SeqCst) {
             true => Language::En,
@@ -130,12 +149,97 @@ async fn open_folder(
     };
     let request = FsOpenRequest { path };
     let opened: FsOpened = files(&server, "open", &request).await?;
-    server
-        .folders
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .insert(opened.workspace, request.path);
+    server.opened(opened.workspace, request.path);
     Ok(Some(opened))
+}
+
+/// Folders sessions worked in, to open one again without the dialog.
+#[tauri::command]
+async fn recent_workspaces(
+    server: tauri::State<'_, Server>,
+) -> Result<Vec<RecentWorkspace>, ApiError> {
+    let mut all = remote(&server).await?.recent_workspaces().await?;
+    let current = server.current_path();
+    for folder in &mut all {
+        folder.current = current.as_deref() == Some(folder.path.as_str());
+    }
+    Ok(all)
+}
+
+/// Named by id alone: the server knows which path it is, and only for the
+/// folders it listed.
+#[tauri::command]
+async fn workspace_select(
+    server: tauri::State<'_, Server>,
+    id: String,
+) -> Result<FsOpened, ApiError> {
+    let opened = remote(&server).await?.open_recent(&id).await?;
+    server.opened(opened.workspace, opened.path);
+    Ok(FsOpened {
+        workspace: opened.workspace,
+        name: opened.name,
+    })
+}
+
+#[tauri::command]
+fn workspace_clear(server: tauri::State<'_, Server>) {
+    *server
+        .current
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner) = None;
+}
+
+#[tauri::command]
+async fn agent_session_rename(
+    server: tauri::State<'_, Server>,
+    session: String,
+    title: String,
+) -> Result<(), ApiError> {
+    let id = SessionId(session);
+    remote(&server).await?.rename_session(&id, &title).await
+}
+
+#[tauri::command]
+async fn agent_session_delete(
+    server: tauri::State<'_, Server>,
+    session: String,
+) -> Result<(), ApiError> {
+    let id = SessionId(session);
+    remote(&server).await?.delete_session(&id).await
+}
+
+#[tauri::command]
+async fn agent_session_pin(
+    server: tauri::State<'_, Server>,
+    session: String,
+    pinned: bool,
+) -> Result<(), ApiError> {
+    let id = SessionId(session);
+    remote(&server).await?.pin_session(&id, pinned).await
+}
+
+#[tauri::command]
+async fn agent_session_archive(
+    server: tauri::State<'_, Server>,
+    session: String,
+) -> Result<(), ApiError> {
+    let id = SessionId(session);
+    remote(&server).await?.archive_session(&id).await
+}
+
+#[tauri::command]
+async fn agent_session_fork(
+    server: tauri::State<'_, Server>,
+    session: String,
+) -> Result<Session, ApiError> {
+    let id = SessionId(session);
+    remote(&server).await?.fork_session(&id).await
+}
+
+/// The text of a message, as blocks to draw. Off the main thread: it may be long.
+#[tauri::command]
+async fn markdown_blocks(text: String) -> Vec<Block> {
+    yai_server::markdown::blocks(&text)
 }
 
 #[tauri::command]
@@ -175,6 +279,11 @@ async fn fs_close(
     server: tauri::State<'_, Server>,
     request: FsCloseRequest,
 ) -> Result<FsClosed, ApiError> {
+    server
+        .current
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take_if(|current| *current == request.workspace);
     files(&server, "close", &request).await
 }
 
@@ -721,6 +830,7 @@ pub fn run() -> tauri::Result<()> {
             feed: Feed::default(),
             guess: Latest::default(),
             folders: std::sync::Mutex::default(),
+            current: std::sync::Mutex::default(),
         })
         // A page loaded again has lost its terminals.
         .on_page_load(|webview, payload| {
@@ -775,7 +885,16 @@ pub fn run() -> tauri::Result<()> {
             runtime_install,
             onboarding_done,
             onboarding_finish,
-            set_language
+            set_language,
+            agent_session_rename,
+            agent_session_delete,
+            agent_session_pin,
+            agent_session_archive,
+            agent_session_fork,
+            recent_workspaces,
+            workspace_select,
+            workspace_clear,
+            markdown_blocks,
         ])
         .setup(move |app| {
             #[cfg(target_os = "macos")]

@@ -4,7 +4,9 @@
 //! Running `cargo test -p yai-protocol` regenerates their TypeScript bindings.
 
 mod api;
+mod markdown;
 pub use api::*;
+pub use markdown::*;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -173,6 +175,9 @@ pub struct Session {
     pub title: Option<String>,
     /// Milliseconds since the Unix epoch.
     pub created_at_ms: u64,
+    /// The user keeps it at the top of the list.
+    #[serde(default)]
+    pub pinned: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

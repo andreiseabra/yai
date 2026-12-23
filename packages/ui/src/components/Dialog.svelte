@@ -10,6 +10,7 @@
     open = $bindable(false),
     children,
     focusClose = false,
+    wide = false,
   }: {
     /** Absent when the dialog is opened by the program. */
     trigger?: string;
@@ -20,6 +21,7 @@
     children?: Snippet;
     /** The focus starts on the button that changes nothing. */
     focusClose?: boolean;
+    wide?: boolean;
   } = $props();
   let closer = $state<HTMLElement | null>(null);
 
@@ -34,7 +36,7 @@
   {#if trigger}<Dialog.Trigger class="button button-secondary">{trigger}</Dialog.Trigger>{/if}
   <Dialog.Portal>
     <Dialog.Overlay class="overlay" />
-    <Dialog.Content class="dialog" onOpenAutoFocus={focus}>
+    <Dialog.Content class={wide ? "dialog dialog-wide" : "dialog"} onOpenAutoFocus={focus}>
       <Dialog.Title class="dialog-title">{title}</Dialog.Title>
       {#if description}
         <Dialog.Description class="muted">{description}</Dialog.Description>

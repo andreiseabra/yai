@@ -10,6 +10,7 @@ pub mod client;
 mod ext;
 pub mod feed;
 pub mod host;
+pub mod markdown;
 mod models;
 pub mod relay;
 mod routes;

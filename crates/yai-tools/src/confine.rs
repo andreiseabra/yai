@@ -157,7 +157,7 @@ pub(crate) fn plain(path: PathBuf) -> PathBuf {
     }
 }
 
-pub(crate) fn canonical(path: &Path) -> std::io::Result<PathBuf> {
+pub fn canonical(path: &Path) -> std::io::Result<PathBuf> {
     path.canonicalize().map(plain)
 }
 

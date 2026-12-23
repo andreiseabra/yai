@@ -88,3 +88,29 @@ test("when the card goes, the message box has the keyboard, and Tab takes the su
   await page.keyboard.press("Tab");
   await expect(box).toHaveValue("Adicione testes");
 });
+
+test("renaming starts from the session's own title, never the label standing for none", async ({ page }) => {
+  await page.goto("/?demo");
+  await page.getByRole("button", { name: "Opções de Sem título" }).click({ force: true });
+  await page.getByRole("menuitem", { name: "Renomear" }).click();
+  const field = page.getByRole("textbox", { name: "Nome da sessão" });
+  await expect(field).toHaveValue("");
+  await expect(field).toHaveAttribute("maxlength", "80");
+});
+
+test("archiving asks first, and a click outside keeps the session", async ({ page }) => {
+  await page.goto("/?demo");
+  const row = page.getByRole("button", { name: "faça", exact: true });
+  const ask = async () => {
+    await page.getByRole("button", { name: "Opções de faça" }).click({ force: true });
+    await page.getByRole("menuitem", { name: "Arquivar" }).click();
+    await expect(page.getByRole("dialog")).toContainText("ainda não pode ser restaurada");
+  };
+  await ask();
+  await page.mouse.click(5, 300);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(row).toBeVisible();
+  await ask();
+  await page.getByRole("dialog").getByRole("button", { name: "Arquivar" }).click();
+  await expect(row).toHaveCount(0);
+});

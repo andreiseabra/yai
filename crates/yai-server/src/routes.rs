@@ -12,10 +12,11 @@ use axum::extract::{DefaultBodyLimit, FromRequest, Path, RawQuery, Request, Stat
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post, put};
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use futures_util::StreamExt;
 use futures_util::stream::BoxStream;
+use sha2::{Digest, Sha256};
 use yai_core::audit::{self, AuditError, Filter};
 use yai_core::{Core, CoreClient, CoreError, InProcess, SessionError, Task};
 use yai_protocol::*;
@@ -128,13 +129,20 @@ pub(crate) fn router(
         .route("/turns", get(turns))
         .route("/history", get(history))
         .route("/rewind", post(rewind))
-        .route("/interrupt", post(interrupt));
+        .route("/interrupt", post(interrupt))
+        .route("/", delete(delete_session))
+        .route("/rename", post(rename_session))
+        .route("/pin", put(pin_session))
+        .route("/archive", post(archive_session))
+        .route("/fork", post(fork_session));
     let routes = Router::new()
         .route(HANDSHAKE, get(handshake))
         .route("/api/health", get(health))
         .route("/api/sessions", get(sessions).post(start))
         .nest("/api/sessions/{id}", session)
         .nest("/api/fs", fs)
+        .route("/api/workspaces", get(recent_workspaces))
+        .route("/api/workspaces/open", post(open_recent))
         .merge(crate::ext::routes())
         .route("/api/models", get(list_models))
         .route("/api/models/pull", post(pull_model))
@@ -692,12 +700,12 @@ async fn in_folder<T: serde::Serialize + Send + 'static>(
     blocking(app, move || work(&folder)).await
 }
 
-async fn fs_open(State(app): State<Shared>, Body(body): Body<FsOpenRequest>) -> Response {
-    let shared = app.clone();
-    blocking(&app, move || {
-        let folder = Folder::open(std::path::Path::new(&body.path), shared.home.clone())?;
+impl App {
+    /// Opens a folder for the file routes, confined to it.
+    fn open_folder(&self, path: &std::path::Path) -> Result<FsOpened, FileError> {
+        let folder = Folder::open(path, self.home.clone())?;
         let name = folder.name();
-        let mut opened = shared.opened.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut opened = self.opened.lock().unwrap_or_else(PoisonError::into_inner);
         opened.last += 1;
         let workspace = opened.last;
         if opened.folders.len() == OPEN_FOLDERS {
@@ -705,6 +713,13 @@ async fn fs_open(State(app): State<Shared>, Body(body): Body<FsOpenRequest>) -> 
         }
         opened.folders.push((workspace, Arc::new(folder)));
         Ok(FsOpened { workspace, name })
+    }
+}
+
+async fn fs_open(State(app): State<Shared>, Body(body): Body<FsOpenRequest>) -> Response {
+    let shared = app.clone();
+    blocking(&app, move || {
+        shared.open_folder(std::path::Path::new(&body.path))
     })
     .await
 }
@@ -925,4 +940,98 @@ async fn audit_undo(State(app): State<Shared>, Body(body): Body<AuditUndo>) -> R
         Ok(Err(error)) => refused_audit(&app, error),
         Err(error) => refused_audit(&app, AuditError::Undo(error.to_string())),
     }
+}
+
+/// Stable for a path, and no way back to it without the list.
+fn folder_id(path: &str) -> String {
+    Sha256::digest(path.as_bytes())
+        .iter()
+        .take(12)
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+fn recent(app: &App) -> Result<Vec<RecentWorkspace>, CoreError> {
+    let folders = app.core.recent_folders()?;
+    Ok(folders
+        .iter()
+        .filter_map(|folder| {
+            let path = folder.to_str()?;
+            let name = folder.file_name().unwrap_or(folder.as_os_str());
+            Some(RecentWorkspace {
+                id: folder_id(path),
+                name: name.to_string_lossy().into_owned(),
+                path: path.to_owned(),
+                current: false,
+            })
+        })
+        .collect())
+}
+
+async fn recent_workspaces(State(app): State<Shared>) -> Response {
+    let shared = app.clone();
+    match tokio::task::spawn_blocking(move || recent(&shared)).await {
+        Ok(outcome) => app.reply(outcome, |all| Json(all).into_response()),
+        Err(error) => app.failed(CoreError::Remote(error.to_string())),
+    }
+}
+
+async fn open_recent(State(app): State<Shared>, Body(body): Body<RecentRef>) -> Response {
+    let shared = app.clone();
+    let work = move || {
+        let found = recent(&shared)?.into_iter().find(|w| w.id == body.id);
+        Ok::<_, CoreError>(found.map(|found| {
+            let path = std::path::Path::new(&found.path);
+            shared.open_folder(path).map(|opened| RecentOpened {
+                workspace: opened.workspace,
+                name: opened.name,
+                path: found.path,
+            })
+        }))
+    };
+    match tokio::task::spawn_blocking(work).await {
+        Ok(Ok(Some(Ok(opened)))) => Json(opened).into_response(),
+        Ok(Ok(Some(Err(error)))) => refused_file(&app, error),
+        Ok(Ok(None)) => unknown_workspace(),
+        Ok(Err(error)) => app.failed(error),
+        Err(error) => app.failed(CoreError::Remote(error.to_string())),
+    }
+}
+
+async fn rename_session(
+    State(app): State<Shared>,
+    Path(id): Path<String>,
+    Body(body): Body<TitleRequest>,
+) -> Response {
+    match app.core.rename_session(&SessionId(id), &body.title) {
+        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(false) => refuse(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "a name has 1 to 80 characters and no control characters",
+        ),
+        Err(error) => app.failed(error),
+    }
+}
+
+async fn delete_session(State(app): State<Shared>, Path(id): Path<String>) -> Response {
+    app.done(app.core.delete_session(&SessionId(id)))
+}
+
+async fn pin_session(
+    State(app): State<Shared>,
+    Path(id): Path<String>,
+    Body(body): Body<PinRequest>,
+) -> Response {
+    app.done(app.core.pin_session(&SessionId(id), body.pinned))
+}
+
+async fn archive_session(State(app): State<Shared>, Path(id): Path<String>) -> Response {
+    app.done(app.core.archive_session(&SessionId(id)))
+}
+
+async fn fork_session(State(app): State<Shared>, Path(id): Path<String>) -> Response {
+    app.reply(app.core.fork_session(&SessionId(id)), |session| {
+        Json(session).into_response()
+    })
 }

@@ -4,9 +4,24 @@
   import { explained, type Item } from "../agent/state";
   import { type Lang, messages } from "../i18n";
   import ChatMessage from "./ChatMessage.svelte";
+  import type { ParseMarkdown } from "../markdown";
+  import Markdown from "./Markdown.svelte";
   import ToolCallCard from "./ToolCallCard.svelte";
 
-  let { items, hidden = false, lang = "pt-BR" }: { items: Item[]; hidden?: boolean; lang?: Lang } = $props();
+  let {
+    items,
+    hidden = false,
+    lang = "pt-BR",
+    waiting = false,
+    markdown,
+  }: {
+    items: Item[];
+    hidden?: boolean;
+    lang?: Lang;
+    /** A message is on its way and nothing of the answer shows. */
+    waiting?: boolean;
+    markdown?: ParseMarkdown;
+  } = $props();
   const t = $derived(messages[lang]);
   const asked = $derived(explained(items));
 
@@ -51,7 +66,7 @@
       {#if item.kind === "user"}
         <ChatMessage from="user" {lang}>{item.text}</ChatMessage>
       {:else if item.kind === "agent"}
-        <ChatMessage from="agent" {lang}>{item.text}</ChatMessage>
+        <ChatMessage from="agent" {lang}><Markdown text={item.text} parse={markdown} /></ChatMessage>
       {:else if item.kind === "reasoning"}
         <details class="reasoning muted">
           <summary>{t.reasoning}</summary>
@@ -65,5 +80,8 @@
         <p class={item.notice === "error" ? "notice-error" : "muted"}>{said(item)}</p>
       {/if}
     {/each}
+    {#if waiting}
+      <p class="typing" role="status"><span class="sr-only">{t.typing}</span><span></span><span></span><span></span></p>
+    {/if}
   </div>
 </div>

@@ -52,12 +52,30 @@ pub(crate) fn folder(home: &Path, root: &Path) -> PathBuf {
     home.join("checkpoints").join(name)
 }
 
-/// Yai's own folder: `YAI_HOME`, or `.yai` in the home directory.
+/// Yai's own folder: `YAI_HOME`, or [`user_home`].
 pub(crate) fn default_home() -> Option<PathBuf> {
     std::env::var_os("YAI_HOME")
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
-        .or_else(|| Some(std::env::home_dir()?.join(".yai")))
+        .or_else(user_home)
+}
+
+/// `.yai` in the home directory; for a test program, a temporary folder, so
+/// that no test writes into the user's own.
+pub fn user_home() -> Option<PathBuf> {
+    // Cargo ends the name of a test program, and of no other, in a hash.
+    let test = cfg!(debug_assertions)
+        && std::env::current_exe().is_ok_and(|exe| {
+            exe.file_stem()
+                .and_then(|name| name.to_str()?.rsplit_once('-'))
+                .is_some_and(|(_, hash)| {
+                    hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit())
+                })
+        });
+    match test {
+        true => Some(std::env::temp_dir().join(format!("yai-test-home-{}", std::process::id()))),
+        false => Some(std::env::home_dir()?.join(".yai")),
+    }
 }
 
 /// Creates the folder, private to the user, and locks it against other sessions

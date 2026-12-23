@@ -290,6 +290,60 @@ impl Remote {
         self.request(Method::POST, "/api/audit".into(), query).await
     }
 
+    /// One route of a saved session; `action` is empty for the session itself.
+    async fn manage<T: DeserializeOwned>(
+        &self,
+        method: Method,
+        id: &SessionId,
+        action: &str,
+        body: &impl Serialize,
+    ) -> Result<T, ApiError> {
+        if id.0.is_empty() {
+            return Err(ApiError {
+                code: "unknown_session".into(),
+                message: "unknown session".into(),
+            });
+        }
+        let path = Self::path(id, action);
+        let path = path.trim_end_matches('/').to_owned();
+        self.request(method, path, body).await
+    }
+
+    pub async fn rename_session(&self, id: &SessionId, title: &str) -> Result<(), ApiError> {
+        let body = TitleRequest {
+            title: title.into(),
+        };
+        self.manage(Method::POST, id, "rename", &body).await
+    }
+
+    pub async fn delete_session(&self, id: &SessionId) -> Result<(), ApiError> {
+        self.manage(Method::DELETE, id, "", &()).await
+    }
+
+    pub async fn pin_session(&self, id: &SessionId, pinned: bool) -> Result<(), ApiError> {
+        self.manage(Method::PUT, id, "pin", &PinRequest { pinned })
+            .await
+    }
+
+    pub async fn archive_session(&self, id: &SessionId) -> Result<(), ApiError> {
+        self.manage(Method::POST, id, "archive", &()).await
+    }
+
+    pub async fn fork_session(&self, id: &SessionId) -> Result<Session, ApiError> {
+        self.manage(Method::POST, id, "fork", &()).await
+    }
+
+    pub async fn recent_workspaces(&self) -> Result<Vec<RecentWorkspace>, ApiError> {
+        self.request(Method::GET, "/api/workspaces".into(), &())
+            .await
+    }
+
+    pub async fn open_recent(&self, id: &str) -> Result<RecentOpened, ApiError> {
+        let body = RecentRef { id: id.into() };
+        self.request(Method::POST, "/api/workspaces/open".into(), &body)
+            .await
+    }
+
     pub async fn audit_undo(&self, id: i64) -> Result<AuditRestored, ApiError> {
         self.request(Method::POST, "/api/audit/undo".into(), &AuditUndo { id })
             .await
@@ -314,7 +368,8 @@ impl Remote {
             .await
             .map_err(|e| failed(e.to_string()))?;
         if status.is_success() {
-            return serde_json::from_slice(&bytes).map_err(|e| failed(e.to_string()));
+            let body: &[u8] = if bytes.is_empty() { b"null" } else { &bytes };
+            return serde_json::from_slice(body).map_err(|e| failed(e.to_string()));
         }
         Err(serde_json::from_slice(&bytes)
             .unwrap_or_else(|_| failed(format!("the server answered {status}"))))

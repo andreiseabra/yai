@@ -405,3 +405,46 @@ bodies! {
     }
     ExtDone {}
 }
+
+/// The new name of a saved session.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct TitleRequest {
+    pub title: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct PinRequest {
+    pub pinned: bool,
+}
+
+/// A folder saved sessions worked in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct RecentWorkspace {
+    pub id: String,
+    pub name: String,
+    pub path: String,
+    /// It is the folder open in the app.
+    pub current: bool,
+}
+
+/// Names a recent folder by its id: no client names a path.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct RecentRef {
+    pub id: String,
+}
+
+/// A recent folder, open for the file routes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct RecentOpened {
+    pub workspace: u32,
+    pub name: String,
+    pub path: String,
+}

@@ -29,7 +29,7 @@
         <Select.Item class="menu-item" value={option.value} label={option.label}>
           {#snippet children({ selected })}
             {option.label}
-            {#if selected}<Icon name="check" size="sm" />{/if}
+            {#if selected}<span class="menu-check"><Icon name="check" size="sm" /></span>{/if}
           {/snippet}
         </Select.Item>
       {/each}

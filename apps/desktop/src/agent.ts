@@ -1,8 +1,11 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type { AgentIO } from "../../../packages/ui/src/agent/controller.svelte";
+import type { ParseMarkdown } from "../../../packages/ui/src/markdown";
 import type { AgentEvent } from "../../../packages/ui/src/protocol";
 
 /** The agent, through the Rust side: it holds the server's token. */
+export const markdown: ParseMarkdown = (text) => invoke("markdown_blocks", { text });
+
 export const agent: AgentIO = {
   sessions: () => invoke("agent_sessions"),
   start: (workspace, mode) => invoke("agent_start", { workspace, mode }),
@@ -20,4 +23,9 @@ export const agent: AgentIO = {
   context: (session) => invoke("agent_context", { session }),
   suggest: (session) => invoke("agent_suggest", { session }),
   cancelSuggestion: () => invoke("agent_suggest_cancel"),
+  rename: (session, title) => invoke("agent_session_rename", { session, title }),
+  remove: (session) => invoke("agent_session_delete", { session }),
+  pin: (session, pinned) => invoke("agent_session_pin", { session, pinned }),
+  archive: (session) => invoke("agent_session_archive", { session }),
+  fork: (session) => invoke("agent_session_fork", { session }),
 };

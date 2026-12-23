@@ -4,7 +4,7 @@
   import Badge from "../../../packages/ui/src/components/Badge.svelte";
   import { Editor } from "../../../packages/ui/src/editor/controller.svelte";
   import { Agent } from "../../../packages/ui/src/agent/controller.svelte";
-  import { agent as agentIO } from "./agent";
+  import { agent as agentIO, markdown } from "./agent";
   import { Models } from "../../../packages/ui/src/models/controller.svelte";
   import { Extensions } from "../../../packages/ui/src/extensions/controller.svelte";
   import { extensions as extensionsIO } from "./extensions";
@@ -34,8 +34,11 @@
   }
   const ready = $derived(server.state === "ready" || server.state === "loading");
 
+  // Saved conversations are there to read even with no model to answer.
+  const listable = $derived(ready || server.state === "model_unavailable");
+
   $effect(() => {
-    if (ready) void agent.refresh();
+    if (listable) void agent.refresh();
   });
 
   // Another model has another window.
@@ -95,7 +98,7 @@
 
 <svelte:window onkeydown={keydown} oncontextmenu={contextmenu} onbeforeunload={beforeunload} />
 
-<Home live lang={server.lang} {editor} {terminal} {agent} {ready} {models} {extensions} {onboarding} onlanguage={setLanguage} model={server.model} context={server.context}>
+<Home live lang={server.lang} {editor} {terminal} {agent} {ready} {models} {extensions} {onboarding} onlanguage={setLanguage} {markdown} model={server.model} context={server.context}>
   {#snippet status()}
     <span role="status" title={shown.detail}><Badge label={shown.label} tone={shown.tone} /></span>
   {/snippet}

@@ -3,6 +3,8 @@
 //! Outputs are short, stable, never empty, and errors say what to do next.
 
 mod checkpoint;
+pub use checkpoint::user_home;
+pub use confine::canonical;
 mod command;
 mod confine;
 mod edit;

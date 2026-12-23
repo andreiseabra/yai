@@ -8,7 +8,8 @@
   import CommandPalette from "../src/components/CommandPalette.svelte";
   import Composer from "../src/components/Composer.svelte";
   import ModeSelector from "../src/components/ModeSelector.svelte";
-  import ModelBadge from "../src/components/ModelBadge.svelte";
+  import ModelMenu from "../src/components/ModelMenu.svelte";
+  import { sampleModels } from "./settingsSample";
   import QuestionCard from "../src/components/QuestionCard.svelte";
   import SplitPane from "../src/components/SplitPane.svelte";
   import StatusBar from "../src/components/StatusBar.svelte";
@@ -144,12 +145,12 @@
     <div><DiffView {diff} {split} /></div>
   </section>
   <section class="specimen wide">
-    <h2>ChatMessage, TodoList, ModeSelector e ModelBadge</h2>
+    <h2>ChatMessage, TodoList, ModeSelector e ModelMenu</h2>
     <ChatMessage from="user">Some um ao resultado.</ChatMessage>
     <ChatMessage from="agent">Pronto, alterei src/soma.rs.</ChatMessage>
     <TodoList items={[{ text: "Ler o arquivo", status: "done" }, { text: "Editar", status: "running" }, { text: "Testar", status: "pending" }]} />
     <ModeSelector />
-    <ModelBadge name="Tucano" speed={32.5} />
+    <ModelMenu name="Tucano" models={sampleModels()} />
   </section>
   <section class="specimen wide">
     <h2>CodeBlock, TerminalPanel e SuggestionGhost</h2>

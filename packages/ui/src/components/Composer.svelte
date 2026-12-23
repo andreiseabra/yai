@@ -25,6 +25,7 @@
     busy = false,
     onstop,
     onfolder,
+    folders,
   }: {
     model?: string;
     mode?: string;
@@ -53,6 +54,8 @@
     busy?: boolean;
     onstop?: () => void;
     onfolder?: () => void;
+    /** Stands where the folder button is. */
+    folders?: Snippet;
   } = $props();
   const t = $derived(messages[lang]);
   const name = $derived((label: string) => (soon ? unavailable(lang, label) : label));
@@ -68,6 +71,15 @@
     void suggestion;
     shownAt = performance.now();
   });
+
+  /** Something to send, and nothing in the way of sending it. */
+  const written = $derived(text.trim() !== "" && !busy);
+  function send() {
+    const message = text.trim();
+    if (!message || !onsend) return;
+    text = "";
+    onsend(message);
+  }
 
   function keydown(event: KeyboardEvent) {
     if (!["Shift", "Control", "Alt", "Meta"].includes(event.key)) onkey?.();
@@ -110,12 +122,22 @@
     ></textarea>
     <div class="toolbar">
       <IconButton label={extra(t.attach)} disabled={soon || pending} icon="plus" />
-      <button class="select" type="button" disabled={soon || (pending && !onfolder)} onclick={onfolder}>
-        <Icon name="folder" /><span class="select-label">{folder ?? t.noFolder}</span><Icon name="chevron-down" size="sm" />
-      </button>
+      {#if folders}
+        {@render folders()}
+      {:else}
+        <button class="select" type="button" disabled={soon || (pending && !onfolder)} onclick={onfolder}>
+          <Icon name="folder" /><span class="select-label">{folder ?? t.noFolder}</span><Icon name="chevron-down" size="sm" />
+        </button>
+      {/if}
       <span class="push"></span>
       <IconButton label={extra(t.dictate)} disabled={soon || pending} icon="mic" />
-      <IconButton label={extra(t.voice)} disabled={soon || pending} icon="audio-lines" />
+      {#if written}
+        <button class="icon-button send-button" type="button" aria-label={t.send} title={t.send} disabled={soon || disabled} onclick={send}>
+          <Icon name="arrow-up" />
+        </button>
+      {:else}
+        <IconButton label={extra(t.voice)} disabled={soon || pending} icon="audio-lines" />
+      {/if}
       {#if busy}
         <IconButton label={t.stop} icon="square" onclick={onstop} />
       {/if}

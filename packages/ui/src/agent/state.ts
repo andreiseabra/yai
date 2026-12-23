@@ -175,6 +175,14 @@ export function apply(chat: Chat, event: AgentEvent): void {
   }
 }
 
+/** A turn is going and nothing on screen says so: the answer is being thought of. */
+export function waiting({ busy, items, question, approvals }: Chat): boolean {
+  if (!busy || question || approvals.length) return false;
+  const last = items.at(-1);
+  if (last?.kind === "agent") return false;
+  return !(last?.kind === "tool" && !last.result && !last.past);
+}
+
 /** The `ask_user` cards with nothing to add: still running, or followed by the question and its
  * answer. One the mode answered by itself, or that failed, has only its card to show it. */
 export function explained(items: Item[]): Set<number> {

@@ -85,6 +85,12 @@ fn database(home: &Path) -> Result<Connection, SessionError> {
             title TEXT,
             created_ms INTEGER NOT NULL,
             updated_ms INTEGER NOT NULL
+        );
+        -- Apart, so that an older program still writes the table above.
+        CREATE TABLE IF NOT EXISTS session_flags (
+            id TEXT PRIMARY KEY,
+            pinned INTEGER NOT NULL DEFAULT 0,
+            archived INTEGER NOT NULL DEFAULT 0
         )",
     )?;
     Ok(database)
@@ -115,7 +121,9 @@ impl Transcript {
         check(&session.id)?;
         let file = open_file(home, &session.id, true)?;
         database(home)?.execute(
-            "INSERT INTO sessions VALUES (?1, ?2, ?3, ?4, NULL, ?5, ?5)",
+            "INSERT INTO sessions
+                (id, workspace, language, mode, title, created_ms, updated_ms)
+             VALUES (?1, ?2, ?3, ?4, NULL, ?5, ?5)",
             params![
                 session.id.0,
                 session.workspace,
@@ -236,8 +244,10 @@ fn read(
     filter: &str,
     values: impl rusqlite::Params,
 ) -> Result<Vec<Session>, SessionError> {
-    let query =
-        format!("SELECT id, workspace, language, mode, title, created_ms FROM sessions {filter}");
+    let query = format!(
+        "SELECT id, workspace, language, mode, title, created_ms, COALESCE(pinned, 0)
+         FROM sessions LEFT JOIN session_flags USING (id) {filter}"
+    );
     let mut statement = database.prepare(&query)?;
     let rows = statement.query_map(values, |row| {
         Ok((
@@ -247,10 +257,11 @@ fn read(
             row.get::<_, String>(3)?,
             row.get::<_, Option<String>>(4)?,
             row.get::<_, i64>(5)?,
+            row.get::<_, bool>(6)?,
         ))
     })?;
     rows.map(|row| {
-        let (id, workspace, language, mode, title, created) = row?;
+        let (id, workspace, language, mode, title, created, pinned) = row?;
         Ok(Session {
             id: SessionId(id),
             workspace,
@@ -258,6 +269,7 @@ fn read(
             mode: serde_json::from_str::<PermissionMode>(&mode)?,
             title,
             created_at_ms: u64::try_from(created).unwrap_or(0),
+            pinned,
         })
     })
     .collect()
@@ -272,7 +284,107 @@ pub(crate) fn list(home: &Path) -> Result<Vec<Session>, SessionError> {
     if found.is_none() {
         return Ok(Vec::new());
     }
-    read(&database, "ORDER BY updated_ms DESC, rowid DESC", [])
+    read(
+        &database,
+        "WHERE COALESCE(archived, 0) = 0 ORDER BY updated_ms DESC, sessions.rowid DESC",
+        [],
+    )
+}
+
+/// One saved session, archived or not.
+pub(crate) fn get(home: &Path, id: &SessionId) -> Result<Session, SessionError> {
+    check(id)?;
+    read(&database(home)?, "WHERE id = ?1", params![id.0])?
+        .pop()
+        .ok_or(SessionError::Unknown)
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Flag {
+    Pinned,
+    Archived,
+}
+
+impl Flag {
+    fn column(self) -> &'static str {
+        match self {
+            Self::Pinned => "pinned",
+            Self::Archived => "archived",
+        }
+    }
+}
+
+pub(crate) fn flag(home: &Path, id: &SessionId, flag: Flag, on: bool) -> Result<(), SessionError> {
+    get(home, id)?;
+    let column = flag.column();
+    database(home)?.execute(
+        &format!(
+            "INSERT INTO session_flags (id, {column}) VALUES (?1, ?2)
+             ON CONFLICT (id) DO UPDATE SET {column} = ?2"
+        ),
+        params![id.0, on],
+    )?;
+    Ok(())
+}
+
+/// Changes one column of a session that exists.
+fn update(home: &Path, id: &SessionId, column: &str, value: &str) -> Result<(), SessionError> {
+    check(id)?;
+    let changed = database(home)?.execute(
+        &format!("UPDATE sessions SET {column} = ?2 WHERE id = ?1"),
+        params![id.0, value],
+    )?;
+    (changed == 1).then_some(()).ok_or(SessionError::Unknown)
+}
+
+pub(crate) fn rename(home: &Path, id: &SessionId, title: &str) -> Result<(), SessionError> {
+    update(home, id, "title", title)
+}
+
+pub(crate) fn set_mode(
+    home: &Path,
+    id: &SessionId,
+    mode: PermissionMode,
+) -> Result<(), SessionError> {
+    update(home, id, "mode", &serde_json::to_string(&mode)?)
+}
+
+/// Removes what belongs to this session alone, unless another program has it.
+pub(crate) fn delete(home: &Path, id: &SessionId) -> Result<(), SessionError> {
+    check(id)?;
+    let transcript = home.join("sessions").join(format!("{}.jsonl", id.0));
+    let lock = match transcript.exists() {
+        true => Some(open_file(home, id, false)?),
+        false => None,
+    };
+    let database = database(home)?;
+    database.execute("DELETE FROM sessions WHERE id = ?1", params![id.0])?;
+    database.execute("DELETE FROM session_flags WHERE id = ?1", params![id.0])?;
+    drop(lock);
+    if transcript.exists() {
+        fs::remove_file(transcript)?;
+    }
+    // Prompt caches are named after the session and the model.
+    let prefix = format!("{}-", id.0);
+    if let Ok(slots) = fs::read_dir(home.join("slots")) {
+        for slot in slots.flatten() {
+            if slot.file_name().to_string_lossy().starts_with(&prefix) {
+                fs::remove_file(slot.path())?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Every folder sessions worked in, the most recently used first.
+pub(crate) fn folders(home: &Path) -> Result<Vec<String>, SessionError> {
+    let database = database(home)?;
+    let mut statement = database.prepare(
+        "SELECT workspace FROM sessions GROUP BY workspace
+         ORDER BY MAX(updated_ms) DESC, MAX(rowid) DESC",
+    )?;
+    let rows = statement.query_map([], |row| row.get(0))?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 pub(crate) fn new_session(
@@ -288,6 +400,7 @@ pub(crate) fn new_session(
         language,
         title: None,
         created_at_ms: now_ms(),
+        pinned: false,
     }
 }
 
@@ -302,6 +415,26 @@ mod tests {
             tool_calls: Vec::new(),
             tool_call_id: None,
         }
+    }
+
+    #[test]
+    fn a_database_from_before_keeps_its_sessions() {
+        let home = std::env::temp_dir().join(format!("yai-old-db-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        fs::create_dir_all(&home).expect("dir");
+        Connection::open(home.join("sessions.db"))
+            .expect("open")
+            .execute_batch(
+                "CREATE TABLE sessions (id TEXT PRIMARY KEY, workspace TEXT NOT NULL,
+                    language TEXT NOT NULL, mode TEXT NOT NULL, title TEXT,
+                    created_ms INTEGER NOT NULL, updated_ms INTEGER NOT NULL);
+                 INSERT INTO sessions VALUES ('ab-1', '.', '\"en\"', '\"plan\"', 'old', 1, 1)",
+            )
+            .expect("old");
+        let all = list(&home).expect("list");
+        assert_eq!((all.len(), all[0].pinned), (1, false));
+        flag(&home, &SessionId("ab-1".into()), Flag::Pinned, true).expect("pin");
+        assert!(list(&home).expect("list")[0].pinned);
     }
 
     #[test]

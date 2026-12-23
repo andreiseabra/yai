@@ -7,10 +7,11 @@ import Home from "./Home.svelte";
 import { Agent, type AgentIO } from "../src/agent/controller.svelte";
 import QuestionCard from "../src/components/QuestionCard.svelte";
 import { sampleExtensions, sampleModels, sampleOnboarding } from "./settingsSample";
+import { demo } from "./demo";
 
 const target = document.getElementById("app");
 // `?catalogo` shows the components; `?ajustes` gives the settings gear sample data;
-// `?guia` shows the first-run guide;
+// `?guia` shows the first-run guide; `?demo` the app with made-up sessions, folders and models;
 // `?pergunta` a question card as it appears in the app, and `?resposta` the whole screen
 // with one, for the interaction tests; `?tema=light` switches the theme.
 const query = new URLSearchParams(location.search);
@@ -32,6 +33,8 @@ else if (target && query.has("pergunta")) {
     questions: [{ id: "a", header: "Jantar", question: "O que jantar?", kind: "choice", multi_select: false, allow_other: true, options: [{ label: "Sopa" }, { label: "Bowl" }] }],
   };
   mount(Home, { target, props: { live: true, ready: true, agent } });
+} else if (target && query.has("demo")) {
+  mount(Home, { target, props: demo() });
 } else if (target && query.has("guia")) {
   const onboarding = sampleOnboarding();
   void onboarding.start();

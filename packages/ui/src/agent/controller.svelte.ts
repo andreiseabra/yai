@@ -20,6 +20,12 @@ export type AgentIO = {
   suggest(session: string): Promise<Guess>;
   /** Drops the guess on its way: the server stops working on it. */
   cancelSuggestion(): Promise<void>;
+  rename(session: string, title: string): Promise<unknown>;
+  remove(session: string): Promise<unknown>;
+  pin(session: string, pinned: boolean): Promise<unknown>;
+  archive(session: string): Promise<unknown>;
+  /** A copy of the session, ready to be opened. */
+  fork(session: string): Promise<Session>;
 };
 
 export type Guess = { suggestion: string | null; tab_enter: boolean };
@@ -138,7 +144,9 @@ export class Agent {
 
   async refresh(): Promise<void> {
     try {
-      this.sessions = (await this.io.sessions()).slice(0, 100);
+      // The cap is for what piles up: what the user pinned always shows.
+      let others = 0;
+      this.sessions = (await this.io.sessions()).filter((session) => session.pinned || others++ < 100);
     } catch {
       // The list stays as it was.
     }
@@ -252,6 +260,51 @@ export class Agent {
       if ((error as ApiError).code !== "no_such_question") this.chat.question = request;
       this.#fail(error);
     }
+  }
+
+  /** Something done to a session of the list; the list is asked again after it. */
+  async #change(work: () => Promise<unknown>): Promise<boolean> {
+    try {
+      await work();
+      return true;
+    } catch (error) {
+      this.#fail(error);
+      return false;
+    } finally {
+      await this.refresh();
+    }
+  }
+
+  async rename(session: string, title: string): Promise<void> {
+    await this.#change(() => this.io.rename(session, title));
+  }
+
+  async pin(session: string, pinned: boolean): Promise<void> {
+    await this.#change(() => this.io.pin(session, pinned));
+  }
+
+  /** Gone from the list; the one on screen gives way to a new session. */
+  async #gone(session: string, work: () => Promise<unknown>): Promise<void> {
+    // Leaving a running turn would stop it.
+    if (session === this.current && this.locked) return;
+    if ((await this.#change(work)) && session === this.current) this.newSession();
+  }
+
+  remove = (session: string) => this.#gone(session, () => this.io.remove(session));
+  archive = (session: string) => this.#gone(session, () => this.io.archive(session));
+
+  async fork(session: string): Promise<void> {
+    if (this.locked) return;
+    let copy: Session | undefined;
+    await this.#change(async () => (copy = await this.io.fork(session)));
+    if (copy) await this.open(copy);
+  }
+
+  /** A session is picked up in manual: another one is opened first, so the mode is seen. */
+  async setSessionMode(session: string, mode: PermissionMode): Promise<void> {
+    const other = this.sessions.find((one) => one.id === session);
+    if (session !== this.current && other) await this.open(other);
+    if (session === this.current) await this.setMode(mode);
   }
 
   /** Changes reach the server one at a time, in the order they were made. */

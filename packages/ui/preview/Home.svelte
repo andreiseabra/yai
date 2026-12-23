@@ -24,11 +24,17 @@
   import type { Agent } from "../src/agent/controller.svelte";
   import ApprovalCard from "../src/components/ApprovalCard.svelte";
   import Conversation from "../src/components/Conversation.svelte";
-  import ModelBadge from "../src/components/ModelBadge.svelte";
+  import Dialog from "../src/components/Dialog.svelte";
+  import FolderMenu from "../src/components/FolderMenu.svelte";
+  import ModelMenu from "../src/components/ModelMenu.svelte";
+  import SessionDialogs from "../src/components/SessionDialogs.svelte";
   import ModeSelector from "../src/components/ModeSelector.svelte";
   import QuestionCard from "../src/components/QuestionCard.svelte";
   import TodoList from "../src/components/TodoList.svelte";
   import { visible } from "../src/approval";
+  import { waiting } from "../src/agent/state";
+  import type { ParseMarkdown } from "../src/markdown";
+  import type { Entry, SessionAction } from "../src/sessions";
   import Settings from "../src/components/Settings.svelte";
   import OnboardingGuide from "../src/components/Onboarding.svelte";
   import type { Onboarding } from "../src/onboarding/controller.svelte";
@@ -49,6 +55,7 @@
     extensions,
     onboarding,
     onlanguage,
+    markdown,
   }: {
     live?: boolean;
     lang?: Lang;
@@ -67,8 +74,10 @@
     /** The first-run guide, over the conversation while open. */
     onboarding?: Onboarding;
     onlanguage?: (lang: Lang) => void;
+    /** Draws the answers' Markdown; without it they show as text. */
+    markdown?: ParseMarkdown;
   } = $props();
-  let area = $state<"agent" | "settings">("agent");
+  let settings = $state(false);
   const t = $derived(messages[lang]);
   const hour = new Date().getHours();
   const greeting = $derived(
@@ -80,12 +89,11 @@
           ? t.goodAfternoon
           : t.goodEvening,
   );
-  const pinned = [
-    { id: "1", label: "Projeto", icon: "folder-open" },
-    { id: "2", label: "Pesquisa na rede", nested: true },
-    { id: "3", label: "VPS adequada" },
+  const sample: Entry[] = [
+    { id: "2", label: "Pesquisa na rede", workspace: "/sample/Projeto", pinned: true, mode: "manual" },
+    { id: "3", label: "VPS adequada", pinned: true },
+    { id: "4", label: "Teste de implementação" },
   ];
-  const recent = [{ id: "4", label: "Teste de implementação" }];
 
   let open = $state(false);
   let panel = $state(emptyPanel());
@@ -99,16 +107,36 @@
 
   let tasks = $state(true);
   const chat = $derived(agent?.chat);
-  const talking = $derived(!!chat && (chat.items.length > 0 || agent?.current !== undefined));
+  const talking = $derived(!!chat && (chat.items.length > 0 || chat.busy || agent?.current !== undefined));
   const approval = $derived(chat?.approvals[0]);
   // A question card has taken the message box's place at least once.
   let carded = $state(false);
   $effect.pre(() => {
     if (chat?.question) carded = true;
   });
-  const listed = $derived(
-    agent?.sessions.map((session) => ({ id: session.id, label: visible(session.title ?? t.untitled) })) ?? [],
+  const listed: Entry[] = $derived(
+    agent?.sessions.map((session) => ({
+      id: session.id,
+      label: visible(session.title ?? t.untitled),
+      title: session.title,
+      workspace: visible(session.workspace),
+      pinned: session.pinned,
+      // Another one is picked up in manual.
+      mode: session.id === agent.current ? agent.mode : ("manual" as const),
+    })) ?? [],
   );
+  const shown = $derived(live ? listed : sample);
+  /** Only a started conversation has options. */
+  const open_session = $derived(listed.find((entry) => entry.id === agent?.current));
+  let asking = $state.raw<{ kind: "rename" | "archive" | "delete"; entry: Entry }>();
+
+  function act(entry: Entry, action: SessionAction) {
+    if (!agent) return;
+    if (action.kind === "rename" || action.kind === "archive" || action.kind === "delete") asking = { kind: action.kind, entry };
+    else if (action.kind === "pin") void agent.pin(entry.id, !entry.pinned);
+    else if (action.kind === "fork") void agent.fork(entry.id);
+    else void agent.setSessionMode(entry.id, action.mode);
+  }
   const title = $derived(listed.find((entry) => entry.id === agent?.current)?.label ?? t.newSession);
   // A new session takes the folder open in the editor; a started one keeps its own.
   const folder = $derived(agent?.current === undefined ? editor.folder?.name : agent.folder);
@@ -118,7 +146,11 @@
 
 <div class={["shell", open && "shell-split", narrow && "shell-narrow", covering && "shell-covered"]}>
   <Titlebar
-    title={onboarding?.open ? t.guide : area === "settings" ? t.settings : title}
+    title={onboarding?.open ? t.guide : title}
+    session={onboarding?.open ? undefined : open_session}
+    onaction={act}
+    locked={agent?.locked}
+    running={chat?.busy}
     {tasks}
     ontasks={chat?.todos.length ? () => (tasks = !tasks) : undefined}
     {lang}
@@ -131,51 +163,40 @@
     {lang}
     soon={live}
     enabled={models ? ["settings"] : []}
-    current={area}
     onselect={(chosen) => {
       if (chosen === "agent" || (chosen === "settings" && models)) {
         // Going elsewhere skips the guide.
         if (onboarding?.open) void onboarding.finish();
-        area = chosen;
+        settings = chosen === "settings";
       }
     }}
   />
   <Sidebar
     {lang}
     soon={live}
-    pinned={live ? [] : pinned}
-    recent={live ? listed : recent}
+    pinned={shown.filter((entry) => entry.pinned)}
+    recent={shown.filter((entry) => !entry.pinned)}
+    onaction={agent && act}
+    busy={chat?.busy}
     current={listed.some((entry) => entry.id === agent?.current) ? agent?.current : undefined}
     onnew={agent &&
       (() => {
         if (onboarding?.open) void onboarding.finish();
-        area = "agent";
         agent.newSession();
       })}
     onselect={(id) => {
       if (onboarding?.open) void onboarding.finish();
-      area = "agent";
       const session = agent?.sessions.find((session) => session.id === id);
       if (session) void agent?.open(session);
     }}
     locked={agent?.locked}
   />
-  <main class={["main", onboarding?.open || area === "settings" ? "main-settings" : talking && "main-chat"]}>
+  <main class={["main", onboarding?.open ? "main-settings" : talking && "main-chat"]}>
     {#if onboarding?.open}
-      <OnboardingGuide {onboarding} {lang} {onlanguage} onfinish={() => (area = "agent")} />
-    {:else if area === "settings" && models}
-      <Settings
-        {models}
-        {extensions}
-        {lang}
-        sessions={listed}
-        workspace={editor.folder?.workspace}
-        folder={editor.folder?.name}
-        onguide={onboarding?.reopen}
-      />
+      <OnboardingGuide {onboarding} {lang} {onlanguage} />
     {:else}
     {#if talking && chat}
-      <Conversation items={chat.items} hidden={chat.hidden} {lang} />
+      <Conversation items={chat.items} hidden={chat.hidden} waiting={waiting(chat)} {markdown} {lang} />
     {:else}
       <h2 class="greeting">{greeting}</h2>
     {/if}
@@ -210,23 +231,19 @@
             suggestion={agent.suggestion}
             enterSends={agent.tabEnter}
             onkey={() => agent.stopGuessing()}
-            {folder}
-            onfolder={agent.current === undefined && !chat.busy ? () => void editor.openFolder() : undefined}
             context={{ used: chat.used, total: agent.window || context }}
             onsend={(text) => void agent.send(text, editor.folder ?? null)}
             onstop={() => void agent.stop()}
           >
+            {#snippet folders()}
+              <FolderMenu {editor} {folder} {lang} disabled={agent.current !== undefined || chat.busy} />
+            {/snippet}
             {#snippet controls()}
               {#if folder}
                 <ModeSelector {lang} disabled={agent.opening} bind:mode={() => agent.mode, (mode) => void agent.setMode(mode)} />
               {/if}
-              {#if model}
-                <ModelBadge
-                  name={model}
-                  speed={chat.speed}
-                  {lang}
-                  onclick={models && (() => (area = "settings"))}
-                />
+              {#if model && models}
+                <ModelMenu name={visible(model)} {models} {lang} />
               {/if}
             {/snippet}
           </Composer>
@@ -266,4 +283,28 @@
     </div>
   {/if}
 </div>
+{#if settings && models}
+  <Dialog title={t.settings} close={t.close} wide bind:open={settings}>
+    <Settings
+      {models}
+      {extensions}
+      {lang}
+      sessions={listed}
+      workspace={editor.folder?.workspace}
+      folder={editor.folder?.name}
+      onguide={onboarding &&
+        (() => {
+          settings = false;
+          void onboarding.reopen();
+        })}
+    />
+  </Dialog>
+{/if}
+<SessionDialogs
+  bind:pending={asking}
+  {lang}
+  onrename={(id, title) => void agent?.rename(id, title)}
+  onarchive={(id) => void agent?.archive(id)}
+  ondelete={(id) => void agent?.remove(id)}
+/>
 <EditorDialogs {editor} {lang} />
