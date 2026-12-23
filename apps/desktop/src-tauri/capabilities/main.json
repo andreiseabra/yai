@@ -1,6 +1,6 @@
 {
   "identifier": "main",
-  "description": "The main window may ask how the server is and use the files of a folder the user picked in a native dialog. It cannot name a folder to open. It may also type into a shell of the user in such a folder: what runs in the webview is the app's own code only (CSP, no other page). It may drive the agent: sessions in a folder picked that way or in none, without permission rules of its own.",
+  "description": "The main window may ask how the server is and use the files of a folder the user picked in a native dialog. It cannot name a folder to open. It may also type into a shell of the user in such a folder: what runs in the webview is the app's own code only (CSP, no other page). It may drive the agent: sessions in a folder picked that way or in none, without permission rules of its own. It may manage models, always by id (never a path or an address): download a catalogued one, cancel, switch, calibrate. It may read the audit log and undo one of its actions.",
   "windows": ["main"],
   "permissions": [
     "allow-server-status",
@@ -25,6 +25,13 @@
     "allow-agent-approve",
     "allow-agent-answer",
     "allow-agent-mode",
-    "allow-agent-context"
+    "allow-agent-context",
+    "allow-models-overview",
+    "allow-models-pull",
+    "allow-models-cancel",
+    "allow-models-use",
+    "allow-models-bench",
+    "allow-audit-list",
+    "allow-audit-undo"
   ]
 }

@@ -323,6 +323,55 @@ async fn agent_context(
         .map_err(refusal)
 }
 
+// Models are named by id alone: the server takes no path and no address.
+
+#[tauri::command]
+async fn models_overview(server: tauri::State<'_, Server>) -> Result<ModelsOverview, ApiError> {
+    remote(&server).await?.models().await
+}
+
+#[tauri::command]
+async fn models_pull(
+    server: tauri::State<'_, Server>,
+    id: String,
+) -> Result<ModelsOverview, ApiError> {
+    remote(&server).await?.model("pull", id).await
+}
+
+#[tauri::command]
+async fn models_cancel(server: tauri::State<'_, Server>) -> Result<ModelsOverview, ApiError> {
+    remote(&server).await?.cancel_download().await
+}
+
+#[tauri::command]
+async fn models_use(
+    server: tauri::State<'_, Server>,
+    id: String,
+) -> Result<ModelsOverview, ApiError> {
+    remote(&server).await?.model("use", id).await
+}
+
+#[tauri::command]
+async fn models_bench(
+    server: tauri::State<'_, Server>,
+    id: String,
+) -> Result<ModelsOverview, ApiError> {
+    remote(&server).await?.model("bench", id).await
+}
+
+#[tauri::command]
+async fn audit_list(
+    server: tauri::State<'_, Server>,
+    query: AuditQuery,
+) -> Result<Vec<AuditEntry>, ApiError> {
+    remote(&server).await?.audit(&query).await
+}
+
+#[tauri::command]
+async fn audit_undo(server: tauri::State<'_, Server>, id: i64) -> Result<AuditRestored, ApiError> {
+    remote(&server).await?.audit_undo(id).await
+}
+
 /// The user's shell, in a folder they picked. Its output goes to `events` as
 /// bytes, and `{"exit": code}` when it ends. What it prints is not trusted: the
 /// webview only draws it.
@@ -516,7 +565,14 @@ pub fn run() -> tauri::Result<()> {
             agent_approve,
             agent_answer,
             agent_mode,
-            agent_context
+            agent_context,
+            models_overview,
+            models_pull,
+            models_cancel,
+            models_use,
+            models_bench,
+            audit_list,
+            audit_undo
         ])
         .setup(move |app| {
             #[cfg(target_os = "macos")]

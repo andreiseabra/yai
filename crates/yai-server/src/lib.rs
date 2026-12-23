@@ -9,6 +9,7 @@ mod claim;
 pub mod client;
 pub mod feed;
 pub mod host;
+mod models;
 pub mod relay;
 mod routes;
 mod terminal;
@@ -30,6 +31,7 @@ use yai_core::Core;
 use yai_tools::Terminals;
 
 pub use claim::Claim;
+pub use models::ModelSource;
 
 use token::{Token, TokenFile};
 
@@ -79,6 +81,18 @@ impl Server {
     /// As [`Self::bind`]; `stoppable` lets whoever holds the token end the
     /// server, which is how the app ends one it left in the background.
     pub async fn bind_with(core: Core, home: &Path, stoppable: bool) -> Result<Self, ServerError> {
+        let models = ModelSource::builtin();
+        Self::bind_from(core, home, stoppable, models).await
+    }
+
+    /// [`Self::bind_with`] with another catalogue and download site, which only
+    /// the program embedding the server chooses: no client can.
+    pub async fn bind_from(
+        core: Core,
+        home: &Path,
+        stoppable: bool,
+        models: ModelSource,
+    ) -> Result<Self, ServerError> {
         // Only the profile's own permissions keep the token private there.
         let profile = std::env::home_dir();
         if cfg!(windows) && !profile.is_some_and(|profile| within(home, &profile)) {
@@ -101,6 +115,7 @@ impl Server {
             folders(home),
             home.to_owned(),
             stop,
+            models,
         );
         Ok(Self {
             core,

@@ -5,7 +5,9 @@
   import { Editor } from "../../../packages/ui/src/editor/controller.svelte";
   import { Agent } from "../../../packages/ui/src/agent/controller.svelte";
   import { agent as agentIO } from "./agent";
+  import { Models } from "../../../packages/ui/src/models/controller.svelte";
   import { files } from "./files";
+  import { models as modelsIO } from "./models";
   import { terminal } from "./terminal";
   import { indicator, type ServerStatus } from "./server";
 
@@ -14,10 +16,17 @@
   const editor = new Editor(files);
   const unsaved = $derived(editor.dirty);
   const agent = new Agent(agentIO);
+  const models = new Models(modelsIO);
   const ready = $derived(server.state === "ready" || server.state === "loading");
 
   $effect(() => {
     if (ready) void agent.refresh();
+  });
+
+  // Another model has another window.
+  $effect(() => {
+    void server.model;
+    agent.window = 0;
   });
 
   $effect.pre(() => {
@@ -71,7 +80,7 @@
 
 <svelte:window onkeydown={keydown} oncontextmenu={contextmenu} onbeforeunload={beforeunload} />
 
-<Home live lang={server.lang} {editor} {terminal} {agent} {ready} model={server.model} context={server.context}>
+<Home live lang={server.lang} {editor} {terminal} {agent} {ready} {models} model={server.model} context={server.context}>
   {#snippet status()}
     <span role="status" title={shown.detail}><Badge label={shown.label} tone={shown.tone} /></span>
   {/snippet}

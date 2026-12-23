@@ -3,13 +3,14 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::atomic::AtomicBool;
 use yai_protocol::Language;
 use yai_runtime::hardware;
 use yai_runtime::profiles::{Profile, Tiers};
 
 use yai_runtime::hardware::GIB;
 use yai_runtime::profiles::Catalog;
-use yai_runtime::store::{HUGGING_FACE, ModelStore, Progress, Source, StoreError};
+use yai_runtime::store::{HUGGING_FACE, ModelStore, Progress, StoreError};
 
 const USAGE: &str = "uso: yai models list | pull <id> | import <arquivo.gguf> | rm <id>";
 
@@ -199,14 +200,12 @@ fn pull(store: &ModelStore, id: &str) -> Result<(), String> {
         model.license
     );
     let mut shown = u64::MAX;
-    let result = store.pull(
+    let result = yai_core::models::pull(
+        store,
         model,
-        &Source {
-            base_url: HUGGING_FACE,
-            repo: &llm.repo,
-            revision: &llm.revision,
-            files: &llm.files,
-        },
+        llm,
+        HUGGING_FACE,
+        &AtomicBool::new(false),
         &mut |Progress {
                   file,
                   received,
@@ -246,5 +245,6 @@ pub fn describe(error: StoreError) -> String {
         StoreError::Io(error) => format!("erro de arquivo: {error}"),
         StoreError::Database(error) => format!("erro no banco de modelos: {error}"),
         StoreError::Http(error) => format!("falha no download: {error}"),
+        StoreError::Cancelled => "download cancelado; rode de novo para continuar".into(),
     }
 }

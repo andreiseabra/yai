@@ -745,3 +745,13 @@ details:not([open]) > summary .tree-chevron { rotate: -90deg; }
     --color-text-muted: var(--color-text-default);
   }
 }
+
+/* Settings: a column of cards that scrolls. */
+.main-settings { justify-content: flex-start; }
+.settings { display: flex; flex-direction: column; gap: var(--space-3); width: min(var(--size-composer), 100%); }
+.settings .card p, .settings .card dd { overflow-wrap: anywhere; }
+.details { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-1) var(--space-3); font-size: var(--font-size-sm); }
+.details dt { color: var(--color-text-muted); }
+.details dd { overflow-wrap: anywhere; white-space: pre-line; }
+button.badge { cursor: pointer; }
+button.badge:focus-visible { outline: var(--border-focus) solid var(--color-border-focus); }

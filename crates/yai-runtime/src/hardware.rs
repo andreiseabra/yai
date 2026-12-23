@@ -4,6 +4,7 @@
 //! linking to any driver library.
 
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub const GIB: u64 = 1024 * 1024 * 1024;
@@ -47,6 +48,16 @@ pub struct Hardware {
     pub unified_memory: bool,
     /// Sequential read speed; what bounds token generation.
     pub memory_bandwidth_bytes_per_sec: u64,
+}
+
+/// [`detect`] once per process, for what only shows the machine.
+pub fn detect_once() -> Result<&'static Hardware, sysinfo::Error> {
+    static MACHINE: OnceLock<Hardware> = OnceLock::new();
+    if let Some(known) = MACHINE.get() {
+        return Ok(known);
+    }
+    let found = detect()?;
+    Ok(MACHINE.get_or_init(|| found))
 }
 
 /// Inspects the machine. Takes about a second because of the bandwidth benchmark.
@@ -480,5 +491,11 @@ mod tests {
         ] {
             assert!(text.contains(expected), "missing {expected} in {text}");
         }
+    }
+
+    #[test]
+    fn the_machine_is_inspected_once_for_the_screens() {
+        let first = detect_once().expect("hardware");
+        assert!(std::ptr::eq(first, detect_once().expect("hardware")));
     }
 }

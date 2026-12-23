@@ -29,6 +29,8 @@
   import QuestionCard from "../src/components/QuestionCard.svelte";
   import TodoList from "../src/components/TodoList.svelte";
   import { visible } from "../src/approval";
+  import Settings from "../src/components/Settings.svelte";
+  import type { Models } from "../src/models/controller.svelte";
 
   let {
     live = false,
@@ -40,6 +42,7 @@
     ready = false,
     model,
     context = 0,
+    models,
   }: {
     live?: boolean;
     lang?: Lang;
@@ -52,7 +55,10 @@
     /** The model's display name and window. */
     model?: string;
     context?: number;
+    /** The settings area: models and audit. */
+    models?: Models;
   } = $props();
+  let area = $state<"agent" | "settings">("agent");
   const t = $derived(messages[lang]);
   const hour = new Date().getHours();
   const greeting = $derived(
@@ -97,7 +103,7 @@
 
 <div class={["shell", open && "shell-split", narrow && "shell-narrow", covering && "shell-covered"]}>
   <Titlebar
-    {title}
+    title={area === "settings" ? t.settings : title}
     {tasks}
     ontasks={chat?.todos.length ? () => (tasks = !tasks) : undefined}
     {lang}
@@ -106,21 +112,42 @@
     panel={open}
     onpanel={() => (open = !open)}
   />
-  <Rail {lang} soon={live} />
+  <Rail
+    {lang}
+    soon={live}
+    enabled={models ? ["settings"] : []}
+    current={area}
+    onselect={(chosen) => {
+      if (chosen === "agent" || (chosen === "settings" && models)) area = chosen;
+    }}
+  />
   <Sidebar
     {lang}
     soon={live}
     pinned={live ? [] : pinned}
     recent={live ? listed : recent}
     current={listed.some((entry) => entry.id === agent?.current) ? agent?.current : undefined}
-    onnew={agent && (() => agent.newSession())}
+    onnew={agent &&
+      (() => {
+        area = "agent";
+        agent.newSession();
+      })}
     onselect={(id) => {
+      area = "agent";
       const session = agent?.sessions.find((session) => session.id === id);
       if (session) void agent?.open(session);
     }}
     locked={agent?.locked}
   />
-  <main class={["main", talking && "main-chat"]}>
+  <main class={["main", area === "settings" ? "main-settings" : talking && "main-chat"]}>
+    {#if area === "settings" && models}
+      <Settings
+        {models}
+        {lang}
+        sessions={listed}
+        workspace={editor.folder?.workspace}
+      />
+    {:else}
     {#if talking && chat}
       <Conversation items={chat.items} hidden={chat.hidden} {lang} />
     {:else}
@@ -164,7 +191,14 @@
               {#if folder}
                 <ModeSelector {lang} disabled={agent.opening} bind:mode={() => agent.mode, (mode) => void agent.setMode(mode)} />
               {/if}
-              {#if model}<ModelBadge name={model} speed={chat.speed} {lang} />{/if}
+              {#if model}
+                <ModelBadge
+                  name={model}
+                  speed={chat.speed}
+                  {lang}
+                  onclick={models && (() => (area = "settings"))}
+                />
+              {/if}
             {/snippet}
           </Composer>
         {/if}
@@ -173,6 +207,7 @@
       <Composer {lang} soon />
     {:else}
       <Composer model="Tucano" mode="Automático" context={{ used: 8192, total: 32768 }} />
+    {/if}
     {/if}
   </main>
   {#if panel.tabs.length || open}

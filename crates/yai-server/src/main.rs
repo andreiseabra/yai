@@ -25,6 +25,8 @@ fn run(args: &[OsString]) -> anyhow::Result<()> {
         }
     }
     let home = yai_server::host::default_home().context("there is no home directory")?;
+    // The one chosen in the app last time, unless one was asked for now.
+    let model = model.or_else(|| yai_core::config::remembered_model(&home));
     // Before the model: a second server would load it for nothing.
     let claim = match lifetime {
         Lifetime::UntilAsked => Some(yai_server::Claim::new(&home)?),

@@ -31,3 +31,7 @@ O que o wireframe e `docs/plano/14` não definem. Até a definição, vale o pro
 - **Conversa no app (07.5)**: não desenhada. Texto do modelo sem Markdown; lista de tarefas,
   aprovação e pergunta ficam presas acima da caixa; o aviso de Acesso total é só texto na cor de
   erro (falta a faixa vermelha desenhada, `10` §2).
+- **Configurações: modelos e auditoria (07.6)**: não desenhadas. Entram pela engrenagem da barra
+  lateral de ícones ou pelo nome do modelo na caixa de mensagem; são abas com cartões. O modelo
+  escolhido é lembrado. Faltam: apagar e importar modelo (só na CLI) e a tela de
+  licenças e créditos. Para ver com dados de exemplo: `pnpm -C packages/ui dev` e `/?ajustes`.

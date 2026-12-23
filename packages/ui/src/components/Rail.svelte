@@ -10,7 +10,15 @@
     lang = "pt-BR",
     onselect,
     soon = false,
-  }: { current?: Area; lang?: Lang; onselect?: (area: Area) => void; soon?: boolean } = $props();
+    enabled = [],
+  }: {
+    current?: Area;
+    lang?: Lang;
+    onselect?: (area: Area) => void;
+    soon?: boolean;
+    /** The areas that already work, among those `soon` covers. */
+    enabled?: Area[];
+  } = $props();
   const t = $derived(messages[lang]);
   const areas: [Area, string][] = [
     ["design", "palette"],
@@ -26,8 +34,8 @@
   </IconButton>
   {#each areas as [area, icon] (area)}
     <IconButton
-      label={soon ? unavailable(lang, t[area]) : t[area]}
-      disabled={soon}
+      label={soon && !enabled.includes(area) ? unavailable(lang, t[area]) : t[area]}
+      disabled={soon && !enabled.includes(area)}
       {icon}
       size="lg"
       current={current === area}

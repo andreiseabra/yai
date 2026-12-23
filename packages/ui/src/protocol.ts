@@ -21,3 +21,12 @@ export type { Event as AgentEvent } from "../../../apps/desktop/src/lib/protocol
 export type { Message } from "../../../apps/desktop/src/lib/protocol/Message";
 export type { QuestionRequest } from "../../../apps/desktop/src/lib/protocol/QuestionRequest";
 export type { Session } from "../../../apps/desktop/src/lib/protocol/Session";
+export type { AuditEntry } from "../../../apps/desktop/src/lib/protocol/AuditEntry";
+export type { AuditQuery } from "../../../apps/desktop/src/lib/protocol/AuditQuery";
+export type { AuditRestored } from "../../../apps/desktop/src/lib/protocol/AuditRestored";
+export type { ModelCalibration } from "../../../apps/desktop/src/lib/protocol/ModelCalibration";
+export type { ModelDownload } from "../../../apps/desktop/src/lib/protocol/ModelDownload";
+export type { ModelInfo } from "../../../apps/desktop/src/lib/protocol/ModelInfo";
+export type { ModelsOverview } from "../../../apps/desktop/src/lib/protocol/ModelsOverview";
+export type { ModelTask } from "../../../apps/desktop/src/lib/protocol/ModelTask";
+export type { ModelTier } from "../../../apps/desktop/src/lib/protocol/ModelTier";

@@ -4,6 +4,7 @@ use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -43,6 +44,8 @@ pub enum StoreError {
     AlreadyExists(String),
     #[error("no model named {0}")]
     NotFound(String),
+    #[error("the download was cancelled; run it again to resume")]
+    Cancelled,
 }
 
 /// Where the files of one model come from.
@@ -106,11 +109,15 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-fn sha256_of(path: &Path) -> io::Result<String> {
+fn sha256_of(path: &Path, cancel: &AtomicBool) -> Result<String, StoreError> {
     let mut hasher = Sha256::new();
     let mut file = File::open(path)?;
     let mut buffer = vec![0; 1 << 20];
     loop {
+        // Tens of GiB take a while: leaving is possible here too.
+        if cancel.load(Ordering::SeqCst) {
+            return Err(StoreError::Cancelled);
+        }
         match file.read(&mut buffer)? {
             0 => return Ok(hex(&hasher.finalize())),
             read => hasher.update(&buffer[..read]),
@@ -199,6 +206,17 @@ impl ModelStore {
         source: &Source<'_>,
         progress: &mut dyn FnMut(Progress<'_>),
     ) -> Result<(), StoreError> {
+        self.pull_cancellable(model, source, &AtomicBool::new(false), progress)
+    }
+
+    /// [`Self::pull`] that stops when `cancel` is set, keeping what arrived.
+    pub fn pull_cancellable(
+        &self,
+        model: &Model,
+        source: &Source<'_>,
+        cancel: &AtomicBool,
+        progress: &mut dyn FnMut(Progress<'_>),
+    ) -> Result<(), StoreError> {
         let folder = self.models.join(safe_name(&model.id)?);
         // Imported files have no checked license: never write over them.
         let imported = self
@@ -226,6 +244,7 @@ impl ModelStore {
                 &folder.join(name),
                 file,
                 self.idle_timeout,
+                cancel,
                 progress,
             )?;
         }
@@ -359,6 +378,7 @@ pub(crate) fn fetch(
     dest: &Path,
     file: &ModelFile,
     idle_timeout: Duration,
+    cancel: &AtomicBool,
     progress: &mut dyn FnMut(Progress<'_>),
 ) -> Result<(), StoreError> {
     let name = dest
@@ -377,7 +397,7 @@ pub(crate) fn fetch(
     let verified = sibling(dest, ".sha256");
     if fs::metadata(dest).is_ok_and(|meta| meta.len() == file.size) {
         let noted = fs::read_to_string(&verified).unwrap_or_default();
-        if noted == file.sha256 || sha256_of(dest)?.eq_ignore_ascii_case(&file.sha256) {
+        if noted == file.sha256 || sha256_of(dest, cancel)?.eq_ignore_ascii_case(&file.sha256) {
             fs::write(&verified, &file.sha256)?;
             return Ok(());
         }
@@ -396,6 +416,9 @@ pub(crate) fn fetch(
         received = 0;
     }
     if received < file.size {
+        if cancel.load(Ordering::SeqCst) {
+            return Err(StoreError::Cancelled);
+        }
         let mut request = agent.get(url);
         if received > 0 {
             request = request.header("Range", format!("bytes={received}-"));
@@ -413,10 +436,22 @@ pub(crate) fn fetch(
         }
         out.seek(SeekFrom::Start(received))?;
         let chunks = read_in_background(response.into_body().into_reader());
+        // Waits in short steps, so a cancel is heard on a quiet connection.
+        let step = idle_timeout.min(Duration::from_millis(200));
+        let mut idle = Duration::ZERO;
         while received < file.size {
-            let Ok(chunk) = chunks.recv_timeout(idle_timeout) else {
-                break;
+            if cancel.load(Ordering::SeqCst) {
+                return Err(StoreError::Cancelled);
+            }
+            let chunk = match chunks.recv_timeout(step) {
+                Ok(chunk) => chunk,
+                Err(mpsc::RecvTimeoutError::Timeout) if idle + step < idle_timeout => {
+                    idle += step;
+                    continue;
+                }
+                Err(_) => break,
             };
+            idle = Duration::ZERO;
             let read = chunk.len().min((file.size - received) as usize);
             out.write_all(&chunk[..read])?;
             received += read as u64;
@@ -435,7 +470,7 @@ pub(crate) fn fetch(
             expected: file.size,
         });
     }
-    if !sha256_of(&part)?.eq_ignore_ascii_case(&file.sha256) {
+    if !sha256_of(&part, cancel)?.eq_ignore_ascii_case(&file.sha256) {
         drop(out);
         fs::remove_file(&part)?;
         return Err(StoreError::HashMismatch { file: name });
@@ -773,5 +808,33 @@ pub(crate) mod tests {
             );
             assert!(matches!(result, Err(StoreError::InvalidName(_))), "{id:?}");
         }
+    }
+
+    #[test]
+    fn a_cancel_is_heard_while_the_hash_is_checked_and_nothing_is_lost() {
+        let body = body();
+        let (url, _) = serve(body.clone(), 0, true);
+        let folder = scratch("cancel-hash");
+        fs::create_dir_all(&folder).expect("folder");
+        let dest = folder.join("m.gguf");
+        let file = ModelFile {
+            path: "m.gguf".into(),
+            size: body.len() as u64,
+            sha256: hex(&Sha256::digest(&body)),
+        };
+        let cancel = AtomicBool::new(false);
+        // Set with the last bytes: only the verification is left.
+        let outcome = fetch(
+            &agent(),
+            &url,
+            &dest,
+            &file,
+            Duration::from_secs(5),
+            &cancel,
+            &mut |p| cancel.store(p.received == p.total, Ordering::SeqCst),
+        );
+        assert!(matches!(outcome, Err(StoreError::Cancelled)), "{outcome:?}");
+        assert!(!dest.exists());
+        assert!(sibling(&dest, ".part").exists());
     }
 }

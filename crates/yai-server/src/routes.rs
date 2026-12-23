@@ -16,11 +16,13 @@ use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use futures_util::StreamExt;
 use futures_util::stream::BoxStream;
-use yai_core::{Core, CoreClient, CoreError, InProcess, SessionError};
+use yai_core::audit::{self, AuditError, Filter};
+use yai_core::{Core, CoreClient, CoreError, InProcess, SessionError, Task};
 use yai_protocol::*;
 use yai_runtime::profiles::Catalog;
 use yai_tools::{FileError, Folder, Terminals};
 
+use crate::models::{ModelSource, Refused};
 use crate::terminal;
 use crate::token::{Token, well_formed};
 
@@ -37,6 +39,8 @@ const FILE_BODY: usize = 32 * 1024 * 1024;
 const OPEN_FOLDERS: usize = 8;
 /// Clients only listen on the event stream.
 const FROM_CLIENT: usize = 4 * 1024;
+/// Actions of the audit log in one answer.
+const AUDIT_LIMIT: u32 = 500;
 
 struct App {
     core: Core,
@@ -54,6 +58,7 @@ struct App {
     home: PathBuf,
     /// Event streams open for each session.
     watching: Mutex<HashMap<SessionId, usize>>,
+    models: crate::models::Models,
 }
 
 type Shared = Arc<App>;
@@ -64,6 +69,7 @@ struct Opened {
     folders: Vec<(u32, Arc<Folder>)>,
 }
 
+#[allow(clippy::too_many_arguments)] // Each is one thing the routes hold.
 pub(crate) fn router(
     core: Core,
     terminals: Arc<Terminals>,
@@ -72,6 +78,7 @@ pub(crate) fn router(
     folders: Vec<(PathBuf, &'static str)>,
     home: PathBuf,
     stop: Option<Arc<tokio::sync::Notify>>,
+    models: ModelSource,
 ) -> Router {
     let app = Arc::new(App {
         client: InProcess(core.clone()),
@@ -85,6 +92,7 @@ pub(crate) fn router(
         opened: Mutex::default(),
         home,
         watching: Mutex::default(),
+        models: crate::models::Models::new(models),
     });
     let fs = Router::new()
         .route("/open", post(fs_open))
@@ -124,6 +132,13 @@ pub(crate) fn router(
         .route("/api/sessions", get(sessions).post(start))
         .nest("/api/sessions/{id}", session)
         .nest("/api/fs", fs)
+        .route("/api/models", get(list_models))
+        .route("/api/models/pull", post(pull_model))
+        .route("/api/models/cancel", post(cancel_download))
+        .route("/api/models/use", post(use_model))
+        .route("/api/models/bench", post(bench_model))
+        .route("/api/audit", post(audit_list))
+        .route("/api/audit/undo", post(audit_undo))
         .route("/api/terminal", get(open_terminal));
     // Only a server left in the background can be ended from outside.
     let routes = match stop {
@@ -278,7 +293,7 @@ impl App {
             CoreError::Rule(why) => (S::UNPROCESSABLE_ENTITY, "invalid_rule", why.clone()),
             CoreError::Project(why) => (S::UNPROCESSABLE_ENTITY, "project", self.redact(why)),
             CoreError::Turn(why) => (S::BAD_GATEWAY, "turn", self.redact(why)),
-            CoreError::NoModel { .. } | CoreError::NoServer => (
+            CoreError::NoModel { .. } | CoreError::NoServer | CoreError::NotSwitchable => (
                 S::SERVICE_UNAVAILABLE,
                 "unavailable",
                 self.redact(&error.to_string()),
@@ -342,16 +357,16 @@ async fn handshake(State(app): State<Shared>, RawQuery(query): RawQuery) -> Resp
 
 async fn health(State(app): State<Shared>) -> Json<Health> {
     let model = app.core.model().map(|model| ModelStatus {
+        ready: model.url().is_some(),
+        context: model.context,
         id: model.id.clone(),
         // The name users see (`docs/plano/18-nomes-dos-modelos.md`).
         name: Catalog::builtin()
             .ok()
             .and_then(|catalog| catalog.model(&model.id).map(|m| m.display_name.clone()))
             .unwrap_or_else(|| model.id.clone()),
-        context: model.context,
-        ready: model.url().is_some(),
     });
-    let error = app.core.load_error().map(|error| app.redact(error));
+    let error = app.core.load_error().map(|error| app.redact(&error));
     Json(Health {
         version: env!("CARGO_PKG_VERSION").into(),
         loading: model.is_none() && error.is_none(),
@@ -719,4 +734,175 @@ async fn fs_search(State(app): State<Shared>, Body(body): Body<FsSearchRequest>)
         folder.search(&body.query)
     })
     .await
+}
+
+/// What the models screen shows, after whatever was just asked.
+async fn overview(app: Shared) -> Response {
+    let shared = app.clone();
+    let work = move || {
+        let core = &shared.core;
+        let (profile, models) = shared.models.listed(&shared.home)?;
+        let calibration = core.last_calibration().map(|outcome| {
+            let mut report = crate::models::report(outcome);
+            report.error = report.error.map(|error| shared.redact(&error));
+            report
+        });
+        let download = shared.models.download().map(|mut download| {
+            download.error = download.error.map(|error| shared.redact(&error));
+            download
+        });
+        Ok::<_, CoreError>(ModelsOverview {
+            profile,
+            models,
+            current: core.model().map(|model| model.id),
+            task: core.model_task().map(|task| match task {
+                Task::Loading => ModelTask::Loading,
+                Task::Calibrating => ModelTask::Calibrating,
+            }),
+            download,
+            calibration,
+            error: core.load_error().map(|error| shared.redact(&error)),
+        })
+    };
+    match tokio::task::spawn_blocking(work).await {
+        Ok(outcome) => app.reply(outcome, |all| Json(all).into_response()),
+        Err(error) => {
+            tracing::error!(%error, "listing the models failed");
+            refuse(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal",
+                "the server failed; see its log",
+            )
+        }
+    }
+}
+
+async fn list_models(State(app): State<Shared>) -> Response {
+    overview(app).await
+}
+
+async fn pull_model(State(app): State<Shared>, Body(body): Body<ModelRef>) -> Response {
+    match app.models.pull(&app.home, &body.id) {
+        Ok(()) => overview(app).await,
+        Err(Refused::Unknown) => unknown_model(),
+        Err(Refused::Busy) => refuse(StatusCode::CONFLICT, "busy", "another download is running"),
+    }
+}
+
+async fn cancel_download(State(app): State<Shared>) -> Response {
+    app.models.cancel();
+    overview(app).await
+}
+
+fn unknown_model() -> Response {
+    refuse(
+        StatusCode::NOT_FOUND,
+        "unknown_model",
+        "there is no model with this id",
+    )
+}
+
+/// Only an installed model is loaded or calibrated, and never during a turn.
+async fn exchange(app: Shared, id: String, calibrate: bool) -> Response {
+    let (home, wanted) = (app.home.clone(), id.clone());
+    let installed = tokio::task::spawn_blocking(move || yai_core::has_model(&home, Some(&wanted)));
+    if !installed.await.unwrap_or(false) {
+        return unknown_model();
+    }
+    if app.core.answering() || app.core.model_task().is_some() {
+        return app.failed(CoreError::Busy);
+    }
+    // What the conversation on screen had computed is kept.
+    app.core.save_cache().await;
+    let outcome = match calibrate {
+        true => app.core.calibrate_model(&id),
+        false => app.core.switch_model(&id),
+    };
+    match outcome {
+        Ok(()) => overview(app).await,
+        Err(error) => app.failed(error),
+    }
+}
+
+async fn use_model(State(app): State<Shared>, Body(body): Body<ModelRef>) -> Response {
+    exchange(app, body.id, false).await
+}
+
+async fn bench_model(State(app): State<Shared>, Body(body): Body<ModelRef>) -> Response {
+    exchange(app, body.id, true).await
+}
+
+/// The answer to a refused audit operation.
+fn refused_audit(app: &App, error: AuditError) -> Response {
+    let (status, code) = match &error {
+        AuditError::Unknown(_) => (StatusCode::NOT_FOUND, "unknown_action"),
+        AuditError::Nothing(_) => (StatusCode::CONFLICT, "nothing_to_undo"),
+        AuditError::Undo(_) => (StatusCode::CONFLICT, "undo"),
+        AuditError::File(_) | AuditError::Database(_) => {
+            (StatusCode::INTERNAL_SERVER_ERROR, "internal")
+        }
+    };
+    refuse(
+        status,
+        code,
+        app.redact(&audit::printable(&error.to_string())),
+    )
+}
+
+async fn audit_list(State(app): State<Shared>, Body(query): Body<AuditQuery>) -> Response {
+    let workspace = match query.workspace {
+        None => None,
+        Some(workspace) => match app.folder(workspace) {
+            Some(folder) => Some(folder.root().to_string_lossy().into_owned()),
+            None => return unknown_workspace(),
+        },
+    };
+    let filter = Filter {
+        session: query.session,
+        workspace,
+        tool: query.tool,
+        outcome: query.outcome,
+        limit: usize::try_from(query.limit.clamp(1, AUDIT_LIMIT)).unwrap_or(1),
+    };
+    let home = app.home.clone();
+    match tokio::task::spawn_blocking(move || audit::list(&home, &filter)).await {
+        Ok(Ok(entries)) => {
+            let entries: Vec<yai_protocol::AuditEntry> = entries
+                .into_iter()
+                .map(|entry| yai_protocol::AuditEntry {
+                    id: entry.id,
+                    at: entry.at,
+                    session: entry.session,
+                    workspace: audit::printable(&entry.workspace),
+                    mode: entry.mode,
+                    tool: audit::printable(&entry.tool),
+                    subject: entry.subject,
+                    allowed: entry.allowed,
+                    rule: entry.rule,
+                    flagged: entry.flagged,
+                    outcome: entry.outcome,
+                    undoable: entry.checkpoint.is_some(),
+                })
+                .collect();
+            Json(entries).into_response()
+        }
+        Ok(Err(error)) => refused_audit(&app, error),
+        Err(error) => refused_audit(&app, AuditError::Undo(error.to_string())),
+    }
+}
+
+/// What `yai audit undo` does, but never while a turn may be editing.
+async fn audit_undo(State(app): State<Shared>, Body(body): Body<AuditUndo>) -> Response {
+    if app.core.answering() {
+        return app.failed(CoreError::Busy);
+    }
+    let home = app.home.clone();
+    match tokio::task::spawn_blocking(move || audit::undo(&home, body.id)).await {
+        Ok(Ok(restored)) => {
+            let files = restored.iter().map(|file| audit::printable(file)).collect();
+            Json(AuditRestored { files }).into_response()
+        }
+        Ok(Err(error)) => refused_audit(&app, error),
+        Err(error) => refused_audit(&app, AuditError::Undo(error.to_string())),
+    }
 }

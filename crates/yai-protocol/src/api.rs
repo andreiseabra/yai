@@ -38,7 +38,7 @@ pub struct PastTurn {
 macro_rules! bodies {
     ($($(#[$doc:meta])* $name:ident { $($(#[$field_doc:meta])* $field:ident: $type:ty),* $(,)? })*) => {$(
         $(#[$doc])*
-        #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+        #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
         #[ts(export)]
         pub struct $name {
             $($(#[$field_doc])* pub $field: $type,)*
@@ -142,4 +142,124 @@ bodies! {
     HandshakeResponse { proof: String }
     /// The body of every refused request. `code` is stable, `message` is not.
     ApiError { code: String, message: String }
+}
+
+/// Which kind of work a model does (`17-modelos-em-camadas.md`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ModelTier {
+    Fast,
+    Standard,
+    Deep,
+}
+
+/// Work that keeps the model away for a while.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ModelTask {
+    Loading,
+    Calibrating,
+}
+
+bodies! {
+    /// A model of the catalogue or one imported.
+    ModelInfo {
+        /// The real identifier: what logs, configuration and the details show.
+        id: String,
+        /// The name users see.
+        name: String,
+        base_model: String,
+        license: String,
+        license_checked: String,
+        repo: Option<String>,
+        revision: Option<String>,
+        files: Vec<String>,
+        /// Absent for what cannot be downloaded.
+        #[ts(type = "number | null")]
+        download_bytes: Option<u64>,
+        #[ts(type = "number | null")]
+        disk_bytes: Option<u64>,
+        installed: bool,
+        memory_gb: Option<f64>,
+        context: Option<u32>,
+        /// What this machine uses it for.
+        tiers: Vec<ModelTier>,
+        /// The one this machine's profile picks.
+        recommended: bool,
+    }
+    /// The download asked of this server, running or ended.
+    ModelDownload {
+        id: String,
+        #[ts(type = "number")]
+        received: u64,
+        #[ts(type = "number")]
+        total: u64,
+        running: bool,
+        cancelled: bool,
+        error: Option<String>,
+    }
+    /// How the last calibration went; the numbers are absent when it failed.
+    ModelCalibration {
+        id: String,
+        load_seconds: Option<f64>,
+        first_token_seconds: Option<f64>,
+        tokens_per_second: Option<f64>,
+        /// With the server's own choices.
+        default_speed: Option<f64>,
+        threads: Option<u32>,
+        n_cpu_moe: Option<u32>,
+        error: Option<String>,
+    }
+    ModelsOverview {
+        /// The machine's hardware profile.
+        profile: String,
+        models: Vec<ModelInfo>,
+        /// The model in use, by id.
+        current: Option<String>,
+        task: Option<ModelTask>,
+        download: Option<ModelDownload>,
+        calibration: Option<ModelCalibration>,
+        /// Why the last load gave up.
+        error: Option<String>,
+    }
+    /// A model, by id alone: no client names a file or an address.
+    ModelRef {
+        id: String,
+    }
+    /// Which actions of the audit log to show.
+    AuditQuery {
+        session: Option<String>,
+        tool: Option<String>,
+        /// `ok`, `error` or `denied`.
+        outcome: Option<String>,
+        /// Only those of this folder open in the editor.
+        workspace: Option<u32>,
+        limit: u32,
+    }
+    AuditEntry {
+        #[ts(type = "number")]
+        id: i64,
+        /// In this computer's time.
+        at: String,
+        session: String,
+        workspace: String,
+        mode: String,
+        tool: String,
+        subject: String,
+        allowed: bool,
+        rule: String,
+        /// No mode releases it by itself, or it left the sandbox.
+        flagged: bool,
+        outcome: Option<String>,
+        undoable: bool,
+    }
+    AuditUndo {
+        #[ts(type = "number")]
+        id: i64,
+    }
+    AuditRestored {
+        files: Vec<String>,
+    }
 }

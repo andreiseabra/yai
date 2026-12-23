@@ -13,6 +13,7 @@ mod local;
 mod map;
 mod mcp;
 mod memory;
+pub mod models;
 pub mod permissions;
 pub mod policy;
 mod reviewer;
@@ -40,8 +41,8 @@ use yai_protocol::{
 pub use client::{CoreClient, InProcess};
 pub use input::{Attachment, Existing};
 pub use local::{
-    LocalModel, LocalOptions, Tuning, calibration_candidates, fastest, has_model, pick_model,
-    save_tuning,
+    Calibration, Loaded, Loader, LocalModel, LocalOptions, ModelServer, Tuning, calibrate,
+    calibration_candidates, fastest, has_model, pick_model, save_tuning,
 };
 pub use sessions::SessionError;
 pub use yai_inference::ChatChunk;
@@ -76,6 +77,8 @@ pub enum CoreError {
     NoModel { suggested: String },
     #[error("llama-server was not found")]
     NoServer,
+    #[error("the model of this core cannot be exchanged")]
+    NotSwitchable,
     #[error("could not read the hardware: {0}")]
     Hardware(String),
     #[error(transparent)]
@@ -313,8 +316,10 @@ struct Inner {
     sessions: Mutex<Sessions>,
     /// One resume at a time, so a second one finds the first.
     resuming: Mutex<()>,
-    /// Keeps the local server running for as long as the core exists.
-    model: OnceLock<LocalModel>,
+    /// Keeps the local server running while its model is in use.
+    runtime: Mutex<Runtime>,
+    /// Present when the model can be exchanged.
+    switch: Option<Switch>,
     /// The session whose cache is in the server's slot.
     slot: Mutex<Option<SessionId>>,
     changing_slot: tokio::sync::Mutex<()>,
@@ -324,10 +329,31 @@ struct Inner {
     map_tokens: OnceLock<usize>,
     /// Shared with every project's commands, to end them on leaving.
     closing: yai_tools::Closing,
-    /// Why a background load gave up.
-    load_error: OnceLock<String>,
     /// Yai's own folder: user settings and checkpoints.
     home: Option<PathBuf>,
+}
+
+/// The model in use, and what is being done to it.
+#[derive(Default)]
+struct Runtime {
+    model: Option<LocalModel>,
+    /// Why the last load gave up.
+    error: Option<String>,
+    busy: Option<Task>,
+    calibration: Option<Result<Calibration, (String, String)>>,
+}
+
+struct Switch {
+    loader: Arc<dyn Loader>,
+    deferred: Arc<local::Deferred>,
+    describe: fn(CoreError) -> String,
+}
+
+/// Work that keeps the model away for a while.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Task {
+    Loading,
+    Calibrating,
 }
 
 /// The agent's core. Cheap to clone; clones share the sessions.
@@ -337,8 +363,16 @@ pub struct Core {
 }
 
 impl Inner {
+    fn runtime(&self) -> MutexGuard<'_, Runtime> {
+        self.runtime.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn model(&self) -> Option<LocalModel> {
+        self.runtime().model.clone()
+    }
+
     fn repo_map_tokens(&self) -> usize {
-        let of_model = || self.model.get().map_or(0, |m| m.repo_map_tokens);
+        let of_model = || self.model().map_or(0, |m| m.repo_map_tokens);
         self.map_tokens.get().copied().unwrap_or_else(of_model)
     }
 
@@ -411,8 +445,8 @@ impl Core {
                 map_tokens: OnceLock::new(),
                 compact_at: OnceLock::new(),
                 changing_slot: tokio::sync::Mutex::default(),
-                model: OnceLock::new(),
-                load_error: OnceLock::new(),
+                runtime: Mutex::default(),
+                switch: None,
                 closing: yai_tools::Closing::default(),
                 home: std::env::var_os("YAI_HOME")
                     .map(PathBuf::from)
@@ -437,12 +471,16 @@ impl Core {
     }
 
     /// The local model in use, when the core started one.
-    pub fn model(&self) -> Option<&LocalModel> {
-        self.inner.model.get()
+    pub fn model(&self) -> Option<LocalModel> {
+        self.inner.model()
+    }
+
+    fn runtime(&self) -> MutexGuard<'_, Runtime> {
+        self.inner.runtime()
     }
 
     fn set_model(&self, model: LocalModel) {
-        let _ = self.inner.model.set(model);
+        self.runtime().model = Some(model);
     }
 
     /// Stops the turns and every command, the ones left in the background too,
@@ -486,12 +524,8 @@ impl Core {
         }
     }
 
-    pub fn load_error(&self) -> Option<&str> {
-        self.inner.load_error.get().map(String::as_str)
-    }
-
-    fn set_load_error(&self, message: String) {
-        let _ = self.inner.load_error.set(message);
+    pub fn load_error(&self) -> Option<String> {
+        self.runtime().error.clone()
     }
 
     fn start_session(&self, opts: SessionOpts) -> Result<SessionId, CoreError> {
@@ -695,7 +729,7 @@ impl Core {
         let sent = input::compose(session, &input.text, attachments);
         session.history.push(message(Role::User, sent));
         // The first message is still to receive the map: it is saved with it.
-        let waits = self.inner.repo_map_tokens() > 0 || self.inner.model.get().is_none();
+        let waits = self.inner.repo_map_tokens() > 0 || self.inner.model().is_none();
         if !(waits && session.project.is_some() && session.history.len() == 2) {
             session.save();
         }
@@ -858,6 +892,15 @@ impl Core {
         let turn = session.turns;
         let task = tokio::spawn(run_turn(TurnGuard { inner, id, turn }, project));
         session.turn = Some((turn, task.abort_handle()));
+    }
+
+    /// Whether some session has a turn running.
+    pub fn answering(&self) -> bool {
+        self.inner
+            .sessions()
+            .open
+            .values()
+            .any(|session| session.turn.is_some())
     }
 
     /// A bare answer of the model, without session or tools, to measure it.

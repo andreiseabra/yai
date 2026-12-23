@@ -170,6 +170,17 @@ fn read(path: &Path) -> Result<Config, ConfigError> {
     values(&origin, file)
 }
 
+/// The model chosen last, for the next start: only the user's file says it.
+pub fn remember_model(home: &Path, id: &str) -> Result<(), ConfigError> {
+    set(None, &home.join("config.toml"), "model", id, false)
+}
+
+/// What [`remember_model`] kept, while that model is still installed.
+pub fn remembered_model(home: &Path) -> Option<String> {
+    let kept = read(&home.join("config.toml")).ok()?.model?;
+    crate::has_model(home, Some(&kept)).then_some(kept)
+}
+
 /// What `config.toml` accepts.
 pub const KEYS: [&str; 4] = ["model", "profile", "language", "permission_mode"];
 

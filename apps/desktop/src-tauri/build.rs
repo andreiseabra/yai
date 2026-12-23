@@ -24,6 +24,13 @@ fn main() {
         "agent_answer",
         "agent_mode",
         "agent_context",
+        "models_overview",
+        "models_pull",
+        "models_cancel",
+        "models_use",
+        "models_bench",
+        "audit_list",
+        "audit_undo",
     ]);
     if let Err(error) = tauri_build::try_build(tauri_build::Attributes::new().app_manifest(app)) {
         println!("cargo::error={error:#}");

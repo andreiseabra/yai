@@ -250,13 +250,51 @@ impl Remote {
         route: &str,
         body: &impl Serialize,
     ) -> Result<T, ApiError> {
+        self.request(Method::POST, format!("/api/fs/{route}"), body)
+            .await
+    }
+
+    /// The models of this machine and what is being done to them.
+    pub async fn models(&self) -> Result<ModelsOverview, ApiError> {
+        self.request(Method::GET, "/api/models".into(), &()).await
+    }
+
+    /// `action` is `pull`, `use` or `bench`, on a model named by id.
+    pub async fn model(&self, action: &str, id: String) -> Result<ModelsOverview, ApiError> {
+        let path = format!("/api/models/{action}");
+        self.request(Method::POST, path, &ModelRef { id }).await
+    }
+
+    pub async fn cancel_download(&self) -> Result<ModelsOverview, ApiError> {
+        self.request(Method::POST, "/api/models/cancel".into(), &())
+            .await
+    }
+
+    pub async fn audit(&self, query: &AuditQuery) -> Result<Vec<AuditEntry>, ApiError> {
+        self.request(Method::POST, "/api/audit".into(), query).await
+    }
+
+    pub async fn audit_undo(&self, id: i64) -> Result<AuditRestored, ApiError> {
+        self.request(Method::POST, "/api/audit/undo".into(), &AuditUndo { id })
+            .await
+    }
+
+    async fn request<T: DeserializeOwned>(
+        &self,
+        method: Method,
+        path: String,
+        body: &impl Serialize,
+    ) -> Result<T, ApiError> {
         let failed = |message: String| ApiError {
             code: "unavailable".into(),
             message,
         };
-        let body = serde_json::to_vec(body).map_err(|e| failed(e.to_string()))?;
+        let body = match method {
+            Method::GET => Vec::new(),
+            _ => serde_json::to_vec(body).map_err(|e| failed(e.to_string()))?,
+        };
         let (status, bytes) = self
-            .send_one(Method::POST, format!("/api/fs/{route}"), body, true)
+            .send_one(method, path, body, true)
             .await
             .map_err(|e| failed(e.to_string()))?;
         if status.is_success() {

@@ -12,6 +12,8 @@ use serde::Deserialize;
 use crate::hardware::{Backend, Hardware, system_tool};
 use crate::profiles::{Llm, ModelFile};
 use crate::sidecar::{Launch, SidecarError, Supervisor};
+use std::sync::atomic::AtomicBool;
+
 use crate::store::{Progress, StoreError, agent, fetch};
 
 const BUILTIN: &str = include_str!("../../../resources/llama-server.toml");
@@ -128,6 +130,7 @@ impl Releases {
                 &archive,
                 file,
                 Duration::from_secs(60),
+                &AtomicBool::new(false),
                 progress,
             )?;
             // The system's tar reads both formats: bsdtar on Windows and macOS.

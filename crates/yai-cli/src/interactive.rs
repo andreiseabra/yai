@@ -152,7 +152,7 @@ fn start(
 fn status_of(core: Core) -> impl Fn() -> tui::run::Status {
     move || {
         let model = core.model();
-        let name = model.map(|model| {
+        let name = model.as_ref().map(|model| {
             let entry = Catalog::builtin()
                 .ok()
                 .and_then(|catalog| catalog.model(&model.id).map(|m| m.display_name.clone()));
@@ -161,10 +161,10 @@ fn status_of(core: Core) -> impl Fn() -> tui::run::Status {
         let failed = core.load_error();
         tui::run::Status {
             name: name.unwrap_or_default(),
-            window: model.map(|model| model.context),
-            ready: model.is_some_and(|model| model.url().is_some()),
+            window: model.as_ref().map(|model| model.context),
+            ready: model.as_ref().is_some_and(|model| model.url().is_some()),
             loading: model.is_none() && failed.is_none(),
-            failed: failed.map(str::to_owned),
+            failed,
         }
     }
 }

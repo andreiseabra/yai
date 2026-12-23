@@ -103,7 +103,7 @@ impl Inner {
 
     /// Estimated tokens past which the conversation is compacted; 0 never.
     fn compact_at(&self) -> u32 {
-        let of_model = || self.model.get().map_or(0, |m| m.compact_at);
+        let of_model = || self.model().map_or(0, |m| m.compact_at);
         self.compact_at.get().copied().unwrap_or_else(of_model)
     }
 
