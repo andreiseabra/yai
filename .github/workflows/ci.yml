@@ -139,9 +139,16 @@ jobs:
           if-no-files-found: ignore
 
   desktop:
-    name: desktop
-    runs-on: ubuntu-latest
+    name: desktop (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -164,6 +171,12 @@ jobs:
           pnpm check
           pnpm test
           pnpm build
+
+      # The card's and the ghost text's behaviour, on the other two systems.
+      - name: UI tests
+        if: runner.os != 'Linux'
+        working-directory: packages/ui
+        run: pnpm test
 
   deny:
     name: cargo-deny

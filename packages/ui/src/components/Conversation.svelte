@@ -1,13 +1,14 @@
 <!-- What was said and done. Everything from the model and its tools is drawn as
   text: no markup of theirs is read and no address is opened. -->
 <script lang="ts">
-  import type { Item } from "../agent/state";
+  import { explained, type Item } from "../agent/state";
   import { type Lang, messages } from "../i18n";
   import ChatMessage from "./ChatMessage.svelte";
   import ToolCallCard from "./ToolCallCard.svelte";
 
   let { items, hidden = false, lang = "pt-BR" }: { items: Item[]; hidden?: boolean; lang?: Lang } = $props();
   const t = $derived(messages[lang]);
+  const asked = $derived(explained(items));
 
   function said(item: Extract<Item, { kind: "notice" }>): string {
     if (item.notice === "interrupted") return t.interrupted;
@@ -56,7 +57,9 @@
           <summary>{t.reasoning}</summary>
           <p class="message">{item.text}</p>
         </details>
-      {:else if item.kind === "tool"}
+      {:else if item.kind === "answers"}
+        <ChatMessage from="user" {lang}>{item.answers.map((a) => `${a.question} ${a.answer ?? `(${t.skipped})`}`).join("\n")}</ChatMessage>
+      {:else if item.kind === "tool" && !asked.has(item.id)}
         <ToolCallCard call={item.call} result={item.result} denied={item.denied} past={item.past} split {lang} />
       {:else if item.kind === "notice"}
         <p class={item.notice === "error" ? "notice-error" : "muted"}>{said(item)}</p>

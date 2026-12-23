@@ -17,6 +17,16 @@ export function acceptsSuggestion(event: KeyboardEvent, text: string, suggestion
   return event.key === "Tab" || event.key === "ArrowRight";
 }
 
+/** How long a suggestion is on screen before Enter may send it, and a card before keys answer it. */
+export const READ_MS = 600;
+
+/** Enter alone sending the suggestion: only for who turned `tab_enter` on. */
+export function sendsSuggestion(event: KeyboardEvent, text: string, suggestion: string, enabled: boolean, age: number): boolean {
+  if (!enabled || text !== "" || suggestion === "" || age < READ_MS) return false;
+  if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return false;
+  return isSendKey(event);
+}
+
 /** The second click of a double click: what it lands on may have just changed. */
 export function repeatedClick(event: { detail: number }): boolean {
   return event.detail > 1;

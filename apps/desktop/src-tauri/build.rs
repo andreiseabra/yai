@@ -24,6 +24,8 @@ fn main() {
         "agent_answer",
         "agent_mode",
         "agent_context",
+        "agent_suggest",
+        "agent_suggest_cancel",
         "models_overview",
         "models_pull",
         "models_cancel",

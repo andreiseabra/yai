@@ -2,7 +2,10 @@
 //! server (a state and a reason, never its address or token) and which pages it
 //! may show. Kept here so it is tested without linking the window libraries.
 
+use std::path::Path;
+
 use serde::Serialize;
+use yai_core::config::{Config, Suggestions};
 use yai_core::{CoreError, SessionError};
 use yai_protocol::{ApiError, Health, Language};
 
@@ -124,6 +127,28 @@ pub fn own_page(
     }
 }
 
+/// `[ui.suggestions]` for a session in `workspace`: the user's file and
+/// `YAI_SUGGESTIONS`, which the folder's file can only turn off. A file that
+/// cannot be read asks for nothing.
+pub fn suggestion_settings(
+    home: Option<&Path>,
+    workspace: &str,
+    env: impl Fn(&str) -> Option<String>,
+) -> Suggestions {
+    // With no folder there is no project file: the user's own is read twice.
+    let project = match workspace.is_empty() {
+        true => home.unwrap_or(Path::new("")),
+        false => Path::new(workspace),
+    };
+    Config::load(home, project, env, Config::default()).map_or(
+        Suggestions {
+            enabled: Some(false),
+            ..Suggestions::default()
+        },
+        |config| config.suggestions,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -181,5 +206,42 @@ mod tests {
         assert!(!own_page("https", Some("example.com"), None, true, true));
         assert!(!own_page("data", None, None, true, true));
         assert!(!own_page("file", None, None, true, true));
+    }
+}
+
+#[cfg(test)]
+mod suggestion_tests {
+    use super::*;
+
+    #[test]
+    fn suggestions_follow_the_users_file_the_variable_and_the_folder() {
+        let root = std::env::temp_dir().join(format!("yai-app-suggest-{}", std::process::id()));
+        let (home, project) = (root.join("home"), root.join("project"));
+        std::fs::create_dir_all(&home).expect("home");
+        std::fs::create_dir_all(project.join(".yai")).expect("project");
+        let none = |_: &str| None;
+        let read = |workspace: &str| suggestion_settings(Some(&home), workspace, none);
+        assert_eq!(read(""), Suggestions::default());
+        std::fs::write(
+            home.join("config.toml"),
+            "[ui.suggestions]\nenabled = true\naccept = \"tab_enter\"\n",
+        )
+        .expect("write");
+        assert_eq!((read("").enabled, read("").tab_enter), (Some(true), true));
+        let workspace = project.to_str().expect("utf-8");
+        std::fs::write(
+            project.join(".yai").join("config.toml"),
+            "[ui.suggestions]\nenabled = false\n",
+        )
+        .expect("write");
+        assert_eq!(read(workspace).enabled, Some(false));
+        let off = |name: &str| (name == "YAI_SUGGESTIONS").then(|| "0".to_owned());
+        assert_eq!(
+            suggestion_settings(Some(&home), "", off).enabled,
+            Some(false)
+        );
+        std::fs::write(home.join("config.toml"), "not toml [").expect("write");
+        assert_eq!(read("").enabled, Some(false));
+        let _ = std::fs::remove_dir_all(root);
     }
 }

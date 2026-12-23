@@ -20,6 +20,8 @@ function fake(over: Partial<AgentIO> = {}) {
     approve: (...a) => note("approve", ...a),
     answer: (...a) => note("answer", ...a),
     mode: (...a) => note("mode", ...a),
+    suggest: async () => ({ suggestion: null, tab_enter: false }),
+    cancelSuggestion: async () => {},
     context: async () => ({ system: 1, conversation: 2, tool_results: 3, limit: 0, window: 100 }),
     ...over,
   };

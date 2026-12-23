@@ -1,4 +1,5 @@
 /** The session on screen and what the user does with it, over whatever carries it to the server. */
+import { visible } from "../approval";
 import type { AgentEvent, Answer, ApiError, ContextUse, Decision, Message, PermissionMode, Session } from "../protocol";
 import { apply, type Chat, emptyChat, fromHistory, push } from "./state";
 
@@ -15,7 +16,13 @@ export type AgentIO = {
   answer(session: string, question: string, answers: Record<string, Answer>): Promise<void>;
   mode(session: string, mode: PermissionMode): Promise<void>;
   context(session: string): Promise<ContextUse>;
+  /** Guesses the next prompt; `tab_enter` is the user's own setting. */
+  suggest(session: string): Promise<Guess>;
+  /** Drops the guess on its way: the server stops working on it. */
+  cancelSuggestion(): Promise<void>;
 };
+
+export type Guess = { suggestion: string | null; tab_enter: boolean };
 
 export type Folder = { workspace: number; name: string };
 
@@ -29,7 +36,13 @@ export class Agent {
   mode = $state<PermissionMode>("manual");
   /** The folder of the session on screen; a session never changes it. */
   folder = $state<string>();
-  draft = $state("");
+  #draft = $state("");
+  /** The guess of the next prompt: ghost text, never sent by itself. */
+  suggestion = $state("");
+  tabEnter = $state(false);
+  /** Counts the guesses asked for and given up. */
+  #guess = 0;
+  #guessing = false;
   /** The window in tokens, once the session says. */
   window = $state(0);
   /** A session is being opened or started. */
@@ -44,6 +57,47 @@ export class Agent {
   #asked = 0;
 
   constructor(private io: AgentIO) {}
+
+  get draft(): string {
+    return this.#draft;
+  }
+
+  /** Typing comes first: the guess would only be in the way. */
+  set draft(text: string) {
+    this.#draft = text;
+    if (text !== "") this.dismiss();
+  }
+
+  /** Gives up on the guess on its way; one already shown stays. */
+  stopGuessing(): void {
+    if (!this.#guessing) return;
+    this.#guessing = false;
+    this.#guess++;
+    void this.io.cancelSuggestion().catch(() => {});
+  }
+
+  dismiss(): void {
+    this.stopGuessing();
+    this.suggestion = "";
+  }
+
+  /** In the background: nothing waits for it, and it failing is just none. */
+  async #suggest(session: string): Promise<void> {
+    this.dismiss();
+    const asked = ++this.#guess;
+    this.#guessing = true;
+    try {
+      const { suggestion, tab_enter } = await this.io.suggest(session);
+      if (asked !== this.#guess) return;
+      const quiet = !this.chat.busy && !this.chat.question && !this.chat.approvals.length && this.#draft === "";
+      this.tabEnter = tab_enter;
+      this.suggestion = quiet && suggestion ? visible(suggestion) : "";
+    } catch {
+      // No guess.
+    } finally {
+      if (asked === this.#guess) this.#guessing = false;
+    }
+  }
 
   /** A turn that would be stopped by leaving it. A question waits instead. */
   get locked(): boolean {
@@ -61,6 +115,8 @@ export class Agent {
     await this.io.watch(session, (event) => {
       if (shown !== this.#shown || watching !== this.#watching) return;
       apply(this.chat, event);
+      if (this.chat.busy || this.chat.question) this.dismiss();
+      if (event.type === "result" && !event.truncated && this.#draft === "") void this.#suggest(session);
       if (event.type === "result" || event.type === "interrupted" || event.type === "error") {
         void this.#measure(session);
         void this.refresh();
@@ -90,6 +146,7 @@ export class Agent {
 
   #show(chat: Chat): void {
     this.#shown++;
+    this.dismiss();
     this.chat = chat;
     this.window = 0;
     // A permissive mode does not follow to another conversation.
@@ -121,6 +178,7 @@ export class Agent {
   }
 
   async send(text: string, folder: Folder | null): Promise<void> {
+    this.dismiss();
     if (this.chat.busy || this.chat.question || this.opening) {
       this.draft = text;
       return;

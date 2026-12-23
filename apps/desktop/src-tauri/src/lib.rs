@@ -15,9 +15,11 @@ use tokio::sync::Mutex;
 use yai_core::CoreClient;
 use yai_core::config::{Config, complete_onboarding, set};
 use yai_protocol::*;
-use yai_server::app::{ServerStatus, State, of_health, own_page, refusal, words};
+use yai_server::app::{
+    ServerStatus, State, of_health, own_page, refusal, suggestion_settings, words,
+};
 use yai_server::client::{Remote, TerminalMessage};
-use yai_server::feed::Feed;
+use yai_server::feed::{Feed, Latest};
 use yai_server::host::{Hosted, default_home, server_beside};
 use yai_server::relay::Relays;
 
@@ -36,6 +38,8 @@ struct Server {
     terminals: Relays,
     /// The events of the conversation on screen.
     feed: Feed,
+    /// The guess of the next prompt on its way.
+    guess: Latest,
     /// The folders picked in the dialog, by the number the server gave each:
     /// the webview names a folder only by it.
     folders: std::sync::Mutex<HashMap<u32, String>>,
@@ -262,6 +266,8 @@ async fn agent_send(
     session: String,
     text: String,
 ) -> Result<(), ApiError> {
+    // The turn comes first.
+    server.guess.cancel();
     let input = UserInput { text };
     remote(&server)
         .await?
@@ -321,6 +327,48 @@ async fn agent_mode(
         .set_mode(SessionId(session), mode)
         .await
         .map_err(refusal)
+}
+
+/// What the box shows as ghost text, and whether Enter alone may send it.
+#[derive(Serialize)]
+struct Guess {
+    suggestion: Option<String>,
+    tab_enter: bool,
+}
+
+#[tauri::command]
+async fn agent_suggest(
+    server: tauri::State<'_, Server>,
+    session: String,
+) -> Result<Guess, ApiError> {
+    let ticket = server.guess.ticket();
+    let remote = remote(&server).await?;
+    let id = SessionId(session);
+    let sessions = remote.sessions().await.map_err(refusal)?;
+    let workspace = sessions.into_iter().find(|s| s.id == id);
+    let workspace = workspace.map(|s| s.workspace).unwrap_or_default();
+    let settings = suggestion_settings(server.home.as_deref(), &workspace, |name| {
+        std::env::var(name).ok()
+    });
+    let mut guess = Guess {
+        suggestion: None,
+        tab_enter: settings.tab_enter,
+    };
+    if settings.enabled != Some(false) {
+        let max_tokens = settings.max_tokens.unwrap_or(24);
+        // Asked for in so many words, it runs even on a small machine.
+        let forced = settings.enabled == Some(true);
+        let work = async move { remote.suggest(id, max_tokens, forced).await };
+        // A guess that failed, or was given up on, is just none.
+        let answer = server.guess.run(ticket, work).await;
+        guess.suggestion = answer.and_then(Result::ok).flatten();
+    }
+    Ok(guess)
+}
+
+#[tauri::command]
+fn agent_suggest_cancel(server: tauri::State<'_, Server>) {
+    server.guess.cancel();
 }
 
 #[tauri::command]
@@ -671,6 +719,7 @@ pub fn run() -> tauri::Result<()> {
             asking: AtomicBool::new(false),
             terminals: Relays::default(),
             feed: Feed::default(),
+            guess: Latest::default(),
             folders: std::sync::Mutex::default(),
         })
         // A page loaded again has lost its terminals.
@@ -679,6 +728,7 @@ pub fn run() -> tauri::Result<()> {
                 let server = webview.state::<Server>();
                 server.terminals.close_all();
                 server.feed.close();
+                server.guess.cancel();
             }
         })
         .on_window_event(ask_before_closing)
@@ -706,6 +756,8 @@ pub fn run() -> tauri::Result<()> {
             agent_answer,
             agent_mode,
             agent_context,
+            agent_suggest,
+            agent_suggest_cancel,
             models_overview,
             models_pull,
             models_cancel,

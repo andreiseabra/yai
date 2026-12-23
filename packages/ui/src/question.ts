@@ -15,6 +15,20 @@ export function pick(answer: Answer, question: Question, label: string): Answer 
   return { ...answer, selected, skipped: false };
 }
 
+/** Whether something was chosen or written. */
+export function filled(answer: Answer | undefined): boolean {
+  return !!answer && (answer.selected.length > 0 || !!answer.other_text?.trim());
+}
+
+/** The next question after `at` neither answered nor skipped, wrapping; `total` is the review. */
+export function nextOpen(answers: (Answer | undefined)[], at: number, total: number): number {
+  for (let step = 1; step < total; step++) {
+    const index = (at + step) % total;
+    if (!answers[index]?.skipped && !filled(answers[index])) return index;
+  }
+  return total;
+}
+
 /** What is sent for a question: one left empty counts as skipped. */
 export function finalAnswer(answer: Answer | undefined): Answer {
   const given = answer && !answer.skipped && (answer.selected.length || answer.other_text?.trim());

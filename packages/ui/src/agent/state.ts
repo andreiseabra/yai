@@ -9,6 +9,8 @@ export type Item = { id: number } & (
   | { kind: "user" | "agent" | "reasoning"; text: string }
   /** `past`: it ran, or stopped, without an outcome to show. */
   | { kind: "tool"; call: ToolCall; result?: ToolResult; denied?: boolean; past?: boolean }
+  /** A question of the agent and what was said to it; null was skipped. */
+  | { kind: "answers"; answers: { question: string; answer: string | null }[] }
   | { kind: "notice"; notice: "interrupted" | "compacted" | "truncated" | "error"; text?: string; code?: string; before?: number; after?: number }
 );
 type New = Item extends infer I ? (I extends Item ? Omit<I, "id"> : never) : never;
@@ -21,6 +23,8 @@ export type Chat = {
   busy: boolean;
   approvals: ApprovalRequest[];
   question: QuestionRequest | null;
+  /** The last question asked: the card closes before its answer comes back. */
+  asked?: QuestionRequest;
   todos: Todo[];
   /** Tokens of the context window in use. */
   used: number;
@@ -134,9 +138,21 @@ export function apply(chat: Chat, event: AgentEvent): void {
       chat.approvals.push(event.request);
       break;
     case "question_requested":
-      chat.question = event.request;
+      chat.question = chat.asked = event.request;
       break;
     case "question_answered":
+      if (chat.asked?.question_id === event.question_id) {
+        const given = chat.asked.questions.map((question) => {
+          const answer = event.answers[question.id];
+          const words = [...(answer?.selected ?? []), answer?.other_text].filter(Boolean).join(", ");
+          return {
+            question: cut(visible(question.question), LIMITS.output),
+            answer: !answer || answer.skipped ? null : cut(visible(words), LIMITS.output),
+          };
+        });
+        push(chat, { kind: "answers", answers: given });
+        chat.asked = undefined;
+      }
       chat.question = null;
       chat.busy = true;
       break;
@@ -157,6 +173,24 @@ export function apply(chat: Chat, event: AgentEvent): void {
       ended(chat);
       break;
   }
+}
+
+/** The `ask_user` cards with nothing to add: still running, or followed by the question and its
+ * answer. One the mode answered by itself, or that failed, has only its card to show it. */
+export function explained(items: Item[]): Set<number> {
+  const hidden = new Set<number>();
+  let asking: Extract<Item, { kind: "tool" }> | undefined;
+  for (const item of items) {
+    if (item.kind === "tool" && item.call.name === "ask_user") {
+      asking = item;
+      if (!item.result && !item.past) hidden.add(item.id);
+    } else if (item.kind === "answers" && asking && !asking.result?.is_error) {
+      hidden.add(asking.id);
+    }
+  }
+  // The result comes after the answer: a failed one shows after all.
+  for (const item of items) if (item.kind === "tool" && item.result?.is_error) hidden.delete(item.id);
+  return hidden;
 }
 
 /** What was said in a session picked up. A system message stands for a summary. */

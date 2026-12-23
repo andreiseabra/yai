@@ -101,6 +101,11 @@
   const chat = $derived(agent?.chat);
   const talking = $derived(!!chat && (chat.items.length > 0 || agent?.current !== undefined));
   const approval = $derived(chat?.approvals[0]);
+  // A question card has taken the message box's place at least once.
+  let carded = $state(false);
+  $effect.pre(() => {
+    if (chat?.question) carded = true;
+  });
   const listed = $derived(
     agent?.sessions.map((session) => ({ id: session.id, label: visible(session.title ?? t.untitled) })) ?? [],
   );
@@ -190,11 +195,10 @@
         {/if}
         {#if chat.question}
           {#key chat.question.question_id}
-            <QuestionCard questions={chat.question.questions} {lang} onanswer={(a) => void agent.answer(a)} />
+            <QuestionCard autofocus questions={chat.question.questions} {lang} onanswer={(a) => void agent.answer(a)} />
           {/key}
-          {#if chat.busy}
-            <div><Button onclick={() => agent.stop()}>{t.stop}</Button></div>
-          {/if}
+          <!-- Also for a session picked up while it waits: nothing says it is running. -->
+          <div><Button onclick={() => agent.stop()}>{t.stop}</Button></div>
         {:else}
           <Composer
             {lang}
@@ -202,6 +206,10 @@
             pending
             disabled={!ready}
             busy={chat.busy}
+            refocus={carded}
+            suggestion={agent.suggestion}
+            enterSends={agent.tabEnter}
+            onkey={() => agent.stopGuessing()}
             {folder}
             onfolder={agent.current === undefined && !chat.busy ? () => void editor.openFolder() : undefined}
             context={{ used: chat.used, total: agent.window || context }}

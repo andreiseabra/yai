@@ -18,4 +18,6 @@ export const agent: AgentIO = {
   answer: (session, question, answers) => invoke("agent_answer", { session, question, answers }),
   mode: (session, mode) => invoke("agent_mode", { session, mode }),
   context: (session) => invoke("agent_context", { session }),
+  suggest: (session) => invoke("agent_suggest", { session }),
+  cancelSuggestion: () => invoke("agent_suggest_cancel"),
 };
