@@ -28,6 +28,22 @@ for (const theme of themes) {
   });
 }
 
+test("the first-run guide, in both themes and languages of its steps", async ({ page }) => {
+  for (const theme of themes) {
+    await open(page, `guia&tema=${theme}`);
+    await expect.soft(page).toHaveScreenshot(`guide-welcome-${theme}.png`);
+    await page.getByRole("button", { name: "Continuar" }).click();
+    await expect.soft(page).toHaveScreenshot(`guide-machine-${theme}.png`);
+    await page.getByRole("button", { name: "Continuar" }).click();
+    await expect(page.getByText("Licença: MIT")).toBeVisible();
+    await expect.soft(page).toHaveScreenshot(`guide-download-${theme}.png`);
+    await page.getByRole("button", { name: "Continuar" }).click();
+    await expect.soft(page).toHaveScreenshot(`guide-tour-${theme}.png`);
+  }
+  await page.getByRole("button", { name: "Começar a usar" }).click();
+  await expect(page.getByRole("region", { name: "Primeiros passos" })).toHaveCount(0);
+});
+
 test("a skill is reviewed before it is installed", async ({ page }) => {
   await open(page, "ajustes");
   await page.getByRole("button", { name: "Configurações" }).click();

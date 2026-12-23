@@ -755,3 +755,5 @@ details:not([open]) > summary .tree-chevron { rotate: -90deg; }
 .details dd { overflow-wrap: anywhere; white-space: pre-line; }
 button.badge { cursor: pointer; }
 button.badge:focus-visible { outline: var(--border-focus) solid var(--color-border-focus); }
+
+.guide-logo { align-self: center; height: calc(var(--space-8) * 3); width: auto; }

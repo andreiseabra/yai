@@ -32,7 +32,7 @@ use yai_core::Core;
 use yai_tools::Terminals;
 
 pub use claim::Claim;
-pub use models::ModelSource;
+pub use models::{ModelSource, RuntimeSource};
 
 use token::{Token, TokenFile};
 

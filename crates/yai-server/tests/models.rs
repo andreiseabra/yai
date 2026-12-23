@@ -19,10 +19,11 @@ use yai_inference::{
     InferenceError,
 };
 use yai_protocol::*;
-use yai_runtime::profiles::Catalog;
+use yai_runtime::llama::{Build, Releases};
+use yai_runtime::profiles::{Catalog, ModelFile};
 use yai_runtime::store::ModelStore;
 use yai_server::client::Remote;
-use yai_server::{ModelSource, Server};
+use yai_server::{ModelSource, RuntimeSource, Server};
 
 type Log = Arc<Mutex<Vec<String>>>;
 
@@ -269,6 +270,7 @@ async fn downloading(name: &str, stall: bool, sha: Option<&str>) -> Remote {
     let source = ModelSource {
         catalog: Some(catalog(&body, sha)),
         base_url: site(body, stall),
+        runtime: RuntimeSource::builtin(),
     };
     let core = Core::new(Arc::new(FakeBackend::new(Vec::new()))).with_home(home.clone());
     serve(core, &home, source).await
@@ -313,6 +315,90 @@ async fn a_download_is_asked_by_id_checked_and_can_be_cancelled() {
     let download = all.download.expect("download");
     assert!(download.cancelled && download.error.is_none());
     assert!(!all.models[0].installed);
+}
+
+/// A release of one archive for this platform, holding a fake `llama-server`.
+async fn runtime(name: &str, stall: bool) -> Remote {
+    let home = scratch(name);
+    let binary = if cfg!(windows) {
+        "llama-server.exe"
+    } else {
+        "llama-server"
+    };
+    fs::create_dir_all(home.join("src/llama-b1")).expect("dir");
+    fs::write(home.join("src/llama-b1").join(binary), b"fake").expect("binary");
+    let archive = home.join("llama.tar.gz");
+    let packed = std::process::Command::new("tar")
+        .arg("-czf")
+        .arg(&archive)
+        .arg("-C")
+        .arg(home.join("src"))
+        .arg("llama-b1")
+        .status()
+        .expect("tar");
+    assert!(packed.success());
+    let body = fs::read(&archive).expect("archive");
+    let build = |backend: &str| Build {
+        os: std::env::consts::OS.into(),
+        arch: std::env::consts::ARCH.into(),
+        backend: backend.into(),
+        files: vec![ModelFile {
+            path: "llama.tar.gz".into(),
+            size: body.len() as u64,
+            sha256: Sha256::digest(&body)
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect(),
+        }],
+    };
+    let releases = Releases {
+        tag: "b1".into(),
+        builds: vec![build("cpu")],
+    };
+    let installed = releases.clone();
+    let source = ModelSource {
+        runtime: RuntimeSource {
+            releases: Some(releases),
+            base_url: site(body.clone(), stall),
+            // Only what was installed here counts: not the machine's own.
+            found: Arc::new(move |home, _| {
+                installed
+                    .builds
+                    .iter()
+                    .any(|build| installed.installed(home, build).is_some())
+            }),
+        },
+        ..ModelSource::builtin()
+    };
+    let core = Core::new(Arc::new(FakeBackend::new(Vec::new()))).with_home(home.clone());
+    serve(core, &home, source).await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn llama_server_is_installed_only_when_asked_and_can_be_cancelled() {
+    let remote = runtime("runtime", false).await;
+    let before = remote.models().await.expect("models");
+    assert!(!before.runtime.installed);
+    assert!(before.runtime.download_bytes.is_some_and(|size| size > 0));
+    assert_eq!(before.runtime.version.as_deref(), Some("b1"));
+    assert!(before.machine.ram_bytes > 0);
+    // Nothing comes down until asked.
+    assert_eq!(before.download, None);
+    remote.install_runtime().await.expect("install");
+    let all = settled(&remote).await;
+    let download = all.download.expect("download");
+    assert_eq!(download.id, "llama.cpp");
+    assert_eq!(download.error, None);
+    assert!(all.runtime.installed);
+
+    let remote = runtime("runtime-cancel", true).await;
+    remote.install_runtime().await.expect("install");
+    let second = remote.install_runtime().await;
+    assert_eq!(second.expect_err("one at a time").code, "busy");
+    remote.cancel_download().await.expect("cancel");
+    let all = settled(&remote).await;
+    assert!(all.download.expect("download").cancelled);
+    assert!(!all.runtime.installed);
 }
 
 #[tokio::test(flavor = "multi_thread")]

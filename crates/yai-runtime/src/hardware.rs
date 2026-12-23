@@ -165,15 +165,27 @@ fn detect_gpus(cpu: &str, ram_total_bytes: u64) -> Vec<Gpu> {
     gpus
 }
 
-/// On Windows, names the tool inside System32: searching by name would try the
-/// folder `yai.exe` sits in first, where anyone could have planted one.
+/// The tool by its full path, never by name alone: a search would try folders
+/// where anyone could have planted one (on Windows, the one `yai.exe` sits in).
 pub(crate) fn system_tool(name: &str) -> PathBuf {
-    match std::env::var_os("SystemRoot") {
-        Some(root) if cfg!(windows) => PathBuf::from(root)
-            .join("System32")
-            .join(format!("{name}.exe")),
-        _ => PathBuf::from(name),
+    if cfg!(windows) {
+        return match std::env::var_os("SystemRoot") {
+            Some(root) => PathBuf::from(root)
+                .join("System32")
+                .join(format!("{name}.exe")),
+            None => PathBuf::from(name),
+        };
     }
+    let usual = [Path::new("/usr/bin"), Path::new("/bin")];
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    usual
+        .into_iter()
+        .map(Path::to_path_buf)
+        .chain(std::env::split_paths(&path).filter(|folder| folder.is_absolute()))
+        .map(|folder| folder.join(name))
+        .find(|tool| tool.is_file())
+        // Not there: a full path that fails, not a search.
+        .unwrap_or_else(|| usual[0].join(name))
 }
 
 /// Runs a system tool, giving up after a few seconds so a stuck driver cannot hang us.

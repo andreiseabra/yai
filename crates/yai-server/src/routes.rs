@@ -141,6 +141,7 @@ pub(crate) fn router(
         .route("/api/models/cancel", post(cancel_download))
         .route("/api/models/use", post(use_model))
         .route("/api/models/bench", post(bench_model))
+        .route("/api/runtime/install", post(install_runtime))
         .route("/api/audit", post(audit_list))
         .route("/api/audit/undo", post(audit_undo))
         .route("/api/terminal", get(open_terminal));
@@ -746,6 +747,7 @@ async fn overview(app: Shared) -> Response {
     let work = move || {
         let core = &shared.core;
         let (profile, models) = shared.models.listed(&shared.home)?;
+        let (machine, runtime) = shared.models.machine(&shared.home)?;
         let calibration = core.last_calibration().map(|outcome| {
             let mut report = crate::models::report(outcome);
             report.error = report.error.map(|error| shared.redact(&error));
@@ -757,6 +759,8 @@ async fn overview(app: Shared) -> Response {
         });
         Ok::<_, CoreError>(ModelsOverview {
             profile,
+            machine,
+            runtime,
             models,
             current: core.model().map(|model| model.id),
             task: core.model_task().map(|task| match task {
@@ -789,6 +793,18 @@ async fn pull_model(State(app): State<Shared>, Body(body): Body<ModelRef>) -> Re
     match app.models.pull(&app.home, &body.id) {
         Ok(()) => overview(app).await,
         Err(Refused::Unknown) => unknown_model(),
+        Err(Refused::Busy) => refuse(StatusCode::CONFLICT, "busy", "another download is running"),
+    }
+}
+
+async fn install_runtime(State(app): State<Shared>) -> Response {
+    match app.models.install_runtime(&app.home) {
+        Ok(()) => overview(app).await,
+        Err(Refused::Unknown) => refuse(
+            StatusCode::NOT_FOUND,
+            "no_build",
+            "there is no llama-server build for this platform",
+        ),
         Err(Refused::Busy) => refuse(StatusCode::CONFLICT, "busy", "another download is running"),
     }
 }

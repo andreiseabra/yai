@@ -12,9 +12,9 @@ use serde::Deserialize;
 use crate::hardware::{Backend, Hardware, system_tool};
 use crate::profiles::{Llm, ModelFile};
 use crate::sidecar::{Launch, SidecarError, Supervisor};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::store::{Progress, StoreError, agent, fetch};
+use crate::store::{Progress, StoreError, agent, fetch, sha256_of};
 
 const BUILTIN: &str = include_str!("../../../resources/llama-server.toml");
 pub const DOWNLOADS: &str = "https://github.com/ggml-org/llama.cpp/releases/download";
@@ -38,7 +38,7 @@ pub enum LlamaError {
     Sidecar(#[from] SidecarError),
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Releases {
     pub tag: String,
@@ -46,7 +46,7 @@ pub struct Releases {
     pub builds: Vec<Build>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Build {
     pub os: String,
@@ -101,6 +101,18 @@ impl Releases {
         base_url: &str,
         progress: &mut dyn FnMut(Progress<'_>),
     ) -> Result<PathBuf, LlamaError> {
+        self.install_cancellable(home, build, base_url, &AtomicBool::new(false), progress)
+    }
+
+    /// [`Self::install`] that stops downloading when `cancel` is raised.
+    pub fn install_cancellable(
+        &self,
+        home: &Path,
+        build: &Build,
+        base_url: &str,
+        cancel: &AtomicBool,
+        progress: &mut dyn FnMut(Progress<'_>),
+    ) -> Result<PathBuf, LlamaError> {
         if let Some(binary) = self.installed(home, build) {
             return Ok(binary);
         }
@@ -109,7 +121,20 @@ impl Releases {
         let folder = self.folder(home, build);
         // One install at a time: a second one would unpack over the first.
         let lock = fs::File::create(downloads.join("install.lock"))?;
-        lock.lock()?;
+        let stop = || match cancel.load(Ordering::SeqCst) {
+            true => Err(StoreError::Cancelled),
+            false => Ok(()),
+        };
+        loop {
+            match lock.try_lock() {
+                Ok(()) => break,
+                Err(fs::TryLockError::WouldBlock) => {
+                    stop()?;
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                Err(fs::TryLockError::Error(error)) => return Err(error.into()),
+            }
+        }
         if let Some(binary) = self.installed(home, build) {
             return Ok(binary);
         }
@@ -130,9 +155,19 @@ impl Releases {
                 &archive,
                 file,
                 Duration::from_secs(60),
-                &AtomicBool::new(false),
+                cancel,
                 progress,
             )?;
+            // `fetch` trusts its note of an earlier check; what is unpacked and then
+            // run is read again.
+            if !sha256_of(&archive, cancel)?.eq_ignore_ascii_case(&file.sha256) {
+                fs::remove_file(&archive)?;
+                return Err(StoreError::HashMismatch {
+                    file: file.path.clone(),
+                }
+                .into());
+            }
+            stop()?;
             // The system's tar reads both formats: bsdtar on Windows and macOS.
             let status = Command::new(system_tool("tar"))
                 .arg("-xf")
@@ -154,6 +189,9 @@ impl Releases {
                 }
             }
         }
+        // On disk before the name says it is installed.
+        sync_all(&staging)?;
+        stop()?;
         let _ = fs::remove_dir_all(&folder);
         fs::rename(&staging, &folder)?;
         for file in &build.files {
@@ -165,6 +203,28 @@ impl Releases {
         self.installed(home, build)
             .ok_or_else(|| LlamaError::Unpack(BINARY.to_owned()))
     }
+}
+
+/// Flushes every file under `folder` to disk. Links are not followed.
+fn sync_all(folder: &Path) -> io::Result<()> {
+    for entry in fs::read_dir(folder)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            sync_all(&entry.path())?;
+        } else if kind.is_file() {
+            // Windows only flushes through a handle that may write.
+            fs::OpenOptions::new()
+                .read(true)
+                .write(cfg!(windows))
+                .open(entry.path())?
+                .sync_all()?;
+        }
+    }
+    // A folder's own entries; Windows cannot open one like this.
+    #[cfg(unix)]
+    fs::File::open(folder)?.sync_all()?;
+    Ok(())
 }
 
 /// Looks in `folder` and its immediate subfolders.
@@ -392,5 +452,90 @@ mod tests {
             binary
         );
         assert_eq!(seen.lock().expect("log").len(), 1);
+    }
+
+    /// A release whose archive is already in `downloads`, noted as verified.
+    fn downloaded(name: &str, content: &[u8], expected: &[u8]) -> (PathBuf, Releases) {
+        let home = scratch(name);
+        let downloads = home.join("downloads");
+        fs::create_dir_all(&downloads).expect("dir");
+        let sha: String = Sha256::digest(expected)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        fs::write(downloads.join("llama.tar.gz"), content).expect("archive");
+        fs::write(downloads.join("llama.tar.gz.sha256"), &sha).expect("note");
+        let releases = Releases {
+            tag: "b1".into(),
+            builds: vec![Build {
+                os: "x".into(),
+                arch: "y".into(),
+                backend: "z".into(),
+                files: vec![ModelFile {
+                    path: "llama.tar.gz".into(),
+                    size: expected.len() as u64,
+                    sha256: sha,
+                }],
+            }],
+        };
+        (home, releases)
+    }
+
+    fn install(
+        home: &Path,
+        releases: &Releases,
+        cancel: &AtomicBool,
+    ) -> Result<PathBuf, LlamaError> {
+        let build = &releases.builds[0];
+        releases.install_cancellable(home, build, "http://127.0.0.1:1", cancel, &mut |_| {})
+    }
+
+    #[test]
+    fn an_archive_changed_since_it_was_noted_is_not_unpacked() {
+        let (home, releases) = downloaded("llama-changed", b"evil", b"good");
+        let refused = install(&home, &releases, &AtomicBool::new(false));
+        assert!(
+            matches!(
+                refused,
+                Err(LlamaError::Download(StoreError::HashMismatch { .. }))
+            ),
+            "{refused:?}"
+        );
+        assert!(!home.join("downloads/llama.tar.gz").exists());
+        assert_eq!(releases.installed(&home, &releases.builds[0]), None);
+    }
+
+    #[test]
+    fn a_cancel_is_heard_before_unpacking_and_while_waiting_for_another_install() {
+        let cancelled = |outcome: Result<PathBuf, LlamaError>| {
+            assert!(
+                matches!(outcome, Err(LlamaError::Download(StoreError::Cancelled))),
+                "{outcome:?}"
+            );
+        };
+        let (home, releases) = downloaded("llama-cancel", b"good", b"good");
+        cancelled(install(&home, &releases, &AtomicBool::new(true)));
+        assert_eq!(releases.installed(&home, &releases.builds[0]), None);
+
+        let held = fs::File::create(home.join("downloads/install.lock")).expect("lock");
+        held.lock().expect("locked");
+        let cancel = std::sync::Arc::new(AtomicBool::new(false));
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let flag = cancel.clone();
+        std::thread::spawn(move || sender.send(install(&home, &releases, &flag)));
+        std::thread::sleep(Duration::from_millis(200));
+        cancel.store(true, std::sync::atomic::Ordering::SeqCst);
+        cancelled(
+            receiver
+                .recv_timeout(Duration::from_secs(10))
+                .expect("still waiting for the lock"),
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn system_tools_are_never_looked_up_by_name() {
+        assert!(system_tool("tar").is_absolute());
+        assert!(system_tool("no-such-tool").is_absolute());
     }
 }

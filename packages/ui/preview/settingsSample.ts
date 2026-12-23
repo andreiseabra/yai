@@ -1,3 +1,4 @@
+import { Onboarding } from "../src/onboarding/controller.svelte";
 // Sample data to look at the settings screen: `?ajustes`.
 import { Extensions, type ExtensionsIO } from "../src/extensions/controller.svelte";
 import { Models, type ModelsIO } from "../src/models/controller.svelte";
@@ -19,11 +20,14 @@ const model = (id: string, name: string, size: number, more: Partial<ModelInfo> 
   context: 16384,
   tiers: [],
   recommended: false,
+    fits: true,
   ...more,
 });
 
 const overview: ModelsOverview = {
   profile: "P1",
+  machine: { cpu: "Apple M5", cores: 10, ram_bytes: 17179869184, gpus: ["Apple M5"], unified_memory: true },
+  runtime: { installed: true, version: "b13368", download_bytes: 17629551 },
   current: "Qwen3.5-9B",
   task: null,
   calibration: null,
@@ -61,6 +65,7 @@ export function sampleModels(): Models {
   const io: ModelsIO = {
     overview: same,
     pull: same,
+    installRuntime: same,
     cancel: same,
     use: same,
     bench: same,
@@ -115,4 +120,28 @@ export function sampleExtensions(): Extensions {
     accept: done,
   };
   return new Extensions(io);
+}
+
+/** The first-run guide, on a machine without llama-server or any model yet. */
+export function sampleOnboarding(): Onboarding {
+  const fresh: ModelsOverview = {
+    ...overview,
+    current: null,
+    download: null,
+    runtime: { ...overview.runtime, installed: false },
+    models: overview.models.map((one) => ({ ...one, installed: false, disk_bytes: null })),
+  };
+  const answer = () => Promise.resolve(fresh);
+  const models = new Models({
+    overview: answer,
+    pull: answer,
+    installRuntime: answer,
+    cancel: answer,
+    use: answer,
+    bench: answer,
+    audit: () => Promise.resolve([]),
+    undo: () => Promise.resolve({ files: [] }),
+  });
+  const done = () => Promise.resolve();
+  return new Onboarding({ done: () => Promise.resolve(false), finish: done, setLanguage: done }, models);
 }

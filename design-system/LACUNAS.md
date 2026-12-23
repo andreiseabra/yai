@@ -41,3 +41,12 @@ O que o wireframe e `docs/plano/14` não definem. Até a definição, vale o pro
   isso. Só na CLI: criar skill, agente ou servidor MCP, adicionar servidor MCP, instalar de um
   endereço git, e aceitar servidor com variáveis, cabeçalhos ou chaves no endereço. Dados de
   exemplo em `/?ajustes`.
+- **Primeiros passos (07.8)**: não desenhados. Quatro passos na área central (boas-vindas com a
+  logo e o idioma, máquina e modelo, downloads, passeio em texto), com os componentes existentes.
+  O tamanho da logo é provisório (três vezes `--space-8`). Abrem sozinhos até serem concluídos ou
+  pulados (`[app] onboarded` no `config.toml` do usuário) e voltam por Configurações. Dados de
+  exemplo em `/?guia`. A meta de 10 minutos até o primeiro resultado não foi cronometrada com uma
+  pessoa nova.
+- **Textos sem tradução**: as mensagens de erro que vêm do núcleo e do servidor (falha ao carregar
+  o modelo ou ao baixar, detalhe do selo de estado) continuam em inglês. O item Sair do menu do
+  macOS só troca de idioma ao reabrir o app.

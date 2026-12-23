@@ -3,6 +3,7 @@
   import { type Lang, messages } from "../i18n";
   import type { Extensions } from "../extensions/controller.svelte";
   import type { Models } from "../models/controller.svelte";
+  import Button from "./Button.svelte";
   import AuditList from "./AuditList.svelte";
   import ExtensionList from "./ExtensionList.svelte";
   import ModelList from "./ModelList.svelte";
@@ -16,6 +17,7 @@
     workspace,
     folder,
     tab = $bindable("models"),
+    onguide,
   }: {
     models: Models;
     extensions?: Extensions;
@@ -25,6 +27,8 @@
     workspace?: number;
     folder?: string;
     tab?: string;
+    /** Opens the first-run guide again. */
+    onguide?: () => void;
   } = $props();
   const t = $derived(messages[lang]);
   const sections = ["skills", "agents", "mcp", "hooks"] as const;
@@ -76,4 +80,7 @@
       {/if}
     {/snippet}
   </Tabs>
+  {#if onguide}
+    <div class="row"><Button variant="ghost" onclick={onguide}>{t.openGuide}</Button></div>
+  {/if}
 </div>

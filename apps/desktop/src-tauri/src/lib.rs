@@ -13,7 +13,7 @@ use tauri::webview::PageLoadEvent;
 use tauri::{Manager, RunEvent, Runtime, WindowEvent, plugin::TauriPlugin};
 use tokio::sync::Mutex;
 use yai_core::CoreClient;
-use yai_core::config::Config;
+use yai_core::config::{Config, complete_onboarding, set};
 use yai_protocol::*;
 use yai_server::app::{ServerStatus, State, of_health, own_page, refusal, words};
 use yai_server::client::{Remote, TerminalMessage};
@@ -25,7 +25,10 @@ use yai_server::relay::Relays;
 /// leaving waits for it.
 struct Server {
     host: Mutex<Option<Result<Hosted, String>>>,
-    language: Language,
+    /// The user's language is English: the guide can change it while running.
+    english: AtomicBool,
+    /// Yai's folder, for the user's own settings.
+    home: Option<PathBuf>,
     /// The editor holds changes that leaving would lose.
     unsaved: AtomicBool,
     /// The question about them is on screen.
@@ -40,7 +43,7 @@ struct Server {
 
 #[tauri::command]
 async fn server_status(server: tauri::State<'_, Server>) -> Result<ServerStatus, ()> {
-    let language = server.language;
+    let language = server.language();
     let say = |state, detail| Ok(ServerStatus::new(state, language, detail));
     // Busy only while starting or leaving.
     let Ok(mut host) = server.host.try_lock() else {
@@ -62,6 +65,15 @@ async fn server_status(server: tauri::State<'_, Server>) -> Result<ServerStatus,
             }
             Err(why) => say(State::Lost, Some(why)),
         },
+    }
+}
+
+impl Server {
+    fn language(&self) -> Language {
+        match self.english.load(Ordering::SeqCst) {
+            true => Language::En,
+            false => Language::PtBr,
+        }
     }
 }
 
@@ -99,7 +111,7 @@ async fn open_folder(
     server: tauri::State<'_, Server>,
 ) -> Result<Option<FsOpened>, ApiError> {
     let picked = rfd::AsyncFileDialog::new()
-        .set_title(words(server.language).open_folder)
+        .set_title(words(server.language()).open_folder)
         .set_parent(&window)
         .pick_folder()
         .await;
@@ -173,7 +185,7 @@ fn session_opts(server: &Server, workspace: String, mode: PermissionMode) -> Ses
     SessionOpts {
         workspace,
         mode,
-        language: server.language,
+        language: server.language(),
         ..SessionOpts::default()
     }
 }
@@ -350,7 +362,7 @@ async fn skill_pick(
     zip: bool,
 ) -> Result<Option<SkillStaged>, ApiError> {
     let dialog = rfd::AsyncFileDialog::new()
-        .set_title(words(server.language).choose_skill)
+        .set_title(words(server.language()).choose_skill)
         .set_parent(&window);
     let picked = match zip {
         true => dialog.add_filter("zip", &["zip"]).pick_file().await,
@@ -452,6 +464,53 @@ async fn audit_undo(server: tauri::State<'_, Server>, id: i64) -> Result<AuditRe
     remote(&server).await?.audit_undo(id).await
 }
 
+#[tauri::command]
+async fn runtime_install(server: tauri::State<'_, Server>) -> Result<ModelsOverview, ApiError> {
+    remote(&server).await?.install_runtime().await
+}
+
+/// The first-run guide and the language are the user's own settings file: no
+/// server is needed, and the webview names no file.
+fn home(server: &Server) -> Result<&std::path::Path, ApiError> {
+    server.home.as_deref().ok_or_else(|| ApiError {
+        code: "unavailable".into(),
+        message: "there is no home directory".into(),
+    })
+}
+
+fn unwritten(error: impl std::fmt::Display) -> ApiError {
+    ApiError {
+        code: "failed".into(),
+        message: error.to_string(),
+    }
+}
+
+#[tauri::command]
+fn onboarding_done(server: tauri::State<'_, Server>) -> Result<bool, ApiError> {
+    let home = home(&server)?;
+    let config = Config::load(Some(home), home, |_| None, Config::default()).map_err(unwritten)?;
+    Ok(config.onboarded)
+}
+
+#[tauri::command]
+fn onboarding_finish(server: tauri::State<'_, Server>) -> Result<(), ApiError> {
+    complete_onboarding(home(&server)?).map_err(unwritten)
+}
+
+#[tauri::command]
+fn set_language(server: tauri::State<'_, Server>, language: Language) -> Result<(), ApiError> {
+    let path = home(&server)?.join("config.toml");
+    let value = match language {
+        Language::PtBr => "pt-BR",
+        Language::En => "en",
+    };
+    set(None, &path, "language", value, false).map_err(unwritten)?;
+    server
+        .english
+        .store(language == Language::En, Ordering::SeqCst);
+    Ok(())
+}
+
 /// The user's shell, in a folder they picked. Its output goes to `events` as
 /// bytes, and `{"exit": code}` when it ends. What it prints is not trusted: the
 /// webview only draws it.
@@ -514,7 +573,7 @@ fn ask_before_closing<R: Runtime>(window: &tauri::Window<R>, event: &WindowEvent
     if server.asking.swap(true, Ordering::SeqCst) {
         return;
     }
-    let words = words(server.language);
+    let words = words(server.language());
     let dialog = rfd::AsyncMessageDialog::new()
         .set_title("Yai")
         .set_description(words.unsaved)
@@ -606,7 +665,8 @@ pub fn run() -> tauri::Result<()> {
         .plugin(stay_put())
         .manage(Server {
             host: Mutex::new(None),
-            language,
+            english: AtomicBool::new(language == Language::En),
+            home: home.clone(),
             unsaved: AtomicBool::new(false),
             asking: AtomicBool::new(false),
             terminals: Relays::default(),
@@ -659,7 +719,11 @@ pub fn run() -> tauri::Result<()> {
             skill_discard,
             skill_remove,
             mcp_remove,
-            ext_accept
+            ext_accept,
+            runtime_install,
+            onboarding_done,
+            onboarding_finish,
+            set_language
         ])
         .setup(move |app| {
             #[cfg(target_os = "macos")]

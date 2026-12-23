@@ -276,6 +276,11 @@ impl Remote {
         self.request(Method::POST, path, &ModelRef { id }).await
     }
 
+    pub async fn install_runtime(&self) -> Result<ModelsOverview, ApiError> {
+        self.request(Method::POST, "/api/runtime/install".into(), &())
+            .await
+    }
+
     pub async fn cancel_download(&self) -> Result<ModelsOverview, ApiError> {
         self.request(Method::POST, "/api/models/cancel".into(), &())
             .await

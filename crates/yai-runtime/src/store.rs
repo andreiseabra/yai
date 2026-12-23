@@ -109,7 +109,7 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-fn sha256_of(path: &Path, cancel: &AtomicBool) -> Result<String, StoreError> {
+pub(crate) fn sha256_of(path: &Path, cancel: &AtomicBool) -> Result<String, StoreError> {
     let mut hasher = Sha256::new();
     let mut file = File::open(path)?;
     let mut buffer = vec![0; 1 << 20];

@@ -24,4 +24,8 @@ tiers: Array<ModelTier>,
 /**
  * The one this machine's profile picks.
  */
-recommended: boolean, };
+recommended: boolean, 
+/**
+ * Whether this machine has the memory its parameters ask for.
+ */
+fits: boolean, };

@@ -38,6 +38,10 @@ fn main() {
         "skill_remove",
         "mcp_remove",
         "ext_accept",
+        "runtime_install",
+        "onboarding_done",
+        "onboarding_finish",
+        "set_language",
     ]);
     if let Err(error) = tauri_build::try_build(tauri_build::Attributes::new().app_manifest(app)) {
         println!("cargo::error={error:#}");

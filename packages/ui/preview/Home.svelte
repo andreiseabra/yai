@@ -30,6 +30,8 @@
   import TodoList from "../src/components/TodoList.svelte";
   import { visible } from "../src/approval";
   import Settings from "../src/components/Settings.svelte";
+  import OnboardingGuide from "../src/components/Onboarding.svelte";
+  import type { Onboarding } from "../src/onboarding/controller.svelte";
   import type { Models } from "../src/models/controller.svelte";
   import type { Extensions } from "../src/extensions/controller.svelte";
 
@@ -45,6 +47,8 @@
     context = 0,
     models,
     extensions,
+    onboarding,
+    onlanguage,
   }: {
     live?: boolean;
     lang?: Lang;
@@ -60,6 +64,9 @@
     /** The settings area: models and audit. */
     models?: Models;
     extensions?: Extensions;
+    /** The first-run guide, over the conversation while open. */
+    onboarding?: Onboarding;
+    onlanguage?: (lang: Lang) => void;
   } = $props();
   let area = $state<"agent" | "settings">("agent");
   const t = $derived(messages[lang]);
@@ -106,7 +113,7 @@
 
 <div class={["shell", open && "shell-split", narrow && "shell-narrow", covering && "shell-covered"]}>
   <Titlebar
-    title={area === "settings" ? t.settings : title}
+    title={onboarding?.open ? t.guide : area === "settings" ? t.settings : title}
     {tasks}
     ontasks={chat?.todos.length ? () => (tasks = !tasks) : undefined}
     {lang}
@@ -121,7 +128,11 @@
     enabled={models ? ["settings"] : []}
     current={area}
     onselect={(chosen) => {
-      if (chosen === "agent" || (chosen === "settings" && models)) area = chosen;
+      if (chosen === "agent" || (chosen === "settings" && models)) {
+        // Going elsewhere skips the guide.
+        if (onboarding?.open) void onboarding.finish();
+        area = chosen;
+      }
     }}
   />
   <Sidebar
@@ -132,18 +143,22 @@
     current={listed.some((entry) => entry.id === agent?.current) ? agent?.current : undefined}
     onnew={agent &&
       (() => {
+        if (onboarding?.open) void onboarding.finish();
         area = "agent";
         agent.newSession();
       })}
     onselect={(id) => {
+      if (onboarding?.open) void onboarding.finish();
       area = "agent";
       const session = agent?.sessions.find((session) => session.id === id);
       if (session) void agent?.open(session);
     }}
     locked={agent?.locked}
   />
-  <main class={["main", area === "settings" ? "main-settings" : talking && "main-chat"]}>
-    {#if area === "settings" && models}
+  <main class={["main", onboarding?.open || area === "settings" ? "main-settings" : talking && "main-chat"]}>
+    {#if onboarding?.open}
+      <OnboardingGuide {onboarding} {lang} {onlanguage} onfinish={() => (area = "agent")} />
+    {:else if area === "settings" && models}
       <Settings
         {models}
         {extensions}
@@ -151,6 +166,7 @@
         sessions={listed}
         workspace={editor.folder?.workspace}
         folder={editor.folder?.name}
+        onguide={onboarding?.reopen}
       />
     {:else}
     {#if talking && chat}

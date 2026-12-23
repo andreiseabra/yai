@@ -209,6 +209,27 @@ bodies! {
         tiers: Vec<ModelTier>,
         /// The one this machine's profile picks.
         recommended: bool,
+        /// Whether this machine has the memory its parameters ask for.
+        fits: bool,
+    }
+    /// What was detected of this machine.
+    MachineInfo {
+        cpu: String,
+        cores: u32,
+        #[ts(type = "number")]
+        ram_bytes: u64,
+        gpus: Vec<String>,
+        /// The GPU shares the RAM.
+        unified_memory: bool,
+    }
+    /// The `llama-server` that runs the models.
+    RuntimeInfo {
+        installed: bool,
+        /// The pinned release, and what downloading it takes; both absent when
+        /// there is none for this platform.
+        version: Option<String>,
+        #[ts(type = "number | null")]
+        download_bytes: Option<u64>,
     }
     /// The download asked of this server, running or ended.
     ModelDownload {
@@ -236,6 +257,8 @@ bodies! {
     ModelsOverview {
         /// The machine's hardware profile.
         profile: String,
+        machine: MachineInfo,
+        runtime: RuntimeInfo,
         models: Vec<ModelInfo>,
         /// The model in use, by id.
         current: Option<String>,

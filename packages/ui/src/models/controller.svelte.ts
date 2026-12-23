@@ -12,6 +12,7 @@ export interface ModelsIO {
   overview(): Promise<ModelsOverview>;
   pull(id: string): Promise<ModelsOverview>;
   cancel(): Promise<ModelsOverview>;
+  installRuntime(): Promise<ModelsOverview>;
   use(id: string): Promise<ModelsOverview>;
   bench(id: string): Promise<ModelsOverview>;
   audit(query: AuditQuery): Promise<AuditEntry[]>;
@@ -65,6 +66,7 @@ export class Models {
     this.#try(async () => {
       this.overview = await this.io.cancel();
     });
+  installRuntime = () => this.#ask(() => this.io.installRuntime());
   use = (id: string) => this.#ask(() => this.io.use(id));
   bench = (id: string) => this.#ask(() => this.io.bench(id));
 

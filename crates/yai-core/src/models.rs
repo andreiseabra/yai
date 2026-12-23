@@ -74,6 +74,7 @@ pub fn overview(
                 context: llm.map(|llm| llm.ctx),
                 tiers: tiers(&model.id),
                 recommended: model.id == profile.llm.model,
+                fits: llm.is_none_or(|llm| catalog.runs(llm, hardware)),
             }
         })
         .collect();
@@ -94,6 +95,7 @@ pub fn overview(
                 memory_gb: None,
                 context: None,
                 recommended: false,
+                fits: true,
                 id: record.id,
             });
         }

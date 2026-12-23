@@ -27,6 +27,8 @@ export type { AuditRestored } from "../../../apps/desktop/src/lib/protocol/Audit
 export type { ModelCalibration } from "../../../apps/desktop/src/lib/protocol/ModelCalibration";
 export type { ModelDownload } from "../../../apps/desktop/src/lib/protocol/ModelDownload";
 export type { ModelInfo } from "../../../apps/desktop/src/lib/protocol/ModelInfo";
+export type { MachineInfo } from "../../../apps/desktop/src/lib/protocol/MachineInfo";
+export type { RuntimeInfo } from "../../../apps/desktop/src/lib/protocol/RuntimeInfo";
 export type { ModelsOverview } from "../../../apps/desktop/src/lib/protocol/ModelsOverview";
 export type { ModelTask } from "../../../apps/desktop/src/lib/protocol/ModelTask";
 export type { ModelTier } from "../../../apps/desktop/src/lib/protocol/ModelTier";

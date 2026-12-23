@@ -286,24 +286,22 @@ impl Catalog {
         Some((self.model(id)?, llm))
     }
 
+    /// Whether the machine has the memory for a model with these parameters.
+    pub fn runs(&self, llm: &Llm, hardware: &Hardware) -> bool {
+        let budget = gib(self.budget_bytes(hardware));
+        // On unified memory the GPU can only use its share of the RAM. It has to
+        // hold everything there, and when the whole model goes to a separate card.
+        let gpu_only =
+            hardware.unified_memory || (llm.n_gpu_layers.is_some() && llm.n_cpu_moe.is_none());
+        llm.memory_gb <= budget && (!gpu_only || llm.memory_gb <= gib(vram_bytes(hardware)))
+    }
+
     /// The largest profile that matches the machine and fits its budget.
     pub fn select(&self, hardware: &Hardware) -> Selection<'_> {
-        let budget = gib(self.budget_bytes(hardware));
-        let fits = |profile: &Profile| {
-            let need = profile.llm.memory_gb;
-            // On unified memory the GPU can only use its share of the RAM.
-            let llm = &profile.llm;
-            // The GPU has to hold everything on unified memory (it only gets a share of
-            // the RAM) and when the profile offloads the whole model to a separate card.
-            let gpu_only =
-                hardware.unified_memory || (llm.n_gpu_layers.is_some() && llm.n_cpu_moe.is_none());
-            need <= budget && (!gpu_only || need <= gib(vram_bytes(hardware)))
-        };
-        let chosen = self
-            .profiles
-            .iter()
-            .rev()
-            .find(|p| p.when.iter().any(|c| c.matches(hardware)) && fits(p));
+        let chosen =
+            self.profiles.iter().rev().find(|p| {
+                p.when.iter().any(|c| c.matches(hardware)) && self.runs(&p.llm, hardware)
+            });
         // `parse` guarantees a first profile, and that every model is listed.
         let profile = chosen.unwrap_or(&self.profiles[0]);
         let model = self

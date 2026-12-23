@@ -6,6 +6,7 @@ export const models: ModelsIO = {
   overview: () => invoke("models_overview"),
   pull: (id) => invoke("models_pull", { id }),
   cancel: () => invoke("models_cancel"),
+  installRuntime: () => invoke("runtime_install"),
   use: (id) => invoke("models_use", { id }),
   bench: (id) => invoke("models_bench", { id }),
   audit: (query) => invoke("audit_list", { query }),

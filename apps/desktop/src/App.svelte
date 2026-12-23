@@ -9,6 +9,9 @@
   import { Extensions } from "../../../packages/ui/src/extensions/controller.svelte";
   import { extensions as extensionsIO } from "./extensions";
   import { files } from "./files";
+  import { Onboarding } from "../../../packages/ui/src/onboarding/controller.svelte";
+  import type { Lang } from "../../../packages/ui/src/i18n";
+  import { onboarding as onboardingIO } from "./onboarding";
   import { models as modelsIO } from "./models";
   import { terminal } from "./terminal";
   import { indicator, type ServerStatus } from "./server";
@@ -20,6 +23,15 @@
   const agent = new Agent(agentIO);
   const models = new Models(modelsIO);
   const extensions = new Extensions(extensionsIO);
+  const onboarding = new Onboarding(onboardingIO, models);
+  void onboarding.start();
+
+  function setLanguage(lang: Lang) {
+    void onboardingIO.setLanguage(lang).then(
+      () => (server = { ...server, lang }),
+      () => {},
+    );
+  }
   const ready = $derived(server.state === "ready" || server.state === "loading");
 
   $effect(() => {
@@ -83,7 +95,7 @@
 
 <svelte:window onkeydown={keydown} oncontextmenu={contextmenu} onbeforeunload={beforeunload} />
 
-<Home live lang={server.lang} {editor} {terminal} {agent} {ready} {models} {extensions} model={server.model} context={server.context}>
+<Home live lang={server.lang} {editor} {terminal} {agent} {ready} {models} {extensions} {onboarding} onlanguage={setLanguage} model={server.model} context={server.context}>
   {#snippet status()}
     <span role="status" title={shown.detail}><Badge label={shown.label} tone={shown.tone} /></span>
   {/snippet}
