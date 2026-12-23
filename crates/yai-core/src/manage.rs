@@ -137,11 +137,13 @@ impl Core {
         for folder in sessions::folders(home)? {
             let path = PathBuf::from(&folder);
             // A folder since replaced by a link would lead somewhere else.
-            let same = yai_tools::canonical(&path).is_ok_and(|real| real == path);
+            // Windows: saved either with or without the `\\?\` prefix.
             let real = path.canonicalize().ok();
+            let plain = yai_tools::canonical(&path).ok();
+            let same = real.as_ref() == Some(&path) || plain.as_ref() == Some(&path);
             let hidden = skip_scratch && real.is_some_and(|real| scratch(&real));
             if same && path.is_dir() && !hidden {
-                found.push(path);
+                found.extend(plain);
                 if found.len() == RECENT {
                     break;
                 }
