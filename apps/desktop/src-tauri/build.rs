@@ -53,6 +53,9 @@ fn main() {
         "workspace_select",
         "workspace_clear",
         "markdown_blocks",
+        "attach_pick",
+        "attach_remove",
+        "session_activity",
     ]);
     if let Err(error) = tauri_build::try_build(tauri_build::Attributes::new().app_manifest(app)) {
         println!("cargo::error={error:#}");

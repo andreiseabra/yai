@@ -149,15 +149,17 @@
       description={asked.what === "download"
         ? fill(t.downloadText, { size: size(asked.model.download_bytes), repo: asked.model.repo ?? "", license: asked.model.license })
         : t.calibrateText}>
-      <Button
-        variant="primary"
-        onclick={() => {
-          open = false;
-          void (asked!.what === "download" ? models.pull(asked!.model.id) : models.bench(asked!.model.id));
-        }}
-      >
-        {asked.what === "download" ? t.download : t.calibrate}
-      </Button>
+      {#snippet actions()}
+        <Button
+          variant="primary"
+          onclick={() => {
+            open = false;
+            void (asked!.what === "download" ? models.pull(asked!.model.id) : models.bench(asked!.model.id));
+          }}
+        >
+          {asked!.what === "download" ? t.download : t.calibrate}
+        </Button>
+      {/snippet}
     </Dialog>
   {/if}
 {/if}

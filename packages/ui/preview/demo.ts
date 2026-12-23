@@ -1,5 +1,6 @@
 /** The app over made-up sessions, folders, models and answers: `?demo`. Nothing is asked of
  * any server; the Markdown tree is fixed, since parsing it is the Rust side's work. */
+import { createRawSnippet } from "svelte";
 import { Agent, type AgentIO } from "../src/agent/controller.svelte";
 import { Editor, type EditorIO } from "../src/editor/controller.svelte";
 import type { Block } from "../src/markdown";
@@ -53,7 +54,33 @@ function sampleAgent(): Agent {
     ],
     watch: async (_, events) => void (on = events),
     // The first message is left thinking; any with "responda" is answered.
+    attach: async () => ({
+      files: [
+        { id: "f1", name: "notas.md", size: 2150 },
+        { id: "f2", name: "relatorio-trimestral.csv", size: 48_300 },
+      ],
+      rejected: [{ name: "foto.png", reason: "binary" }],
+    }),
+    detach: nothing,
+    activity: async (id) => {
+      const workspace = id === null ? "/sample/teste2" : (sessions.find((one) => one.id === id)?.workspace ?? "");
+      return {
+        folder: workspace ? { name: workspace.split("/").at(-1)!, path: workspace } : null,
+        branch: workspace ? "main" : null,
+        instructions: workspace ? ["CLAUDE.md"] : [],
+        memory: workspace ? [".yai/memory/MEMORY.md"] : [],
+        connectors: [
+          { name: "figma", state: "connected" },
+          { name: "banco", state: "waiting" },
+        ],
+        outputs: workspace ? ["docs/resumo.md", "src/main.rs"] : [],
+      };
+    },
     send: async (_, message) => {
+      if (message.includes("tarefas")) {
+        const items = [{ content: "Ler os arquivos", status: "completed" }, { content: "Escrever o resumo", status: "in_progress" }];
+        on({ type: "tool_call", call: { id: "t", name: "todo_write", arguments: { items } } } as AgentEvent);
+      }
       if (message.includes("responda")) on({ type: "result", text: "## Principais fatos", truncated: false, usage: {} } as AgentEvent);
     },
     interrupt: async () => on({ type: "interrupted" }),
@@ -131,6 +158,9 @@ function demoModels(): Models {
 export function demo() {
   return {
     live: true,
+    status: createRawSnippet(() => ({
+      render: () => '<span class="status-dot" role="status" title="Servidor pronto"><span class="status-mark status-success"></span><span class="sr-only">Servidor pronto</span></span>',
+    })),
     ready: true,
     model: "Tucano",
     context: 16384,

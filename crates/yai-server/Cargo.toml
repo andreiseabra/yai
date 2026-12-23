@@ -37,6 +37,9 @@ yai-protocol = { version = "0.1.0", path = "../yai-protocol" }
 yai-runtime = { version = "0.1.0", path = "../yai-runtime" }
 yai-tools = { version = "0.1.0", path = "../yai-tools" }
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 sysinfo = "0.40.5"
 tokio = { version = "1.55.0", features = ["macros", "rt-multi-thread", "io-util", "time"] }

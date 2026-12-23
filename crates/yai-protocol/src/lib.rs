@@ -203,6 +203,11 @@ pub struct Message {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub tool_call_id: Option<ToolCallId>,
+    /// Names of the files the user attached. Only in a conversation's history,
+    /// where `content` is what was typed, without them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>", optional)]
+    pub attachments: Vec<String>,
 }
 
 /// A tool as advertised to the model.

@@ -64,6 +64,7 @@ fn messages() {
             content: "olá".into(),
             tool_calls: vec![],
             tool_call_id: None,
+            attachments: Vec::new(),
         },
         json!({"role": "user", "content": "olá"}),
     );
@@ -73,6 +74,7 @@ fn messages() {
             content: String::new(),
             tool_calls: vec![call()],
             tool_call_id: None,
+            attachments: Vec::new(),
         },
         json!({"role": "assistant", "content": "", "tool_calls": [
             {"id": "c1", "name": "read_file", "arguments": {"path": "src/main.rs"}}]}),

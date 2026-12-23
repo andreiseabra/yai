@@ -18,6 +18,7 @@ use yai_protocol::*;
 use yai_server::app::{
     ServerStatus, State, of_health, own_page, refusal, suggestion_settings, words,
 };
+use yai_server::attach::Attachments;
 use yai_server::client::{Remote, TerminalMessage};
 use yai_server::feed::{Feed, Latest};
 use yai_server::host::{Hosted, default_home, server_beside};
@@ -45,6 +46,8 @@ struct Server {
     folders: std::sync::Mutex<HashMap<u32, String>>,
     /// The folder open last, to mark it among the recent ones.
     current: std::sync::Mutex<Option<u32>>,
+    /// The files picked to go with the next message.
+    attachments: std::sync::Arc<Attachments>,
 }
 
 #[tauri::command]
@@ -151,6 +154,56 @@ async fn open_folder(
     let opened: FsOpened = files(&server, "open", &request).await?;
     server.opened(opened.workspace, request.path);
     Ok(Some(opened))
+}
+
+/// The files are chosen here, in the system's dialog, and read here: the
+/// webview gets an id, a name and a size for each.
+#[tauri::command]
+async fn attach_pick(
+    window: tauri::Window,
+    server: tauri::State<'_, Server>,
+) -> Result<AttachPicked, ApiError> {
+    let picked = rfd::AsyncFileDialog::new()
+        .set_title(words(server.language()).attach)
+        .set_parent(&window)
+        .pick_files()
+        .await;
+    let Some(picked) = picked else {
+        return Ok(AttachPicked::default());
+    };
+    let paths: Vec<PathBuf> = picked.iter().map(|file| file.path().to_owned()).collect();
+    // Without a server the smallest window is assumed.
+    let window = match remote(&server).await {
+        Ok(remote) => remote.health().await.ok().and_then(|health| health.model),
+        Err(_) => None,
+    };
+    let window = window.map(|model| model.context);
+    let store = server.attachments.clone();
+    tauri::async_runtime::spawn_blocking(move || store.add(&paths, window))
+        .await
+        .map_err(unwritten)
+}
+
+#[tauri::command]
+fn attach_remove(server: tauri::State<'_, Server>, id: String) {
+    server.attachments.remove(&id);
+}
+
+/// For the activity panel: of the session, or else of the folder selected.
+#[tauri::command]
+async fn session_activity(
+    server: tauri::State<'_, Server>,
+    session: Option<String>,
+) -> Result<SessionActivity, ApiError> {
+    let current = *server
+        .current
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    let asked = ActivityRequest {
+        workspace: current.filter(|_| session.is_none()),
+        session,
+    };
+    remote(&server).await?.activity(&asked).await
 }
 
 /// Folders sessions worked in, to open one again without the dialog.
@@ -374,15 +427,25 @@ async fn agent_send(
     server: tauri::State<'_, Server>,
     session: String,
     text: String,
+    attachments: Option<Vec<String>>,
 ) -> Result<(), ApiError> {
     // The turn comes first.
     server.guess.cancel();
-    let input = UserInput { text };
+    let ids = attachments.unwrap_or_default();
+    let body = SendRequest {
+        text,
+        attachments: server.attachments.get(&ids)?,
+    };
     remote(&server)
         .await?
-        .send(SessionId(session), input)
+        .send_attached(SessionId(session), body)
         .await
-        .map_err(refusal)
+        .map_err(refusal)?;
+    // Gone once sent; a refused message keeps them for another try.
+    for id in &ids {
+        server.attachments.remove(id);
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -831,6 +894,7 @@ pub fn run() -> tauri::Result<()> {
             guess: Latest::default(),
             folders: std::sync::Mutex::default(),
             current: std::sync::Mutex::default(),
+            attachments: std::sync::Arc::default(),
         })
         // A page loaded again has lost its terminals.
         .on_page_load(|webview, payload| {
@@ -839,6 +903,7 @@ pub fn run() -> tauri::Result<()> {
                 server.terminals.close_all();
                 server.feed.close();
                 server.guess.cancel();
+                server.attachments.clear();
             }
         })
         .on_window_event(ask_before_closing)
@@ -895,6 +960,9 @@ pub fn run() -> tauri::Result<()> {
             workspace_select,
             workspace_clear,
             markdown_blocks,
+            attach_pick,
+            attach_remove,
+            session_activity,
         ])
         .setup(move |app| {
             #[cfg(target_os = "macos")]

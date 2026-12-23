@@ -137,6 +137,8 @@ fn error_of(refusal: ApiError) -> CoreError {
         "no_such_question" => CoreError::NoSuchQuestion,
         "invalid_answer" => CoreError::InvalidAnswer(message),
         "full_access_disabled" => CoreError::FullAccessDisabled,
+        "model_loading" => CoreError::ModelLoading,
+        "attachments_too_large" => CoreError::Attachments(message),
         "invalid_rule" => CoreError::Rule(message),
         "project" => CoreError::Project(message),
         "turn" => CoreError::Turn(message),
@@ -341,6 +343,19 @@ impl Remote {
     pub async fn open_recent(&self, id: &str) -> Result<RecentOpened, ApiError> {
         let body = RecentRef { id: id.into() };
         self.request(Method::POST, "/api/workspaces/open".into(), &body)
+            .await
+    }
+
+    /// What a session, or a folder open through [`Self::fs`], is working with.
+    pub async fn activity(&self, asked: &ActivityRequest) -> Result<SessionActivity, ApiError> {
+        self.request(Method::POST, "/api/activity".into(), asked)
+            .await
+    }
+
+    /// `send`, with files the user attached.
+    pub async fn send_attached(&self, id: SessionId, body: SendRequest) -> Result<(), CoreError> {
+        self.subscribed(&id).await;
+        self.tell(Method::POST, Self::path(&id, "messages"), &body)
             .await
     }
 

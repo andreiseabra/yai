@@ -1,7 +1,7 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
   import Home from "../../../packages/ui/preview/Home.svelte";
-  import Badge from "../../../packages/ui/src/components/Badge.svelte";
+  import StatusDot from "../../../packages/ui/src/components/StatusDot.svelte";
   import { Editor } from "../../../packages/ui/src/editor/controller.svelte";
   import { Agent } from "../../../packages/ui/src/agent/controller.svelte";
   import { agent as agentIO, markdown } from "./agent";
@@ -100,6 +100,6 @@
 
 <Home live lang={server.lang} {editor} {terminal} {agent} {ready} {models} {extensions} {onboarding} onlanguage={setLanguage} {markdown} model={server.model} context={server.context}>
   {#snippet status()}
-    <span role="status" title={shown.detail}><Badge label={shown.label} tone={shown.tone} /></span>
+    <StatusDot label={shown.label} tone={shown.tone} detail={shown.detail} />
   {/snippet}
 </Home>

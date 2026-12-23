@@ -1,5 +1,6 @@
 //! Core library: sessions, agent wiring and permissions.
 
+mod activity;
 mod agent;
 pub mod audit;
 mod client;
@@ -57,6 +58,15 @@ pub enum CoreError {
     UnknownSession,
     #[error("the session is still answering")]
     Busy,
+    #[error(
+        "the attached files do not fit in the model's context (about {needed} tokens, room for {room}): attach fewer or smaller files"
+    )]
+    TooLarge { needed: usize, room: usize },
+    /// The same, as a server said it.
+    #[error("{0}")]
+    Attachments(String),
+    #[error("the model is not loaded yet: send the files again once it is")]
+    ModelLoading,
     #[error("there is no approval waiting with this id")]
     NoSuchApproval,
     #[error("there is no question waiting with this id")]
@@ -302,6 +312,7 @@ fn message(role: Role, content: String) -> Message {
         content,
         tool_calls: Vec::new(),
         tool_call_id: None,
+        attachments: Vec::new(),
     }
 }
 
@@ -719,6 +730,7 @@ impl Core {
         if session.turn.is_some() {
             return Err(CoreError::Busy);
         }
+        self.fits(session, &input.text, attachments)?;
         // Moving on leaves a question from before without an answer.
         session.cancel_question();
         session.answer_pending_calls("the user did not answer and sent a new message instead");
@@ -737,6 +749,48 @@ impl Core {
             session.save();
         }
         self.spawn_turn(session, id);
+        Ok(())
+    }
+
+    /// Refuses attached files the window has no room for, before anything
+    /// changes. Older messages can be summarised; this one goes whole.
+    fn fits(
+        &self,
+        session: &Session,
+        text: &str,
+        attachments: &[Attachment],
+    ) -> Result<(), CoreError> {
+        let block = input::uploaded(session, text, attachments);
+        let window = self
+            .inner
+            .backend
+            .capabilities()
+            .context
+            .or_else(|| self.inner.model().map(|model| model.context))
+            .unwrap_or_default() as usize;
+        if block.is_empty() {
+            return Ok(());
+        }
+        if window == 0 {
+            // A local model not loaded yet: nothing to measure against. Any
+            // other backend that says no window is left to refuse by itself.
+            return match self.inner.switch {
+                Some(_) => Err(CoreError::ModelLoading),
+                None => Ok(()),
+            };
+        }
+        let system = match (session.history.first(), &session.project) {
+            (Some(first), _) if first.role == Role::System => first.content.len(),
+            (None, Some(project)) => project.system_prompt(text).len(),
+            _ => 0,
+        };
+        // Three bytes to a token, to err on the safe side, and a quarter of
+        // the window left for the tools and the answer.
+        let needed = (system + text.len() + block.len()) / 3;
+        let room = window / 4 * 3;
+        if needed > room {
+            return Err(CoreError::TooLarge { needed, room });
+        }
         Ok(())
     }
 

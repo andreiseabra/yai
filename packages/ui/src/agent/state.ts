@@ -6,7 +6,8 @@ import type { AgentEvent, ApprovalRequest, Message, QuestionRequest, ToolCall, T
 export const LIMITS = { items: 500, text: 200_000, output: 20_000, todos: 100 };
 
 export type Item = { id: number } & (
-  | { kind: "user" | "agent" | "reasoning"; text: string }
+  /** `files`: the names of what was attached to the message. */
+  | { kind: "user" | "agent" | "reasoning"; text: string; files?: string[] }
   /** `past`: it ran, or stopped, without an outcome to show. */
   | { kind: "tool"; call: ToolCall; result?: ToolResult; denied?: boolean; past?: boolean }
   /** A question of the agent and what was said to it; null was skipped. */
@@ -206,7 +207,11 @@ export function fromHistory(history: Message[]): Chat {
   const chat = emptyChat();
   for (const message of history) {
     if (message.role === "system") push(chat, { kind: "notice", notice: "compacted" });
-    else if (message.role === "user") push(chat, { kind: "user", text: message.content });
+    else if (message.role === "user") {
+      // The names of what was attached; `content` is only what was typed.
+      const files = (message as Message & { attachments?: string[] }).attachments?.map(visible);
+      push(chat, { kind: "user", text: message.content, ...(files?.length && { files }) });
+    }
     else if (message.role === "assistant") {
       if (message.content) push(chat, { kind: "agent", text: message.content });
       for (const call of message.tool_calls ?? []) called(chat, call, true);

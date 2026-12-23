@@ -11,7 +11,13 @@
     children,
     focusClose = false,
     wide = false,
+    actions,
+    closable = true,
   }: {
+    /** Stand beside the close button, on one row. */
+    actions?: Snippet;
+    /** False when what is inside closes it by itself. */
+    closable?: boolean;
     /** Absent when the dialog is opened by the program. */
     trigger?: string;
     title: string;
@@ -36,13 +42,20 @@
   {#if trigger}<Dialog.Trigger class="button button-secondary">{trigger}</Dialog.Trigger>{/if}
   <Dialog.Portal>
     <Dialog.Overlay class="overlay" />
-    <Dialog.Content class={wide ? "dialog dialog-wide" : "dialog"} onOpenAutoFocus={focus}>
+    <Dialog.Content class={["dialog", wide && "dialog-wide", !closable && "dialog-framed"].filter(Boolean).join(" ")} onOpenAutoFocus={focus}>
       <Dialog.Title class="dialog-title">{title}</Dialog.Title>
       {#if description}
         <Dialog.Description class="muted">{description}</Dialog.Description>
       {/if}
       {@render children?.()}
-      <Dialog.Close class="button button-secondary dialog-close" bind:ref={closer}>{close}</Dialog.Close>
+      {#if actions}
+        <div class="dialog-actions">
+          <Dialog.Close class="button button-secondary" bind:ref={closer}>{close}</Dialog.Close>
+          {@render actions()}
+        </div>
+      {:else if closable}
+        <Dialog.Close class="button button-secondary dialog-close" bind:ref={closer}>{close}</Dialog.Close>
+      {/if}
     </Dialog.Content>
   </Dialog.Portal>
 </Dialog.Root>

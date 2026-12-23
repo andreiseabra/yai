@@ -4,6 +4,7 @@
   import type { Extensions } from "../extensions/controller.svelte";
   import type { Models } from "../models/controller.svelte";
   import Button from "./Button.svelte";
+  import IconButton from "./IconButton.svelte";
   import AuditList from "./AuditList.svelte";
   import ExtensionList from "./ExtensionList.svelte";
   import ModelList from "./ModelList.svelte";
@@ -18,7 +19,10 @@
     folder,
     tab = $bindable("models"),
     onguide,
+    onclose,
   }: {
+    /** Puts the close button at the end of the tabs' line. */
+    onclose?: () => void;
     models: Models;
     extensions?: Extensions;
     lang?: Lang;
@@ -51,7 +55,7 @@
   });
 </script>
 
-<div class="settings">
+<div class="settings settings-screen">
   {#if problem}<p class="notice-error" role="alert">{problem}</p>{/if}
   <Tabs
     label={t.settings}
@@ -78,9 +82,12 @@
       {:else if value === tab && extending && extensions}
         <ExtensionList ext={extensions} section={extending} {lang} {workspace} {folder} />
       {/if}
+      {#if value === tab && onguide}
+        <div class="row"><Button variant="ghost" onclick={onguide}>{t.openGuide}</Button></div>
+      {/if}
+    {/snippet}
+    {#snippet end()}
+      {#if onclose}<IconButton label={t.close} icon="x" onclick={onclose} />{/if}
     {/snippet}
   </Tabs>
-  {#if onguide}
-    <div class="row"><Button variant="ghost" onclick={onguide}>{t.openGuide}</Button></div>
-  {/if}
 </div>

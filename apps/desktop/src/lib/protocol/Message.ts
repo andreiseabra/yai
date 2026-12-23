@@ -11,4 +11,9 @@ tool_calls?: Array<ToolCall>,
 /**
  * The call a tool message answers.
  */
-tool_call_id?: ToolCallId, };
+tool_call_id?: ToolCallId, 
+/**
+ * Names of the files the user attached. Only in a conversation's history,
+ * where `content` is what was typed, without them.
+ */
+attachments?: Array<string>, };

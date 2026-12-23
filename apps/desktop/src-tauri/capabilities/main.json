@@ -1,6 +1,6 @@
 {
   "identifier": "main",
-  "description": "The main window may ask how the server is and use the files of a folder the user picked in a native dialog. It cannot name a folder to open. It may also type into a shell of the user in such a folder: what runs in the webview is the app's own code only (CSP, no other page). It may drive the agent: sessions in a folder picked that way or in none, without permission rules of its own, and have the next prompt guessed (or give up on it). It may manage models, always by id (never a path or an address): download a catalogued one, cancel, switch, calibrate. It may read the audit log and undo one of its actions. It may list skills, agents, MCP servers and hooks (never the values of their keys), review a skill picked in a native dialog and install exactly that, remove one of the user's skills or servers, and accept a hook or server of an open folder exactly as shown. For the first-run guide it may download the pinned, hash-checked llama-server, read and record that the guide is over, and set the interface language (pt-BR or en). It may rename, pin, fork, archive and delete saved sessions, open again (by id, never by path) a folder sessions worked in, and have markdown parsed into blocks.",
+  "description": "The main window may ask how the server is and use the files of a folder the user picked in a native dialog. It cannot name a folder to open. It may also type into a shell of the user in such a folder: what runs in the webview is the app's own code only (CSP, no other page). It may drive the agent: sessions in a folder picked that way or in none, without permission rules of its own, and have the next prompt guessed (or give up on it). It may manage models, always by id (never a path or an address): download a catalogued one, cancel, switch, calibrate. It may read the audit log and undo one of its actions. It may list skills, agents, MCP servers and hooks (never the values of their keys), review a skill picked in a native dialog and install exactly that, remove one of the user's skills or servers, and accept a hook or server of an open folder exactly as shown. For the first-run guide it may download the pinned, hash-checked llama-server, read and record that the guide is over, and set the interface language (pt-BR or en). It may rename, pin, fork, archive and delete saved sessions, open again (by id, never by path) a folder sessions worked in, and have markdown parsed into blocks. It may have the user attach files picked in a native dialog (it gets an id, name and size, never a path or the text), drop one, and ask what a session or the selected folder is working with (folder, branch, names of notes, servers and written files).",
   "windows": ["main"],
   "permissions": [
     "allow-server-status",
@@ -54,6 +54,9 @@
     "allow-recent-workspaces",
     "allow-workspace-select",
     "allow-workspace-clear",
-    "allow-markdown-blocks"
+    "allow-markdown-blocks",
+    "allow-attach-pick",
+    "allow-attach-remove",
+    "allow-session-activity"
   ]
 }

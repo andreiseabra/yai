@@ -58,6 +58,8 @@ pub fn refusal(error: CoreError) -> ApiError {
         CoreError::NoSuchApproval => "no_such_approval",
         CoreError::NoSuchQuestion => "no_such_question",
         CoreError::FullAccessDisabled => "full_access_disabled",
+        CoreError::ModelLoading => "model_loading",
+        CoreError::TooLarge { .. } | CoreError::Attachments(_) => "attachments_too_large",
         _ => "failed",
     };
     ApiError {
@@ -81,6 +83,7 @@ pub fn of_health(health: Health) -> (State, Option<String>) {
 pub struct Words {
     pub open_folder: &'static str,
     pub choose_skill: &'static str,
+    pub attach: &'static str,
     pub unsaved: &'static str,
     pub discard: &'static str,
     pub cancel: &'static str,
@@ -92,6 +95,7 @@ pub fn words(language: Language) -> Words {
         Language::PtBr => Words {
             open_folder: "Abrir pasta",
             choose_skill: "Escolher a skill para revisar",
+            attach: "Anexar arquivos",
             unsaved: "Há alterações não salvas no editor. Sair e descartá-las?",
             discard: "Descartar e sair",
             cancel: "Cancelar",
@@ -100,6 +104,7 @@ pub fn words(language: Language) -> Words {
         Language::En => Words {
             open_folder: "Open folder",
             choose_skill: "Choose the skill to review",
+            attach: "Attach files",
             unsaved: "The editor has unsaved changes. Quit and discard them?",
             discard: "Discard and quit",
             cancel: "Cancel",

@@ -10,7 +10,12 @@ export type AgentIO = {
   resume(session: string, mode: PermissionMode): Promise<Message[]>;
   /** From now on `on` gets the session's events; the session watched before is left. */
   watch(session: string, on: (event: AgentEvent) => void): Promise<void>;
-  send(session: string, text: string): Promise<void>;
+  send(session: string, text: string, attachments: string[]): Promise<void>;
+  /** The system's file dialog: what was taken, and what was refused and why. */
+  attach(): Promise<Picked>;
+  detach(id: string): Promise<unknown>;
+  /** What surrounds a session; null before one starts. */
+  activity(session: string | null): Promise<Activity>;
   interrupt(session: string): Promise<void>;
   approve(session: string, request: string, decision: Decision): Promise<void>;
   answer(session: string, question: string, answers: Record<string, Answer>): Promise<void>;
@@ -26,6 +31,19 @@ export type AgentIO = {
   archive(session: string): Promise<unknown>;
   /** A copy of the session, ready to be opened. */
   fork(session: string): Promise<Session>;
+};
+
+export type Attached = { id: string; name: string; size: number };
+export type Rejected = { name: string; reason: "binary" | "too_large" | "unreadable" | "too_many" };
+export type Picked = { files: Attached[]; rejected: Rejected[] };
+
+export type Activity = {
+  folder: { name: string; path: string } | null;
+  branch: string | null;
+  instructions: string[];
+  memory: string[];
+  connectors: { name: string; state: string }[];
+  outputs: string[];
 };
 
 export type Guess = { suggestion: string | null; tab_enter: boolean };
@@ -46,6 +64,17 @@ export class Agent {
   /** The guess of the next prompt: ghost text, never sent by itself. */
   suggestion = $state("");
   tabEnter = $state(false);
+  /** Files that go with the next message. */
+  attachments = $state.raw<Attached[]>([]);
+  rejected = $state.raw<Rejected[]>([]);
+  #picking = false;
+  /** Counts the times the pending files were let go: a dialog asked before is stale. */
+  #dropped = 0;
+  /** The folder last told; null before the first. */
+  #workspace: number | null = null;
+  #told = false;
+  activity = $state.raw<Activity>();
+  #looked = 0;
   /** Counts the guesses asked for and given up. */
   #guess = 0;
   #guessing = false;
@@ -63,6 +92,61 @@ export class Agent {
   #asked = 0;
 
   constructor(private io: AgentIO) {}
+
+  async attach(): Promise<void> {
+    // One dialog at a time.
+    if (this.#picking) return;
+    this.#picking = true;
+    const asked = this.#dropped;
+    try {
+      const { files, rejected } = await this.io.attach();
+      if (asked !== this.#dropped) return this.#release(files);
+      this.attachments = [...this.attachments, ...files];
+      this.rejected = rejected;
+    } catch (error) {
+      this.#fail(error);
+    } finally {
+      this.#picking = false;
+    }
+  }
+
+  async detach(id: string): Promise<void> {
+    this.attachments = this.attachments.filter((file) => file.id !== id);
+    this.rejected = [];
+    await this.io.detach(id).catch(() => {});
+  }
+
+  /** Tells the other side to forget files that will not be sent. */
+  #release(files: Attached[]): void {
+    for (const file of files) void this.io.detach(file.id).catch(() => {});
+  }
+
+  /** What was picked belongs to what was on screen. */
+  #drop(): void {
+    this.#dropped++;
+    this.#release(this.attachments);
+    this.attachments = [];
+    this.rejected = [];
+  }
+
+  /** The folder chosen for a new session; another one lets the pending files go. */
+  inFolder(workspace: number | undefined): void {
+    const next = workspace ?? null;
+    if (this.#told && next !== this.#workspace) this.#drop();
+    this.#told = true;
+    this.#workspace = next;
+  }
+
+  /** Only the answer to the latest asking is kept. */
+  async loadActivity(): Promise<void> {
+    const asked = ++this.#looked;
+    try {
+      const activity = await this.io.activity(this.current ?? null);
+      if (asked === this.#looked) this.activity = activity;
+    } catch {
+      if (asked === this.#looked) this.activity = undefined;
+    }
+  }
 
   get draft(): string {
     return this.#draft;
@@ -155,8 +239,10 @@ export class Agent {
   #show(chat: Chat): void {
     this.#shown++;
     this.dismiss();
+    this.#drop();
     this.chat = chat;
     this.window = 0;
+    this.activity = undefined;
     // A permissive mode does not follow to another conversation.
     this.mode = this.#accepted = "manual";
   }
@@ -192,7 +278,11 @@ export class Agent {
       return;
     }
     this.draft = "";
+    const files = this.attachments;
+    this.attachments = [];
+    this.rejected = [];
     this.chat.busy = true;
+    const dropped = this.#dropped;
     try {
       let session = this.current;
       if (session === undefined) {
@@ -207,14 +297,17 @@ export class Agent {
         await this.#watch(session);
         await this.#changes;
       }
-      push(this.chat, { kind: "user", text });
-      await this.io.send(session, text);
+      push(this.chat, { kind: "user", text, ...(files.length && { files: files.map((file) => visible(file.name)) }) });
+      await this.io.send(session, text, files.map((file) => file.id));
       void this.refresh();
     } catch (error) {
       this.chat.busy = false;
       const last = this.chat.items.at(-1);
       if (last?.kind === "user" && last.text === text) this.chat.items.pop();
       this.draft = text;
+      // Forgotten over there, or picked for what is no longer on screen: they do not come back.
+      if ((error as ApiError | undefined)?.code === "unknown_attachment" || dropped !== this.#dropped) this.#release(files);
+      else this.attachments = [...files, ...this.attachments];
       this.#fail(error);
     } finally {
       this.opening = false;

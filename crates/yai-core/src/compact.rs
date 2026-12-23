@@ -47,7 +47,12 @@ fn measure(history: &[Message]) -> ContextUse {
 
 /// Without the repository map: it was about the first request.
 fn without_map(text: &str) -> &str {
-    text.split("\n\n<repo_map>").next().unwrap_or(text)
+    // An attached file may say anything: the map comes after them all.
+    let files = crate::history::after_uploads(text);
+    match text[files..].find("\n\n<repo_map>") {
+        Some(at) => &text[..files + at],
+        None => text,
+    }
 }
 
 /// The conversation as a record, long results cut and the middle left out

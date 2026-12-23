@@ -448,3 +448,107 @@ pub struct RecentOpened {
     pub name: String,
     pub path: String,
 }
+
+/// A file the user attached: its name and its text. Between the app and its
+/// server only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct AttachedText {
+    pub name: String,
+    pub body: String,
+}
+
+/// The body of a message: what was typed and what goes attached to it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SendRequest {
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<AttachedText>>", optional)]
+    pub attachments: Vec<AttachedText>,
+}
+
+/// A picked file, held by the app until it is sent. Named by `id` alone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AttachedFile {
+    pub id: String,
+    pub name: String,
+    #[ts(type = "number")]
+    pub size: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum RejectReason {
+    Binary,
+    TooLarge,
+    Unreadable,
+    TooMany,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct RejectedFile {
+    pub name: String,
+    pub reason: RejectReason,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AttachPicked {
+    pub files: Vec<AttachedFile>,
+    pub rejected: Vec<RejectedFile>,
+}
+
+/// What the activity panel asks about: a session, or else a folder open in
+/// the editor.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct ActivityRequest {
+    pub session: Option<String>,
+    pub workspace: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ActivityFolder {
+    pub name: String,
+    pub path: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ConnectorState {
+    Connected,
+    /// Configured; no connection was tried yet.
+    Configured,
+    /// The folder's, not accepted by the user: it does not run.
+    Waiting,
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Connector {
+    pub name: String,
+    pub state: ConnectorState,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SessionActivity {
+    pub folder: Option<ActivityFolder>,
+    pub branch: Option<String>,
+    /// Instruction files that are in the session's prompt.
+    pub instructions: Vec<String>,
+    /// Memory files that are in the session's prompt.
+    pub memory: Vec<String>,
+    pub connectors: Vec<Connector>,
+    /// Files the session's tools wrote, the latest first.
+    pub outputs: Vec<String>,
+}

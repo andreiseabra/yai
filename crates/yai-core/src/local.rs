@@ -678,4 +678,42 @@ mod loading_tests {
         let stopped = tokio::time::timeout(Duration::from_secs(5), ended).await;
         assert!(stopped.expect("in time"));
     }
+
+    /// Loads only once told to, and then fails.
+    struct Held(std::sync::Mutex<std::sync::mpsc::Receiver<()>>);
+
+    impl Loader for Held {
+        fn load(&self, _: Option<&str>) -> Result<Loaded, CoreError> {
+            let _ = self.0.lock().expect("lock").recv();
+            Err(CoreError::NoServer)
+        }
+
+        fn calibrate(&self, _: &str) -> Result<Calibration, CoreError> {
+            Err(CoreError::NoServer)
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn files_wait_for_a_window_to_be_measured_against() {
+        let (release, held) = std::sync::mpsc::channel();
+        let loader = Arc::new(Held(std::sync::Mutex::new(held)));
+        let home = std::env::temp_dir().join(format!("yai-held-{}", std::process::id()));
+        let core = Core::switchable(loader, home, None, |error| error.to_string());
+        let opts: SessionOpts =
+            serde_json::from_value(serde_json::json!({"workspace": "", "mode": "manual",
+                "language": "pt-BR", "on_question": "skip", "allow": [], "deny": []}))
+            .expect("opts");
+        let id = InProcess(core.clone())
+            .start_session(opts)
+            .await
+            .expect("session");
+        let file = crate::Attachment::Upload {
+            name: "a".into(),
+            body: "b".into(),
+        };
+        let input = UserInput { text: "oi".into() };
+        let refused = core.send_attached(id, input, &[file]);
+        assert!(matches!(refused, Err(CoreError::ModelLoading)));
+        drop(release);
+    }
 }

@@ -49,6 +49,32 @@ fn text_of(path: &Path, most: usize) -> Option<String> {
     (!kept.is_empty()).then_some(kept)
 }
 
+/// The files of notes a system prompt carries, by the headings [`section`]
+/// writes: instructions for agents, and memory.
+pub(crate) fn loaded(prompt: &str) -> (Vec<String>, Vec<String>) {
+    let (mut instructions, mut memory) = (Vec::new(), Vec::new());
+    for line in prompt.lines() {
+        if line == "Notas do usuário:" || line == "The user's notes:" {
+            memory.push("~/.yai/YAI.md".to_owned());
+        }
+        for name in PROJECT {
+            let heads = [
+                format!("Notas do projeto em {name} ("),
+                format!("The project's notes in {name} ("),
+            ];
+            if heads.iter().any(|head| line.starts_with(head)) {
+                match name {
+                    "YAI.md" => memory.push(name.to_owned()),
+                    _ => instructions.push(name.to_owned()),
+                }
+            }
+        }
+    }
+    instructions.dedup();
+    memory.dedup();
+    (instructions, memory)
+}
+
 /// The section of the instructions; `allowed` says which of the project's files
 /// the rules let be read.
 pub(crate) fn section(

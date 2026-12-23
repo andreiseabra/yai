@@ -3,6 +3,7 @@
 <script lang="ts">
   import { explained, type Item } from "../agent/state";
   import { type Lang, messages } from "../i18n";
+  import Icon from "./Icon.svelte";
   import ChatMessage from "./ChatMessage.svelte";
   import type { ParseMarkdown } from "../markdown";
   import Markdown from "./Markdown.svelte";
@@ -35,6 +36,9 @@
       unknown_session: t.errorSessionGone,
       unavailable: t.errorUnavailable,
       unknown_workspace: t.errorWorkspace,
+      unknown_attachment: t.errorAttachmentUnknown,
+      attachments_too_large: t.errorAttachmentsTooLarge,
+      model_loading: t.errorModelLoading,
     };
     return known[item.code ?? ""] ?? item.text ?? t.errorOther;
   }
@@ -64,7 +68,9 @@
     {#if hidden}<p class="muted">{t.historyHidden}</p>{/if}
     {#each items as item (item.id)}
       {#if item.kind === "user"}
-        <ChatMessage from="user" {lang}>{item.text}</ChatMessage>
+        <ChatMessage from="user" {lang}>{item.text}{#if item.files}<ul class="chips" aria-label={t.attachments}>
+              {#each item.files as file, at (at)}<li class="chip"><Icon name="file" size="sm" /><span>{file}</span></li>{/each}
+            </ul>{/if}</ChatMessage>
       {:else if item.kind === "agent"}
         <ChatMessage from="agent" {lang}><Markdown text={item.text} parse={markdown} /></ChatMessage>
       {:else if item.kind === "reasoning"}

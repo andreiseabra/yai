@@ -18,7 +18,7 @@ use futures_util::StreamExt;
 use futures_util::stream::BoxStream;
 use sha2::{Digest, Sha256};
 use yai_core::audit::{self, AuditError, Filter};
-use yai_core::{Core, CoreClient, CoreError, InProcess, SessionError, Task};
+use yai_core::{Attachment, Core, CoreClient, CoreError, InProcess, SessionError, Task};
 use yai_protocol::*;
 use yai_runtime::profiles::Catalog;
 use yai_tools::{FileError, Folder, Terminals};
@@ -150,6 +150,7 @@ pub(crate) fn router(
         .route("/api/models/use", post(use_model))
         .route("/api/models/bench", post(bench_model))
         .route("/api/runtime/install", post(install_runtime))
+        .route("/api/activity", post(activity))
         .route("/api/audit", post(audit_list))
         .route("/api/audit/undo", post(audit_undo))
         .route("/api/terminal", get(open_terminal));
@@ -290,6 +291,12 @@ impl App {
     fn failed(&self, error: CoreError) -> Response {
         use StatusCode as S;
         let (status, code, message) = match &error {
+            CoreError::ModelLoading => (S::SERVICE_UNAVAILABLE, "model_loading", error.to_string()),
+            CoreError::TooLarge { .. } | CoreError::Attachments(_) => (
+                S::PAYLOAD_TOO_LARGE,
+                "attachments_too_large",
+                error.to_string(),
+            ),
             CoreError::UnknownSession | CoreError::Session(SessionError::Unknown) => {
                 (S::NOT_FOUND, "unknown_session", error.to_string())
             }
@@ -407,11 +414,54 @@ async fn resume(
 async fn send(
     State(app): State<Shared>,
     Path(id): Path<String>,
-    Body(input): Body<UserInput>,
+    Body(body): Body<SendRequest>,
 ) -> Response {
-    app.reply(app.client.send(SessionId(id), input).await, |()| {
-        StatusCode::ACCEPTED.into_response()
-    })
+    let id = SessionId(id);
+    let input = UserInput { text: body.text };
+    let sent = match body.attachments.is_empty() {
+        true => app.client.send(id, input).await,
+        false => {
+            let files: Vec<Attachment> = body
+                .attachments
+                .into_iter()
+                .map(|file| Attachment::Upload {
+                    name: file.name,
+                    body: file.body,
+                })
+                .collect();
+            match app.core.connect_mcp(&id).await {
+                Ok(()) => app.core.send_attached(id, input, &files),
+                Err(error) => Err(error),
+            }
+        }
+    };
+    app.reply(sent, |()| StatusCode::ACCEPTED.into_response())
+}
+
+async fn activity(State(app): State<Shared>, Body(body): Body<ActivityRequest>) -> Response {
+    let selected = match (&body.session, body.workspace) {
+        (None, Some(workspace)) => match app.folder(workspace) {
+            Some(folder) => Some(folder.root().to_owned()),
+            None => return unknown_workspace(),
+        },
+        _ => None,
+    };
+    let core = app.core.clone();
+    let session = body.session.map(SessionId);
+    // It reads files and databases.
+    let found =
+        tokio::task::spawn_blocking(move || core.activity(session.as_ref(), selected.as_deref()));
+    match found.await {
+        Ok(found) => app.reply(found, |activity| Json(activity).into_response()),
+        Err(error) => {
+            tracing::error!(%error, "activity request failed");
+            refuse(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal",
+                "the server failed; see its log",
+            )
+        }
+    }
 }
 
 /// One open event stream. The last one to go stops what nobody can see.

@@ -5,6 +5,7 @@
 //! listens on the loopback address only, and every request has to show it.
 
 pub mod app;
+pub mod attach;
 mod claim;
 pub mod client;
 mod ext;

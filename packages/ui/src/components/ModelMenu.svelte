@@ -81,7 +81,7 @@
           >
             {#snippet children({ checked })}
               {visible(model.name)}
-              {#if checked}<span class="menu-check"><Icon name="check" size="sm" /></span>{/if}
+              {#if checked}<span class="menu-check menu-mark"><Icon name="check" size="sm" /></span>{/if}
             {/snippet}
           </DropdownMenu.CheckboxItem>
         {:else}
@@ -136,6 +136,8 @@
       license: asked.license,
     })}
   >
-    <Button variant="primary" onclick={accept}>{t.download}</Button>
+    {#snippet actions()}
+      <Button variant="primary" onclick={accept}>{t.download}</Button>
+    {/snippet}
   </Dialog>
 {/if}

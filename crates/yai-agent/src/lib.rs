@@ -408,6 +408,7 @@ fn answer<H: Host>(
         content: content.clone(),
         tool_calls: Vec::new(),
         tool_call_id: Some(call.id.clone()),
+        attachments: Vec::new(),
     });
     host.emit(Event::ToolResult {
         result: ToolResult {
@@ -502,6 +503,7 @@ pub async fn run_turn<H: Host>(
                     content,
                     tool_calls: Vec::new(),
                     tool_call_id: None,
+                    attachments: Vec::new(),
                 };
                 host.push(message(Role::Assistant, text));
                 host.push(message(Role::User, format!("[hook] {why}")));
@@ -519,6 +521,7 @@ pub async fn run_turn<H: Host>(
             content: text,
             tool_calls: calls.clone(),
             tool_call_id: None,
+            attachments: Vec::new(),
         });
         for call in &calls {
             host.emit(Event::ToolCall { call: call.clone() });

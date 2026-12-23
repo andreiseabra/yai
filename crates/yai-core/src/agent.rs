@@ -165,6 +165,11 @@ impl Project {
         self
     }
 
+    /// Whether a configured MCP server is connected; `None` before any try.
+    pub(crate) fn connected(&self, server: &str) -> Option<bool> {
+        self.mcp.get().map(|mcp| mcp.connected(server))
+    }
+
     pub(crate) fn language(&self) -> Language {
         self.language
     }
@@ -734,6 +739,7 @@ async fn structured(
         content,
         tool_calls: Vec::new(),
         tool_call_id: None,
+        attachments: Vec::new(),
     };
     let mut messages = host.messages();
     messages.push(message(Role::Assistant, outcome.text));
@@ -963,6 +969,7 @@ mod subagent {
             content,
             tool_calls: Vec::new(),
             tool_call_id: None,
+            attachments: Vec::new(),
         };
         let host = SubHost {
             parent,

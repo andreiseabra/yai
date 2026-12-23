@@ -15,7 +15,10 @@ export const agent: AgentIO = {
     events.onmessage = on;
     return invoke("agent_watch", { session, events });
   },
-  send: (session, text) => invoke("agent_send", { session, text }),
+  send: (session, text, attachments) => invoke("agent_send", { session, text, attachments }),
+  attach: () => invoke("attach_pick"),
+  detach: (id) => invoke("attach_remove", { id }),
+  activity: (session) => invoke("session_activity", { session }),
   interrupt: (session) => invoke("agent_interrupt", { session }),
   approve: (session, request, decision) => invoke("agent_approve", { session, request, decision }),
   answer: (session, question, answers) => invoke("agent_answer", { session, question, answers }),

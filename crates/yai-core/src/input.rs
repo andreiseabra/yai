@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::json;
-use yai_protocol::{PastTurn, SessionId, ToolCall, ToolCallId, ToolResult};
+use yai_protocol::{Language, PastTurn, SessionId, ToolCall, ToolCallId, ToolResult};
 
 use crate::{Core, CoreError, Inner, Session, agent};
 
@@ -26,6 +26,9 @@ pub enum Attachment {
     File(String),
     /// Text the interface already has, such as an unsaved buffer.
     Text { name: String, body: String },
+    /// A file the user attached, from anywhere on the computer: its name and
+    /// text.
+    Upload { name: String, body: String },
 }
 
 /// What a file holds before a change, to show the change.
@@ -80,13 +83,34 @@ pub(crate) fn mentions(text: &str) -> Vec<&str> {
     found
 }
 
+/// The block of the attached files, empty without any.
+pub(crate) fn uploaded(session: &Session, text: &str, attachments: &[Attachment]) -> String {
+    let files: Vec<(String, &str)> = attachments
+        .iter()
+        .filter_map(|attachment| match attachment {
+            Attachment::Upload { name, body } => {
+                Some((crate::history::clean_name(name), body.as_str()))
+            }
+            _ => None,
+        })
+        .collect();
+    let fallback = match &session.project {
+        Some(project) => project.language(),
+        None => Language::PtBr,
+    };
+    let language = yai_context::detect_language(text, fallback);
+    crate::history::uploads(&files, language)
+}
+
 /// The text the model gets: what was typed, then what goes with it.
 pub(crate) fn compose(session: &mut Session, text: &str, attachments: &[Attachment]) -> String {
     let mut sent = text.to_owned();
+    // Right after what was typed, so that what is shown ends where they begin.
+    sent.push_str(&uploaded(session, text, attachments));
     if let Some(project) = &session.project {
         let linked = attachments.iter().filter_map(|a| match a {
             Attachment::File(path) => Some(path.as_str()),
-            Attachment::Text { .. } => None,
+            Attachment::Text { .. } | Attachment::Upload { .. } => None,
         });
         for path in mentions(text).into_iter().chain(linked) {
             if !project.may_attach(path) {

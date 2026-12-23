@@ -88,7 +88,8 @@ pub(crate) async fn attach(guard: &TurnGuard, project: &Arc<agent::Project>) {
     let _ = guard.inner.with(&guard.id, |session| {
         if session.is_running(guard.turn)
             && let Some(message) = session.history.get_mut(1)
-            && !message.content.contains("<repo_map>")
+            && !message.content[crate::history::after_uploads(&message.content)..]
+                .contains("<repo_map>")
             && !map.is_empty()
         {
             // Nothing in the files may close the block.

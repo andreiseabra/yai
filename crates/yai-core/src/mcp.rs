@@ -81,6 +81,10 @@ pub(crate) struct Mcp {
 }
 
 impl Mcp {
+    pub(crate) fn connected(&self, server: &str) -> bool {
+        self.clients.contains_key(server)
+    }
+
     /// Connects to all at once; one that fails is left out.
     pub(crate) async fn connect(servers: Servers) -> Self {
         let environment = &yai_tools::environment();

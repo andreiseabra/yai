@@ -19,7 +19,7 @@
   import EditorPanel from "./EditorPanel.svelte";
   import { sampleEditor } from "./sample";
 
-  import type { Snippet } from "svelte";
+  import { type Snippet, untrack } from "svelte";
   import { type Lang, messages } from "../src/i18n";
   import type { Agent } from "../src/agent/controller.svelte";
   import ApprovalCard from "../src/components/ApprovalCard.svelte";
@@ -30,11 +30,13 @@
   import SessionDialogs from "../src/components/SessionDialogs.svelte";
   import ModeSelector from "../src/components/ModeSelector.svelte";
   import QuestionCard from "../src/components/QuestionCard.svelte";
-  import TodoList from "../src/components/TodoList.svelte";
+  import ActivityPanel from "../src/components/ActivityPanel.svelte";
+  import CommandPalette from "../src/components/CommandPalette.svelte";
+  import { recall, remember } from "../src/remember";
   import { visible } from "../src/approval";
   import { waiting } from "../src/agent/state";
   import type { ParseMarkdown } from "../src/markdown";
-  import type { Entry, SessionAction } from "../src/sessions";
+  import { baseName, type Entry, type SessionAction } from "../src/sessions";
   import Settings from "../src/components/Settings.svelte";
   import OnboardingGuide from "../src/components/Onboarding.svelte";
   import type { Onboarding } from "../src/onboarding/controller.svelte";
@@ -105,7 +107,9 @@
   const covering = $derived(open && (expanded || panelCovers(width)));
   const narrow = $derived(!sidebarFits(width));
 
-  let tasks = $state(true);
+  let activity = $state(false);
+  let collapsed = $state(recall("yai.sidebar.collapsed", false));
+  let searching = $state(false);
   const chat = $derived(agent?.chat);
   const talking = $derived(!!chat && (chat.items.length > 0 || chat.busy || agent?.current !== undefined));
   const approval = $derived(chat?.approvals[0]);
@@ -140,19 +144,44 @@
   const title = $derived(listed.find((entry) => entry.id === agent?.current)?.label ?? t.newSession);
   // A new session takes the folder open in the editor; a started one keeps its own.
   const folder = $derived(agent?.current === undefined ? editor.folder?.name : agent.folder);
+
+  $effect(() => {
+    const workspace = editor.folder?.workspace;
+    untrack(() => agent?.inFolder(workspace));
+  });
+
+  // Asked again for another session or folder, and when a turn ends.
+  $effect(() => {
+    void [agent?.current, chat?.busy, editor.folder?.workspace];
+    if (activity && agent) untrack(() => void agent.loadActivity());
+  });
+
+  function choose(id: string) {
+    if (onboarding?.open) void onboarding.finish();
+    const session = agent?.sessions.find((session) => session.id === id);
+    if (session) void agent?.open(session);
+  }
+  const found = $derived(
+    shown.map((entry) => ({
+      id: entry.id,
+      label: entry.label,
+      hint: baseName(entry.workspace ?? ""),
+      disabled: agent?.locked && entry.id !== agent.current,
+    })),
+  );
 </script>
 
 <svelte:window bind:innerWidth={width} />
 
-<div class={["shell", open && "shell-split", narrow && "shell-narrow", covering && "shell-covered"]}>
+<div class={["shell", open && "shell-split", collapsed && "shell-collapsed", narrow && "shell-narrow", covering && "shell-covered"]}>
   <Titlebar
     title={onboarding?.open ? t.guide : title}
     session={onboarding?.open ? undefined : open_session}
     onaction={act}
     locked={agent?.locked}
     running={chat?.busy}
-    {tasks}
-    ontasks={chat?.todos.length ? () => (tasks = !tasks) : undefined}
+    tasks={activity}
+    ontasks={agent && (() => (activity = !activity))}
     {lang}
     {status}
     soon={live}
@@ -184,13 +213,23 @@
         if (onboarding?.open) void onboarding.finish();
         agent.newSession();
       })}
-    onselect={(id) => {
-      if (onboarding?.open) void onboarding.finish();
-      const session = agent?.sessions.find((session) => session.id === id);
-      if (session) void agent?.open(session);
-    }}
+    onselect={choose}
     locked={agent?.locked}
+    onsearch={agent && (() => (searching = true))}
+    {collapsed}
+    oncollapse={() => {
+      collapsed = !collapsed;
+      remember("yai.sidebar.collapsed", collapsed);
+    }}
   />
+  {#if activity && agent}
+    <ActivityPanel
+      activity={agent.activity}
+      todos={chat?.todos}
+      context={agent.current === undefined ? undefined : { used: chat?.used ?? 0, total: agent.window || context }}
+      {lang}
+    />
+  {/if}
   <main class={["main", onboarding?.open ? "main-settings" : talking && "main-chat"]}>
     {#if onboarding?.open}
       <OnboardingGuide {onboarding} {lang} {onlanguage} />
@@ -202,9 +241,6 @@
     {/if}
     {#if agent && chat}
       <div class="dock">
-        {#if tasks && chat.todos.length}
-          <div class="card"><TodoList items={chat.todos} {lang} /></div>
-        {/if}
         {#if agent.mode === "full_access" && folder}
           <p class="notice-error" role="status">{t.fullAccess}</p>
         {/if}
@@ -225,6 +261,11 @@
             {lang}
             bind:text={agent.draft}
             pending
+            compact={talking}
+            attachments={agent.attachments}
+            rejected={agent.rejected}
+            onattach={() => void agent.attach()}
+            onremove={(id) => void agent.detach(id)}
             disabled={!ready}
             busy={chat.busy}
             refocus={carded}
@@ -284,7 +325,7 @@
   {/if}
 </div>
 {#if settings && models}
-  <Dialog title={t.settings} close={t.close} wide bind:open={settings}>
+  <Dialog title={t.settings} close={t.close} wide closable={false} bind:open={settings}>
     <Settings
       {models}
       {extensions}
@@ -292,6 +333,7 @@
       sessions={listed}
       workspace={editor.folder?.workspace}
       folder={editor.folder?.name}
+      onclose={() => (settings = false)}
       onguide={onboarding &&
         (() => {
           settings = false;
@@ -299,6 +341,17 @@
         })}
     />
   </Dialog>
+{/if}
+{#if agent}
+  <CommandPalette
+    bind:open={searching}
+    commands={found}
+    title={t.searchSessions}
+    placeholder={t.searchSessions}
+    empty={t.noSessions}
+    {lang}
+    onrun={choose}
+  />
 {/if}
 <SessionDialogs
   bind:pending={asking}

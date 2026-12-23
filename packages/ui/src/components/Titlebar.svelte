@@ -57,7 +57,7 @@
     </div>
     <div class="titlebar-group">
       {@render status?.()}
-      <IconButton label={ontasks ? t.tasks : name(t.tasks)} disabled={soon && !ontasks} icon="list-todo" pressed={ontasks ? tasks : undefined} onclick={ontasks} />
+      <IconButton label={ontasks ? t.activity : name(t.activity)} disabled={soon && !ontasks} icon="list-todo" pressed={ontasks ? tasks : undefined} onclick={ontasks} />
       <IconButton label={onpanel ? t.rightPanel : name(t.rightPanel)} disabled={soon && !onpanel} icon="panel-right" pressed={panel} onclick={onpanel} />
     </div>
   </div>

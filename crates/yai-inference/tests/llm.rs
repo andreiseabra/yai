@@ -33,6 +33,7 @@ async fn a_local_model_answers_in_a_stream() {
             content: "Responda apenas: olá".into(),
             tool_calls: Vec::new(),
             tool_call_id: None,
+            attachments: Vec::new(),
         }],
         max_tokens: Some(512),
         ..ChatRequest::default()

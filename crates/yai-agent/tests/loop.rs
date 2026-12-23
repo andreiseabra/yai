@@ -26,6 +26,7 @@ impl Fake {
             content: "faça".into(),
             tool_calls: Vec::new(),
             tool_call_id: None,
+            attachments: Vec::new(),
         };
         Self {
             messages: Mutex::new(vec![ask]),

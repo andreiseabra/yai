@@ -3,7 +3,7 @@
 //! is only appended to; dropping the last messages is a line of its own.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -24,6 +24,9 @@ pub enum SessionError {
     #[error("unknown session")]
     Unknown,
 }
+
+/// Far above any system prompt.
+const PROMPT: u64 = 1024 * 1024;
 
 #[derive(Serialize, Deserialize)]
 #[serde(untagged)]
@@ -215,14 +218,7 @@ impl Transcript {
         let title = (!self.titled)
             .then(|| history.iter().find(|m| m.role == Role::User))
             .flatten()
-            .and_then(|m| m.content.lines().find(|line| !line.trim().is_empty()))
-            .map(|line| {
-                line.trim()
-                    .chars()
-                    .filter(|c| !c.is_control())
-                    .take(80)
-                    .collect::<String>()
-            });
+            .and_then(|m| crate::history::title(&m.content));
         let database = database(&self.home)?;
         // Runs while the core is locked: rather miss a title than stall everyone.
         database.busy_timeout(Duration::from_millis(200))?;
@@ -273,6 +269,23 @@ fn read(
         })
     })
     .collect()
+}
+
+/// The system prompt a saved session began with, read without opening it.
+pub(crate) fn prompt(home: &Path, id: &SessionId) -> Result<Option<String>, SessionError> {
+    check(id)?;
+    let path = home.join("sessions").join(format!("{}.jsonl", id.0));
+    let file = match File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    let mut line = String::new();
+    BufReader::new(file.take(PROMPT)).read_line(&mut line)?;
+    Ok(serde_json::from_str::<Message>(&line)
+        .ok()
+        .filter(|message| message.role == Role::System)
+        .map(|message| message.content))
 }
 
 /// Saved sessions, the most recently used first.
@@ -414,6 +427,7 @@ mod tests {
             content: text.into(),
             tool_calls: Vec::new(),
             tool_call_id: None,
+            attachments: Vec::new(),
         }
     }
 
